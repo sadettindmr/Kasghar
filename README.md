@@ -15,7 +15,7 @@ You need [Docker](https://docs.docker.com/get-docker/). One command downloads an
 docker run -d --name kasghar --restart unless-stopped --stop-timeout 60 -p 127.0.0.1:8787:8000 -v kasghar-data:/data ghcr.io/sadettindmr/kasghar:latest
 ```
 
-Then open **http://localhost:8787**. Images are provided for `linux/amd64` and `linux/arm64` (Windows, macOS including Apple silicon, Linux).
+Then open **http://localhost:8787**. Images are provided for `linux/amd64` and `linux/arm64` (Windows, macOS including Apple silicon, Linux). What each literature-scan step does (linking records, which fields the duplicate scan compares and in which order, screening, PRISMA counts) is described in the Turkish user guide: [İşlem adımları nasıl çalışır](KILAVUZ.md#işlem-adımları-nasıl-çalışır).
 
 | Task | Command |
 |---|---|
@@ -24,6 +24,7 @@ Then open **http://localhost:8787**. Images are provided for `linux/amd64` and `
 | Use another port | Replace `8787` in the command |
 | Save files to a folder | Add `-v ~/Kasghar:/exports -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST=~/Kasghar` |
 | Use local AI models (Ollama) on Linux | Add `--add-host=host.docker.internal:host-gateway` |
+| Save files to a folder on Windows (PowerShell) | Add `-v "$env:USERPROFILE\Kasghar:/exports" -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST="$env:USERPROFILE\Kasghar"` |
 
 Your data stays in the `kasghar-data` Docker volume. `docker volume rm kasghar-data` deletes it permanently. There is no login: keep `127.0.0.1` in the port option so that only your computer can reach the application.
 
@@ -48,7 +49,7 @@ Kasghar; Crossref, PubMed, OpenAlex, Europe PMC, Scopus, Semantic Scholar, CORE,
 docker run -d --name kasghar --restart unless-stopped --stop-timeout 60 -p 127.0.0.1:8787:8000 -v kasghar-data:/data ghcr.io/sadettindmr/kasghar:latest
 ```
 
-Ardından **http://localhost:8787** adresini açın. Windows, macOS (Apple silicon dahil) ve Linux'ta çalışır. Ayrıntılı anlatım: [kullanım kılavuzu](KILAVUZ.md).
+Ardından **http://localhost:8787** adresini açın. Windows, macOS (Apple silicon dahil) ve Linux'ta çalışır. Windows'ta önce Docker Desktop'ı kurup açın (WSL 2 ile), komutu PowerShell'de çalıştırın; yerel yapay zekâ için Windows'a Ollama kurulabilir (uygulama ona `host.docker.internal` üzerinden ulaşır). Ayrıntılı anlatım: [kullanım kılavuzu](KILAVUZ.md). Literatür taramasının her adımında ne yapıldığı (kayıtların eşitlenmesi, mükerrer kayıt taramasında hangi alanların hangi sırayla karşılaştırıldığı, eleme, PRISMA sayıları): [İşlem adımları nasıl çalışır](KILAVUZ.md#işlem-adımları-nasıl-çalışır).
 
 | İşlem | Komut |
 |---|---|
@@ -56,6 +57,7 @@ Ardından **http://localhost:8787** adresini açın. Windows, macOS (Apple silic
 | Güncelle | Önce yedek alın (Admin > Yedekleme); sonra `docker pull ghcr.io/sadettindmr/kasghar:latest`, `docker rm -f kasghar` ve yeniden kurulum komutu |
 | Başka port | Komuttaki `8787`'yi değiştirin |
 | Dosyaları klasöre kaydet | `-v ~/Kasghar:/exports -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST=~/Kasghar` ekleyin |
+| Windows'ta dosyaları klasöre kaydet (PowerShell) | `-v "$env:USERPROFILE\Kasghar:/exports" -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST="$env:USERPROFILE\Kasghar"` ekleyin |
 
 Veriler `kasghar-data` adlı Docker volume'ündedir; `docker volume rm kasghar-data` kalıcı olarak siler. Giriş (parola) yoktur: yalnızca kendi bilgisayarınızdan erişilsin diye `127.0.0.1`'i değiştirmeyin.
 
