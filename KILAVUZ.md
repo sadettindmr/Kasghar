@@ -158,7 +158,7 @@ Kütüphane sayfası veritabanındaki kayıtları görüntülemek ve süzmek iç
 
 Filtre sayıları (tür, dil, ilişki, etiket) bir kez hesaplanıp saklanır; veri değişmedikçe hemen gelir.
 
-Filtreler dışa aktarma, kaynakça, açık erişim tam metin ve eksik metadata işlemlerinde de geçerlidir (kayıt seçmediyseniz).
+Filtreler dışa aktarma, kaynakça, açık erişim tam metin ve eksik metadata işlemlerinde de geçerlidir (kayıt seçmediyseniz). Kütüphane'deki eser sayısı literatür taramasındaki sayıdan biraz az görünebilir: desteklenmeyen dil olarak dışlanan eserler varsayılan olarak gizlenir (**Filtreler > İçerik > Desteklenmeyen dildekileri gizle**; işareti kaldırınca sayılar eşitlenir).
 
 ## Literatür taraması
 
@@ -315,7 +315,7 @@ Kayıt listesinin üstündeki **☰ İşlemler** menüsünün üç sekmesi vard�
 | EndNote XML (`.xml`), EndNote (`.enw`) | EndNote, RefWorks |
 | Tam metinler (PDF, `.zip`) | Kayıtların ekli dosyaları |
 
-Kendi etiketleriniz anahtar kelime olarak aktarılır; Zotero'da etiket olarak görünür.
+Kendi etiketleriniz anahtar kelime olarak aktarılır; Zotero'da etiket olarak görünür. Büyük dışa aktarma (yüz binlerce eser) parça parça hazırlanır; bütün kütüphane birkaç dakika sürer. Çok büyük dosyalarda Admin > Ayarlar > Genel'de dosyaların kayıt klasörüne kaydedilmesini seçin (tarayıcı dosyayı belleğe almadan önce beklemesin).
 
 **Kaynakça oluştur** APA 7, Vancouver, AMA, Harvard, IEEE ve Chicago stillerinde biçimlendirilmiş kaynakça hazırlar (Word ve EndNote'ta açılan RTF, HTML veya düz metin).
 
@@ -501,7 +501,7 @@ Bir arama silinirken varsayılan olarak **yalnızca o aramayla gelen kayıtlar**
 - **Geri yükle:** Seçilen yedek mevcut verinin yerine geçer. Önce mevcut durumun güvenlik yedeği otomatik alınır.
 - **Tam metin dosyaları yedeği:** Yalnızca depodaki dosyalar ve hangi kayda ait olduklarını gösteren bir liste.
 
-Yeni bir bilgisayara taşımak için: Kasghar'ı orada kurun, Admin > Yedekleme > Geri yükle ile `.zip` dosyasını seçin.
+Yeni bir bilgisayara taşımak için: Kasghar'ı orada aynı sürümle kurun, Admin > Yedekleme > Geri yükle ile `.zip` dosyasını seçin. Araştırmalar, adımlar, kararlar, eser bağları, düzeltmeler, etiketler ve yapay zekâ önerileri olduğu gibi taşınır; dışa aktarma dosyaları (BibTeX, RIS…) ise yalnızca künye bilgisini taşır, araştırma adımlarını taşımaz. Büyük kütüphanede yedek birkaç GB olabilir; yedeği kayıt klasörüne kaydedin, geri yükleme uzun sürer (sayfayı kapatmayın). Geri yüklemeden sonra konu taramasının arama dizini (**Dizini güncelle**) ve konu benzerliği puanları yeniden hazırlanır.
 
 ### Bakım
 

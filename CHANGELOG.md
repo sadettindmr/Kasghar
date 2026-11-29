@@ -1,5 +1,11 @@
 # Changelog / Sürüm notları
 
+## 3.2.1 — 2026-11-29
+
+- **Faster export / Hızlı dışa aktarma:** exports are written in chunks with bounded memory; the whole library of ~1.3 million works now exports in minutes. Output is unchanged. / Dışa aktarma parça parça ve sınırlı bellekle yapılır; ~1,3 milyon eserlik kütüphane dakikalar içinde çıkar. Çıktı değişmedi.
+- **Large backups / Büyük yedekler:** restoring a backup no longer loads whole tables into memory, so large libraries can be moved to another computer (Admin > Backup). / Geri yükleme tabloları belleğe almaz; büyük kütüphaneler başka bilgisayara taşınabilir (Admin > Yedekleme).
+- The Library hides works excluded as unsupported language by default; this is why its count can be slightly lower than the literature search. / Kütüphane desteklenmeyen dil olarak dışlanan eserleri varsayılan olarak gizler; sayısı bu yüzden literatür taramasındakinden biraz az görünebilir.
+
 ## 3.2.0 — 2026-11-29
 
 - **Research wizard / Araştırma sihirbazı:** new step *n. Topic similarity (AI)*: works are compared with the research question using an embedding model (e.g. bge-m3 in Ollama); works below a threshold you choose are excluded only after your confirmation and counted in PRISMA. / Yeni *n. Konu benzerliği (yapay zekâ)* adımı: eserler gömme modeliyle (ör. Ollama'da bge-m3) araştırma sorusuyla karşılaştırılır; seçtiğiniz eşiğin altındakiler yalnızca onayınızla dışlanır ve PRISMA'da sayılır.
