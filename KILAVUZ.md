@@ -497,11 +497,13 @@ Bir arama silinirken varsayılan olarak **yalnızca o aramayla gelen kayıtlar**
 
 ### Yedekleme
 
-- **Yedek al:** Veritabanının tamamı ve isteğe bağlı olarak tam metin dosyaları ile ayarlar tek bir `.zip` dosyasına yazılır. Dosyayı uygulamanın dışında güvenli bir yere kopyalayın. Araştırmalardaki konu taramasının arama dizini yedeğe girmez (geri yüklemeden sonra **Dizini güncelle** ile yeniden hazırlanır).
-- **Geri yükle:** Seçilen yedek mevcut verinin yerine geçer. Önce mevcut durumun güvenlik yedeği otomatik alınır.
+- **Yedek al:** Veritabanının tamamı ve isteğe bağlı olarak tam metin dosyaları ile ayarlar tek bir `.zip` dosyasına yazılır. Yedek arka planda alınır: ilerleme çubuğunun altında hangi tablonun yedeklendiği ve kalan süre yazar, sayfadan çıkabilirsiniz (büyük kütüphanede 15–30 dakika). Bitince yedek **Yedekler** listesinde görünür; **İndir** ile bilgisayarınıza kaydedin ve uygulamanın dışında güvenli bir yere kopyalayın. Genel sekmesinde kayıt klasörü seçiliyse yedek oraya da kopyalanır. Sunucuda son 3 yedek tutulur. Araştırmalardaki konu taramasının arama dizini, konu benzerliği vektörleri ve havuz etiketleri yedeğe girmez (gerektiğinde yeniden hazırlanır).
+- **Yedekler:** sunucudaki yedekler ve kayıt klasöründeki `.zip` dosyaları; her birinde tarih, kayıt / eser sayısı ve sürüm yazar. **İndir**, **Geri yükle…** ve (sunucudakilerde) **Sil**.
+- **Geri yükle:** listeden **Geri yükle…** seçilen yedeği mevcut verinin yerine koyar. Veritabanında veri varsa önce otomatik güvenlik yedeği alınır (yeni kurulumda gerekmez). Geri yükleme arka planda, ilerlemeyle çalışır ve tek işlemde yapılır: bir hata olursa veritabanı değişmez. Bitince sayfayı yenileyin.
+- **Başka bilgisayardan yedek yükle:** başka bilgisayarda alınmış `.zip` dosyasını seçin; dosya bir kez yüklenir ve listede görünür, oradan geri yüklersiniz. Çok büyük yedeklerde dosyayı kayıt klasörüne kopyalamak daha hızlıdır (listede kendiliğinden görünür).
 - **Tam metin dosyaları yedeği:** Yalnızca depodaki dosyalar ve hangi kayda ait olduklarını gösteren bir liste.
 
-Yeni bir bilgisayara taşımak için: Kasghar'ı orada aynı sürümle kurun, Admin > Yedekleme > Geri yükle ile `.zip` dosyasını seçin. Araştırmalar, adımlar, kararlar, eser bağları, düzeltmeler, etiketler ve yapay zekâ önerileri olduğu gibi taşınır; dışa aktarma dosyaları (BibTeX, RIS…) ise yalnızca künye bilgisini taşır, araştırma adımlarını taşımaz. Büyük kütüphanede yedek birkaç GB olabilir; yedeği kayıt klasörüne kaydedin, geri yükleme uzun sürer (sayfayı kapatmayın). Geri yüklemeden sonra konu taramasının arama dizini (**Dizini güncelle**) ve konu benzerliği puanları yeniden hazırlanır.
+Yeni bir bilgisayara taşımak için: Kasghar'ı orada aynı ya da daha yeni sürümle kurun, Admin > Yedekleme > **Başka bilgisayardan yedek yükle** ile `.zip` dosyasını yükleyin ve listeden **Geri yükle…**ye basın. Araştırmalar, adımlar, kararlar, eser bağları, düzeltmeler, etiketler ve yapay zekâ önerileri olduğu gibi taşınır; dışa aktarma dosyaları (BibTeX, RIS…) ise yalnızca künye bilgisini taşır, araştırma adımlarını taşımaz. Büyük kütüphanede yedek birkaç GB olabilir; alma ve geri yükleme arka planda, ilerlemeyle sürer. Geri yüklemeden sonra konu taramasının arama dizini (**Dizini güncelle**) ve konu benzerliği puanları yeniden hazırlanır.
 
 ### Bakım
 

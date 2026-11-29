@@ -1,5 +1,9 @@
 # Changelog / Sürüm notları
 
+## 3.2.2 — 2026-11-29
+
+- **Backups / Yedekleme (Admin > Backup):** backups of large libraries can now be downloaded: the backup runs in the background with progress, appears in a list on the server and is downloaded by the browser directly to disk. Restoring uploads the file once and runs in the background with progress; no safety backup is taken on an empty (new) installation. / Büyük kütüphanelerin yedeği artık indirilebiliyor: yedek arka planda ilerlemeyle alınır, sunucudaki listede görünür ve tarayıcı doğrudan diske indirir. Geri yükleme dosyayı bir kez yükler, arka planda ilerlemeyle çalışır; boş (yeni) kurulumda güvenlik yedeği alınmaz.
+
 ## 3.2.1 — 2026-11-29
 
 - **Faster export / Hızlı dışa aktarma:** exports are written in chunks with bounded memory; the whole library of ~1.3 million works now exports in minutes. Output is unchanged. / Dışa aktarma parça parça ve sınırlı bellekle yapılır; ~1,3 milyon eserlik kütüphane dakikalar içinde çıkar. Çıktı değişmedi.
