@@ -1,0 +1,12 @@
+# Test çalıştırıcı: uygulama kodu ve testler çalışma anında salt okunur bağlanır (docker-compose.yml > tests)
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt requirements-dev.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/requirements-dev.txt
+# Yerleşik dil tespiti: fastText dil tanıma modeli (lid.176.ftz, 176 dil, ~0,9 MB, CC BY-SA 3.0); app/lang.py
+ADD --checksum=sha256:8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83 \
+    https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz /opt/models/lid.176.ftz
+RUN chmod 0644 /opt/models/lid.176.ftz
+ENV LANGID_MODEL=/opt/models/lid.176.ftz
+CMD ["pytest", "-q", "-p", "no:cacheprovider", "/tests"]

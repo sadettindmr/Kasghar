@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analiz · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="analysis-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" aria-current="page" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <div class="inner-tabs"><div class="tabs" role="tablist" aria-label="Analizler" id="tabs">
+    <button type="button" role="tab" id="tab-search" data-tab="search" aria-selected="true">Arama analizleri</button>
+    <button type="button" role="tab" id="tab-types" data-tab="types" aria-selected="false">Yayın türleri</button>
+  </div></div>
+  <h1>Analiz</h1>
+  <p class="lead">Arama analizleri: veritabanına kaydedilen her arama, her literatür taraması ya da sistematik derleme arama planınız (kaynaklar, terimler, yıllar) için sorgu günlüğü, PRISMA belirleme sayıları, kaynak ve yıl tabloları, grafikler, PROSPERO kaydı için arama stratejisi metinleri ve Excel raporu. Yayın türleri: veritabanındaki eserlerin türlere göre dağılımı. Sayılar eser başınadır (aynı yayının farklı kaynaklardaki kayıtları bir kez sayılır).</p>
+  <div id="panel" role="tabpanel" aria-labelledby="tab-search"></div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script src="/search-analysis.js"></script>
+<script>
+(() => {
+  const panel = $("panel");
+
+  async function types() {
+    panel.replaceChildren(bookLoader(t("Analiz hazırlanıyor…")));
+    let d;
+    try { d = await api("/api/analysis/types"); } catch (err) {
+      panel.replaceChildren(el("p", { class: "msg err", text: err.message })); return;
+    }
+    const used = d.types.filter((x) => x.count);
+    const top = [...used].sort((a, b) => b.count - a.count)[0];
+    const groupTotals = d.groups.map((g) => ({ ...g, count: d.types.filter((x) => x.group === g.key).reduce((s, x) => s + x.count, 0) }));
+    const srcIds = d.sources.filter((s) => d.types.some((x) => x.by_source[s.id])).map((s) => s.id);
+    const srcName = Object.fromEntries(d.sources.map((s) => [s.id, s.name]));
+    const kpi = (value, label) => el("div", { class: "an-kpi" }, el("b", { text: value }), el("span", { text: t(label) }));
+    panel.replaceChildren(
+      el("div", { class: "an-kpis" },
+        kpi(nf.format(d.works), "Eser"), kpi(nf.format(used.length), "Kullanılan yayın türü"),
+        top ? kpi(top.label, `En yaygın tür (${nf.format(top.count)})`) : null),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Yayın türlerine göre eserler" }),
+          el("p", { text: "Yayının biçimi (dergi makalesi, editöryal, bildiri, ön baskı…), gruplarıyla. Çalışmanın tasarımı (derleme / özgün) ayrı sınıflandırmadır (aşağıda). Eşlemeler Admin > Ayarlar > Yayın türleri'nde değiştirilebilir." })),
+        el("div", { class: "type-groups" }, ...groupTotals.map((g) => el("div", { class: `type-group tg-${g.key}` },
+          el("h3", {}, el("span", { text: t(g.label) }), el("span", { class: "tg-total", text: g.count ? nf.format(g.count) : "–" })),
+          el("ul", {}, ...d.types.filter((x) => x.group === g.key).map((x) => el("li", {}, el("span", { text: x.label }),
+            el("span", { class: "hint", text: x.count ? nf.format(x.count) : "–" })))))))),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Çalışma türlerine göre eserler" }),
+          el("p", { text: "Çalışmanın tasarımı (derleme ya da özgün çalışma ve alt türleri) yayın türünden ayrı bir sınıflandırmadır. Güvenilir: türü MEDLINE yayın türlerinden / MeSH başlıklarından gelen (PubMed, Europe PMC); diğer kaynakların bildirdiği tasarım otomatik elemede kullanılmaz." })),
+        el("div", { class: "type-groups" }, ...(d.design_groups || []).map((g) => {
+          const items = (d.designs || []).filter((x) => x.group === g.key);
+          const total = items.reduce((s, x) => s + x.count, 0);
+          return el("div", { class: `type-group tg-${g.key === "review" ? "review" : g.key === "original" ? "study" : "other"}` },
+            el("h3", {}, el("span", { text: t(g.label) }), el("span", { class: "tg-total", text: total ? nf.format(total) : "–" })),
+            el("ul", {}, ...items.map((x) => el("li", {}, el("span", { text: t(x.label) }),
+              el("span", { class: "hint", text: x.count ? `${nf.format(x.count)}${x.reliable ? ` · ${t("güvenilir")} ${nf.format(x.reliable)}` : ""}` : "–" })))));
+        }))),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Kaynaklara göre" }),
+          el("p", { text: "Her türün hangi kaynaklardan geldiği (bir eser birden çok kaynakta olabilir)." })),
+        el("div", { class: "table-scroll" }, el("table", { class: "about-table an-table" },
+          el("thead", {}, el("tr", {}, el("th", { text: t("Tür") }), ...srcIds.map((s) => el("th", { class: "num", text: srcName[s] })),
+            el("th", { class: "num", text: t("Toplam") }))),
+          el("tbody", {}, ...used.map((x) => el("tr", {}, el("td", { text: x.label }),
+            ...srcIds.map((s) => el("td", { class: "num", text: x.by_source[s] ? nf.format(x.by_source[s]) : "–" })),
+            el("td", { class: "num" }, el("b", { text: nf.format(x.count) })))))))));
+  }
+
+  // Sekmeler: #search (varsayılan), #types
+  const tabs = [...$("tabs").querySelectorAll("[role=tab]")];
+  function show(name) {
+    for (const b of tabs) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+    panel.setAttribute("aria-labelledby", `tab-${name}`);
+    // #search/multi/12 gibi bağlantılar arama analizine bırakılır (seçimi okuyup #search'e çevirir)
+    if (location.hash.slice(1) !== name && !location.hash.startsWith(`#${name}/`)) history.replaceState(null, "", `#${name}`);
+    name === "types" ? types() : searchAnalysis(panel);
+  }
+  for (const b of tabs) b.addEventListener("click", () => show(b.dataset.tab));
+  show(location.hash.slice(1) === "types" ? "types" : "search");
+})();
+</script>
+</body>
+</html>

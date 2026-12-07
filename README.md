@@ -28,12 +28,22 @@ Then open **http://localhost:8787**. Images are provided for `linux/amd64` and `
 
 Your data stays in the `kasghar-data` Docker volume. `docker volume rm kasghar-data` deletes it permanently. There is no login: keep `127.0.0.1` in the port option so that only your computer can reach the application.
 
+### Source code
+
+From version 4.0 the source code is published in this repository (one commit per release). To build and run from source instead of the image (the application and PostgreSQL run in separate containers):
+
+```bash
+docker compose up -d --build                     # http://localhost:8787
+docker compose --profile test run --rm tests     # tests (temporary test database, no network)
+```
+
+The source code and the image are open source under the MIT License. Bug reports and suggestions: [issues](https://github.com/sadettindmr/Kasghar/issues).
+
 ### License
 
-Copyright © 2026 Sadettin Demir. Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+Copyright © 2026 Sadettin Demir. Licensed under the [MIT License](LICENSE).
 
-- Free for personal use, research and study, and for educational institutions, public research organizations, health organizations, charities and other noncommercial organizations.
-- Commercial use requires a separate license: [open an issue](https://github.com/sadettindmr/Kasghar/issues).
+- Anyone may use, copy, modify and distribute Kasghar, including for commercial purposes; keep the copyright line and the license text in copies.
 - If you use Kasghar in academic work, please cite: Demir, S. (2026). *Kasghar* [Computer software]. https://github.com/sadettindmr/Kasghar
 - Third-party components in the image (PostgreSQL, Python, FastAPI and others) keep their own licenses; see the About window. Data from each source is subject to that source's terms.
 
@@ -61,12 +71,22 @@ Ardından **http://localhost:8787** adresini açın. Windows, macOS (Apple silic
 
 Veriler `kasghar-data` adlı Docker volume'ündedir; `docker volume rm kasghar-data` kalıcı olarak siler. Giriş (parola) yoktur: yalnızca kendi bilgisayarınızdan erişilsin diye `127.0.0.1`'i değiştirmeyin.
 
+### Kaynak kod
+
+4.0 sürümünden itibaren kaynak kod bu depoda yayımlanır (her sürüm bir commit). İmaj yerine kaynaktan derleyip çalıştırmak için (uygulama ve PostgreSQL ayrı konteynerlerde):
+
+```bash
+docker compose up -d --build                     # http://localhost:8787
+docker compose --profile test run --rm tests     # testler (geçici test veritabanı, ağ yok)
+```
+
+Kaynak kod ve imaj MIT Lisansı ile açık kaynaktır. Hata bildirimi ve öneriler: [issues](https://github.com/sadettindmr/Kasghar/issues).
+
 ### Lisans
 
-Copyright © 2026 Sadettin Demir. [PolyForm Noncommercial License 1.0.0](LICENSE).
+Copyright © 2026 Sadettin Demir. [MIT Lisansı](LICENSE).
 
-- Kişisel kullanım, araştırma ve öğrenim; eğitim kurumları, kamu araştırma kurumları, sağlık kuruluşları, hayır kurumları ve diğer ticari olmayan kuruluşlar için serbesttir.
-- Ticari kullanım ayrı lisans gerektirir: [issue açın](https://github.com/sadettindmr/Kasghar/issues).
+- Ticari kullanım dahil herkes Kasghar'ı kullanabilir, kopyalayabilir, değiştirebilir ve dağıtabilir; kopyalarda telif hakkı satırı ve lisans metni korunur.
 - Akademik çalışmada kullandıysanız lütfen atıf verin: Demir, S. (2026). *Kasghar* [Bilgisayar yazılımı]. https://github.com/sadettindmr/Kasghar
 - İmajdaki üçüncü taraf bileşenler kendi lisanslarına, kaynaklardan gelen veriler ilgili kaynağın koşullarına tabidir.
 

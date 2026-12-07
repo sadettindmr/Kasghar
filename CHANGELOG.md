@@ -1,5 +1,58 @@
 # Changelog / Sürüm notları
 
+## 4.1.8 — 2026-12-07
+
+- **License / Lisans:** Kasghar is now open source under the MIT License (previously PolyForm Noncommercial 1.0.0); commercial use is allowed. / Kasghar artık MIT Lisansı ile açık kaynak (önce PolyForm Noncommercial 1.0.0); ticari kullanım serbest.
+
+## 4.1.7 — 2026-12-07
+
+- **Background jobs / Arka plan işleri:** during abstract completion in step *i.* the About window no longer shows the same job twice. / *i.* adımındaki özet tamamlama sürerken Hakkında penceresinde aynı iş iki kez görünmüyor.
+
+## 4.1.6 — 2026-12-06
+
+- **Research wizard / Araştırma sihirbazı:** a busy indicator appears while the confirmation counts of *h. Pre-screening* and *j. Keyword screening* are computed, and the same computation is not run twice. / *h. Ön eleme* ve *j. Anahtar kelime taraması*nda onay sayıları hesaplanırken bekleme göstergesi çıkar; aynı hesap iki kez yapılmaz.
+
+## 4.1.5 — 2026-12-06
+
+- **j. Keyword screening / Anahtar kelime taraması:** works without abstract and without any concept in the title can be ranked by similarity to the research topic (embedding model); the leak check sample can be sent to a large local model for a second opinion; new terms can be suggested from relevant works the screening missed (only terms that really occur in them). AI opinions are not decisions; the user confirms. / Özeti olmayan ve başlığında kavram geçmeyen eserler konuya benzerliğe göre sıralanabilir; kaçak denetimi örneklemi ikinci görüş için büyük yerel modele sorulabilir; kaçan ilgili eserlerden yeni terim önerilir (yalnızca bu eserlerde geçen terimler). YZ görüşü karar değildir, onay kullanıcıdadır.
+
+## 4.1.4 — 2026-12-06
+
+- **j. Keyword screening (AI assisted) / Anahtar kelime taraması (YZ destekli):** replaces the old topic search: concept groups from *d. Keywords* are searched in each work's title and abstract; works are classed as full / partial / none / uninformative. Term counts, AI term suggestions, AI suggestions for partial matches (exclusion needs a verbatim quote), a leak check sample and checkpoint A with gold set control. / Eski konu taramasının yerini alır: *d. Anahtar kelimeler*deki kavram grupları başlık ve özette aranır; eserler tam / kısmi / yok / bilgisiz sınıflanır. Terim sayıları, YZ terim önerisi, kısmi eşleşmelere YZ önerisi (dışlama birebir alıntı ister), kaçak denetimi örneklemi ve altın set denetimli kontrol noktası A.
+- **Faster / Daha hızlı:** opening a large research and its side panel is much faster. / Büyük bir araştırmanın ve sağ bölmenin açılması çok hızlandı.
+
+## 4.1.3 — 2026-12-06
+
+- **Progress / İlerleme:** all running jobs use one progress bar with elapsed and remaining time; the remaining time is estimated the same way everywhere and is more stable. / Bütün işler geçen ve kalan süreli tek ilerleme çubuğunu kullanır; kalan süre her yerde aynı ve daha kararlı hesaplanır.
+
+## 4.1.2 — 2026-12-06
+
+- **Research wizard / Araştırma sihirbazı:** new step order with **h. Pre-screening** (retractions, year, language, publication type, preprints; uncertain works are not excluded; a confirmation with counts and gold set control) and **i. Light completion** (abstracts for works without one, identifiers, merging works with the same identifier). Later steps work on the smaller pool. / Yeni adım sırası: **h. Ön eleme** (geri çekilenler, yıl, dil, yayın türü, ön baskılar; bilgisi kesin olmayan eser dışlanmaz; sayılı ve altın set denetimli onay) ve **i. Hafif tamamlama** (özeti olmayan eserlere özet, kimlikler, aynı kimlikli eserlerin birleşmesi). Sonraki adımlar küçülmüş havuzla çalışır.
+
+## 4.1.1 — 2026-12-06
+
+- **Gold set / Altın set:** a list of DOIs / PMIDs that must be in the research; their status (in pool, excluded at which step, missing) is shown and checked at each step. / Araştırmaya girmesi gereken eserlerin DOI / PMID listesi; durumları (havuzda, hangi adımda dışlandı, yok) gösterilir ve adımlarda denetlenir.
+- **AI layer / YZ katmanı:** AI answers follow a fixed schema with per-criterion judgements and quotes, confidence bands, a cache, and an optional higher-tier model and second reviewer. / YZ yanıtları sabit şemaya, ölçüt başına yargı ve alıntıya uyar; güven bandı, önbellek, isteğe bağlı üst kademe model ve ikinci hakem.
+
+## 4.1.0 — 2026-12-06
+
+- **Research pool / Araştırma havuzu:** the pool of each research (works not excluded at any step) is now kept up to date as decisions are made; the *Research pool* filter in the Library and the pool count no longer need to recalculate. / Her araştırmanın havuzu kararlar verildikçe güncel tutulur; Kütüphane'deki *Araştırma havuzu* süzgeci ve havuz sayısı yeniden hesaplama beklemez.
+
+## 4.0.3 — 2026-12-06
+
+- **AI model suggestions / YZ model önerisi (Admin > Settings > AI > Task routing):** each task shows a recommended local Ollama model for this computer; the detected hardware and installed models are shown above the table, and the computer's memory can be corrected. / Her görevin yanında bu bilgisayara uygun yerel Ollama modeli önerilir; okunan donanım ve yüklü modeller tablonun üstünde gösterilir, bilgisayarın belleği düzeltilebilir.
+- **Check AI decisions / YZ kararlarını kontrol edin:** a note appears wherever AI produces suggestions, decisions or text. / YZ'nin öneri, karar ya da metin ürettiği her yerde kontrol notu çıkar.
+- **Research wizard / Araştırma sihirbazı:** the search query limit is now 1,000 characters and AI keyword suggestions are fitted to it; the note field in *e. Source selection* was removed; the research status panel no longer shows "null". / Arama sorgusu sınırı 1.000 karakter, YZ önerisi sınıra sığdırılır; *e. Yayın kaynağı seçimi*'ndeki not alanı kaldırıldı; araştırma durumu panelinde "null" yazısı düzeltildi.
+
+## 4.0.2 — 2026-12-05
+
+- **Maintenance / Bakım:** the old backup and restore API endpoints that the interface no longer used were removed; use Admin > Backup. / Arayüzün artık kullanmadığı eski yedekleme ve geri yükleme API uçları kaldırıldı; Admin > Yedekleme kullanılır.
+
+## 4.0.1 — 2026-12-05
+
+- **Source code / Kaynak kod:** the source code is now published in this repository, one commit per release (see README > Source code). / Kaynak kod artık bu depoda, her sürüm bir commit olarak yayımlanıyor (README > Kaynak kod).
+- **Research wizard / Araştırma sihirbazı:** *↺ Restart from this step* returns a step and all later steps to their initial state (choices, screening decisions, the research's list of works, scores, AI suggestions, uploaded files); the protocol, the Library and the decision history are kept. / *↺ Bu adımdan yeniden başlat* bir adımı ve sonraki bütün adımları ilk hâline döndürür (seçimler, eleme kararları, araştırmanın eser listesi, puanlar, yapay zekâ önerileri, yüklenen dosyalar); protokol, Kütüphane ve karar geçmişi korunur.
+
 ## 3.2.2 — 2026-11-29
 
 - **Backups / Yedekleme (Admin > Backup):** backups of large libraries can now be downloaded: the backup runs in the background with progress, appears in a list on the server and is downloaded by the browser directly to disk. Restoring uploads the file once and runs in the background with progress; no safety backup is taken on an empty (new) installation. / Büyük kütüphanelerin yedeği artık indirilebiliyor: yedek arka planda ilerlemeyle alınır, sunucudaki listede görünür ve tarayıcı doğrudan diske indirir. Geri yükleme dosyayı bir kez yükler, arka planda ilerlemeyle çalışır; boş (yeni) kurulumda güvenlik yedeği alınmaz.

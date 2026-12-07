@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Literatür taraması · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="multi-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" aria-current="page" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <h1>Literatür taraması</h1>
+  <p class="lead">Aynı sorguyu birden çok kaynakta eş zamanlı çalıştırır. Önce her kaynaktan sonuç sayıları, uyarılar ve kotalar paralel alınır; onaylarsanız tüm sonuçlar kaynak başına ayrı aramalar olarak veritabanına yazılır, aynı yayının kayıtları tek esere bağlanır, mükerrer kayıt taraması yapılır ve isterseniz tüm eserlere bir çalışma etiketi eklenir. Dil, yayın türü, özet, atıf gibi seçimler kayıtlar veritabanına alındıktan sonra Kütüphane sayfasındaki filtrelerle yapılır. Kaynak simgesinin üzerine gelince kaynağın açıklaması görünür. E-postası veya API anahtarı girilmemiş kaynaklar seçilemez.</p>
+  <div class="multi-layout">
+    <div class="multi-side">
+      <aside class="pipeline card" aria-label="İşlem adımları">
+        <p class="section-title">İşlem adımları</p>
+        <div id="runInfo" class="run-info hint"></div>
+        <ol id="steps"></ol>
+        <div id="runTime" class="run-time hint" hidden></div>
+        <button type="button" class="ghost small" id="stopBtn" hidden>Durdur</button>
+        <details id="srcOps" class="src-ops" hidden><summary>Kaynak ekle / yeniden indir</summary>
+          <div id="addSrc" class="madd-src" hidden></div>
+          <div id="refetchSrc" class="madd-src" hidden></div>
+        </details>
+      </aside>
+      <section class="card multi-history" aria-labelledby="histTitle">
+        <p class="section-title" id="histTitle">Geçmiş literatür taramaları</p>
+        <div id="history"><p class="hint">Yükleniyor…</p></div>
+      </section>
+    </div>
+    <div class="multi-main">
+      <form id="mform" class="card" autocomplete="off">
+        <p class="msg warn" id="lockNote" hidden></p>
+        <div class="msg info view-note" id="viewNote" hidden></div>
+        <div class="msg info" id="researchNote" hidden></div>
+        <div class="field">
+          <label for="mq">Sorgu</label>
+          <textarea id="mq" rows="2" required placeholder="ör. sepsis AND (neonatal OR newborn)"></textarea>
+          <p class="field-help">AND / OR / NOT ve "ifade" kullanılabilir; her kaynağın diline çevrilir. Sayımdan sonra kaynağın simgesinin üzerine gelerek o kaynağın sorgusunu ayrıca düzenleyebilirsiniz.</p>
+        </div>
+        <div class="row3">
+          <div class="field"><label for="mfield">Aranan alan</label>
+            <select id="mfield"><option value="title_abstract">Başlık ve özet</option><option value="title">Yalnızca başlık</option><option value="all">Tüm alanlar</option></select></div>
+          <div class="field"><label for="mfrom">Başlangıç yılı</label><input id="mfrom" type="number" min="1000" max="2100" placeholder="ör. 2016"></div>
+          <div class="field"><label for="mto">Bitiş yılı</label><input id="mto" type="number" min="1000" max="2100" placeholder="ör. 2024"></div>
+        </div>
+        <fieldset class="msources"><legend>Kaynaklar</legend><div id="msrc" class="msrc-grid"></div></fieldset>
+        <div class="field">
+          <label for="mtag">Çalışma etiketi (isteğe bağlı)</label>
+          <input id="mtag" maxlength="80" placeholder="ör. sepsis-derleme-2026">
+          <p class="field-help">Bu aramayla gelen tüm eserlere eklenir; kayıt listesinde Etiket filtresiyle ayrılır ve dışa aktarmada anahtar kelime olur.</p>
+        </div>
+        <div id="countTotal" hidden></div>
+        <div class="actions"><button type="submit" id="countBtn">Sonuç sayılarını al</button>
+          <button type="button" id="runBtn" disabled>Veritabanına kaydet</button></div>
+        <p class="msg err" id="formErr" hidden></p>
+      </form>
+    </div>
+    <section class="card multi-summary" id="resultBox" aria-label="Özet"><h2>Özet</h2>
+      <p class="hint">Soldaki geçmiş taramalardan birini seçin ya da yeni bir tarama başlatın; taramanın özeti burada görünür.</p></section>
+  </div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+(() => {
+  const DRAFT = "kasghar.multi";
+  let sources = [], types = [], groups = [], labels = {}, counts = null, countSeq = 0, countTime = "", viewing = null, lockedBy = null, currentRun = null, pollTimer = null;
+  const STEPS = [
+    ["count", "Kaynaklar sorgulanıyor", "Sonuç sayıları, uyarılar ve kotalar her kaynaktan paralel alınır."],
+    ["fetch", "Kaynaklardan alınıp veritabanına yazılıyor", "Kaynak başına ayrı arama; tüm sonuçlar veritabanına yazılır."],
+    ["link", "Eserler eşitleniyor", "Aynı DOI / PMID'li kayıtlar tek esere bağlanır."],
+    ["dedup", "Mükerrer kayıt taraması", "Benzer başlıklı kayıtlar bulunur."],
+    ["screen", "Ölçütlere göre eleme", "Eser düzeyinde, kaynakların birleşik bilgisiyle; dışlananlar silinmez, işaretlenir."],
+    ["tag", "Etiketleme", "Dahil edilen eserlere çalışma etiketi, dışlananlara “etiket (dışlanan)” eklenir."],
+    ["summary", "Özet", "PRISMA sayıları ve kaynaklar arası çakışma."]];
+  const ORDER = STEPS.map((s) => s[0]);
+  const anim = (step, text) => step === "count" ? bookLoader(text) : step === "fetch" ? dbWriteAnim(text) : step === "dedup" ? dupScanAnim(text) : null;
+
+  // --- işlem adımları (sol panel) ---
+  // extra.failed: {adım: ["Kaynak: hata", …]}: hata veren adım kırmızı ✗ ile ve hata metinleriyle gösterilir
+  // Adım öğeleri bir kez kurulur ve her yoklamada yerinde güncellenir: yeniden kurulursa animasyonlar
+  // (kablodaki ışık) her saniye baştan başlar ve akmaz.
+  const stepNodes = {};
+  let animKey = null;
+  function renderSteps(active, done = [], extra = {}) {
+    const failed = extra.failed || {};
+    if (!Object.keys(stepNodes).length) {
+      $("steps").replaceChildren(...STEPS.map(([key, label, hint]) => {
+        const n = { dot: el("span", { class: "step-dot", "aria-hidden": "true" }), errs: el("div", { class: "step-x" }), anim: el("div", { class: "step-x" }), live: el("div", { class: "step-x step-live" }) };
+        n.li = el("li", { title: t(hint) }, n.dot, el("div", {}, el("b", { text: t(label) }), el("span", { class: "hint", text: t(hint) })), n.errs, n.anim, n.live);
+        stepNodes[key] = n;
+        return n.li;
+      }));
+    }
+    for (const [key, label] of STEPS) {
+      const n = stepNodes[key];
+      const st = failed[key] ? "error" : done.includes(key) ? "done" : key === active ? "active" : extra.skipped?.includes(key) ? "skipped" : "wait";
+      n.li.className = `step step-${st}${failed[key] && key === active ? " step-active" : ""}`;
+      n.dot.textContent = { done: "✓", error: "✗", skipped: "–" }[st] || String(ORDER.indexOf(key) + 1);
+      n.errs.replaceChildren(...(failed[key]?.length ? [el("ul", { class: "step-errs" }, ...failed[key].map((m) => el("li", { text: m })))] : []));
+      if (key !== active) { n.anim.replaceChildren(); n.live.replaceChildren(); continue; }
+      if (animKey !== key || !n.anim.firstChild) {  // animasyon yalnızca etkin adım değişince kurulur
+        const a = anim(key, t(label) + "…");
+        n.anim.replaceChildren(...(a ? [el("div", { class: "step-anim" }, a)] : []));
+        animKey = key;
+      }
+      n.live.replaceChildren(...[key === "fetch" ? extra.bars : null, extra.progress].filter(Boolean));
+    }
+    if (!active) animKey = null;
+  }
+
+  // --- form ---
+  // v2: aramada yalnızca aranan alan; uygunluk ölçütleri (dil, tür, özet, atıf…) kayıtlar alındıktan sonra
+  // Kütüphane sayfasındaki filtrelerle uygulanır
+  function criteriaBody() {
+    return { field: $("mfield").value, exclude_retracted: false };
+  }
+  const srcBoxes = (sel = "") => [...$("msrc").querySelectorAll(`input[type="checkbox"]${sel}`)];
+  let custom = {};  // kaynağa özel düzenlenmiş sorgular (yalnızca ortak sorgudan farklı olanlar)
+  function body() {
+    const srcs = srcBoxes(":checked:not(:disabled)").map((c) => ({ id: c.value, keywords: custom[c.value] || null }));
+    return { keywords: $("mq").value.trim(), from_year: Number($("mfrom").value) || null, to_year: Number($("mto").value) || null,
+             criteria: criteriaBody(), sources: srcs, tag: $("mtag").value.trim() || null,
+             prisma: !research, research_id: research?.id || null };  // PRISMA kaydı her taramada (araştırmada adımlarda)
+  }
+  function saveDraft() { if (research) return; try { const b = body(); b.sources = b.sources.map((s) => s.id); localStorage.setItem(DRAFT, JSON.stringify(b)); } catch {} }
+  function loadDraft() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT)); } catch {}
+    if (!d) return;
+    $("mq").value = d.keywords || ""; $("mfrom").value = d.from_year || ""; $("mto").value = d.to_year || ""; $("mtag").value = d.tag || "";
+    const c = d.criteria || {};
+    $("mfield").value = c.field || "title_abstract";
+    for (const cb of srcBoxes(":not(:disabled)")) cb.checked = (d.sources || []).includes(cb.value);
+  }
+
+  // Kaynak simgesi: üzerine gelince (ya da odaklanınca) kaynağın açıklaması, özellikleri ve uyarıları
+  const srcNodes = {};  // kaynak -> {box, line, detail}: sayım sonucu kutunun içinde yerinde güncellenir
+  function srcInfo(s, detail) {
+    const pop = el("span", { class: "src-pop", role: "tooltip" },
+      el("b", { text: s.name }), detail,  // sayım ayrıntısı önce (açıklama uzun)
+      s.description ? el("span", { class: "src-pop-desc", text: s.description }) : null,
+      (s.facts || []).length ? el("ul", {}, ...s.facts.map((f) => el("li", { text: f }))) : null,
+      ...(s.notices || []).map((n) => el("span", { class: "src-pop-warn", text: n })),
+      s.homepage ? el("a", { href: s.homepage, target: "_blank", rel: "noopener", text: t("Kaynağın sitesi ↗") }) : null);
+    const wrap = el("span", { class: "src-info", tabindex: "0", "aria-label": t(`${s.name} hakkında`) },
+      el("span", { class: `src-badge src-${s.id}`, text: s.abbr }), pop);
+    const place = () => pop.classList.toggle("flip", wrap.getBoundingClientRect().left + 370 > document.documentElement.clientWidth);
+    wrap.addEventListener("mouseenter", place);
+    wrap.addEventListener("focus", place);
+    return wrap;
+  }
+
+  async function init() {
+    let d;
+    try { d = await api("/api/multi/sources"); } catch (err) { $("msrc").replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+    sources = d.sources; types = d.types; groups = d.groups; labels = d.criteria_labels;
+    $("msrc").replaceChildren(...sources.map((s) => {
+      const cb = el("input", { type: "checkbox", value: s.id, disabled: !s.available, checked: s.available, "aria-label": s.name });
+      const n = srcNodes[s.id] = { line: el("span", { class: "msrc-count hint" }), detail: el("div", { class: "msrc-detail" }) };
+      n.box = el("div", { class: `msrc ${s.available ? "" : "off"}`, title: s.available ? null : t(s.reason) },
+        cb, srcInfo(s, n.detail),
+        el("span", { class: "msrc-text" }, el("b", { text: s.name }),
+          el("span", { class: "hint", text: s.available ? (s.max_results ? t(`en fazla ${nf.format(s.max_results)} kayıt`) : t("sınır yok")) : t(s.reason) }),
+          s.available ? null : el("a", { href: s.settings, text: t("Ayarla →") }), n.line));
+      // kutunun boş yeri, adı ve simgesi seçimi değiştirir; penceredeki ve satırdaki bağlantı / kutular değiştirmez
+      n.box.addEventListener("click", (e) => { if (!e.target.closest("input, a, button, .src-pop") && !cb.disabled) cb.click(); });
+      return n.box;
+    }));
+    loadDraft();
+    renderCounts();
+    const qs = new URLSearchParams(location.search);
+    if (qs.get("research")) await applyResearch(Number(qs.get("research")));
+    renderSteps(null);
+    loadHistory();
+    // Süren bir literatür taraması varsa ona bağlan
+    try {
+      const runs = await api("/api/multi/runs");
+      const live = runs.find((r) => r.state === "running");
+      if (Number(qs.get("run"))) follow(Number(qs.get("run")));  // Araştırmalar'dan bağlantı
+      else if (live) follow(live.id);
+      else if (runs.length) follow(runs[0].id, { fill: false });  // son taramanın özeti (form kullanıcının taslağı)
+    } catch {}
+  }
+
+  // Araştırmalar > f. Aramalar'dan açıldı: sorgu, yıllar ve alan araştırmadan; yalnızca kapsanmayan kaynaklar seçili.
+  // Başlatılan tarama araştırmaya bağlanır (research_id); taslak kaydedilmez (kullanıcının kendi taslağı korunur)
+  let research = null;
+  async function applyResearch(id) {
+    let pl;
+    try { pl = await api(`/api/research/${id}/plan`); } catch (err) { toast("err", err.message); return; }
+    research = pl;
+    $("mq").value = pl.query || ""; $("mfrom").value = pl.from_year || ""; $("mto").value = pl.to_year || "";
+    $("mfield").value = pl.field || "title_abstract"; $("mtag").value = "";
+    for (const cb of srcBoxes(":not(:disabled)")) cb.checked = pl.uncovered.includes(cb.value);
+    const names = (ids) => ids.map((x) => sources.find((s) => s.id === x)?.name || x).join(", ");
+    const drop = el("button", { type: "button", class: "link", text: t("Bağlantıyı kaldır") });
+    drop.addEventListener("click", () => { research = null; $("researchNote").hidden = true; history.replaceState(null, "", "/"); });
+    $("researchNote").replaceChildren(
+      el("b", { text: t(`Araştırma: ${pl.name}`) }), " ",
+      t("Sorgu ve yıllar araştırmadan alındı; başlatılan tarama bu araştırmaya bağlanacak. Eleme, etiket ve PRISMA kaydı araştırmanın adımlarında yapılır."),
+      pl.covered.length ? el("span", { class: "hint", text: " " + t(`Bağlı aramalarla kapsanan kaynaklar seçilmedi: ${names(pl.covered)}.`) }) : "",
+      " ", el("a", { href: `/research?p=${pl.id}&step=search`, text: t("Araştırmaya dön") }), " · ", drop);
+    $("researchNote").hidden = false;
+    // eleme, etiket ve PRISMA / PROSPERO kaydı araştırmanın adımlarında yapılır
+    $("mtag").closest(".field").hidden = true;
+  }
+
+  $("mform").addEventListener("submit", (e) => { e.preventDefault(); count(); });
+  $("mform").addEventListener("input", (e) => {
+    const x = e.target;
+    if (x.dataset.q) return editQuery(x.dataset.q, x.value);
+    if (viewing != null) endView();  // gösterilen taramanın sorgusu düzenlenince form yeni taramaya döner
+    if (x === $("mq")) custom = {};
+    if ([$("mq"), $("mfield"), $("mfrom"), $("mto")].includes(x)) resetCounts();  // eski sayılar yeni sorguya ait değil
+    else if (x.type === "checkbox") renderCounts();
+  });
+  $("mform").addEventListener("change", saveDraft);
+
+  // --- sonuç sayıları (kaynak kutularının içinde) ---
+  const rowOf = (id) => (counts || []).find((c) => c.id === id);
+  function resetCounts() {
+    if (!counts) return;
+    countSeq++;  // yoldaki sayımlar yok sayılır
+    counts = null;
+    if (selectedId == null) renderSteps(null);
+    renderCounts();
+  }
+
+  // Kaynak başına ayrı istek: sonuç gelen kaynak hemen gösterilir, yavaş / hatalı kaynak diğerlerini bekletmez
+  async function countSource(b, s, seq) {
+    let row;
+    try { row = (await api("/api/multi/count", { ...b, sources: [s] })).sources[0]; }
+    catch (err) { row = { id: s.id, name: srcName(s.id), error: err.message }; }
+    if (seq !== countSeq) return;
+    counts = counts.map((c) => (c.id === s.id ? { ...row, asked: s.keywords } : c));
+    renderCounts();
+    if (!counts.some((c) => c.pending) && selectedId == null) renderSteps(null, ["count"]);
+  }
+
+  async function count() {
+    const b = body();
+    $("formErr").hidden = true;
+    if (!b.keywords) return;
+    if (!b.sources.length) { $("formErr").textContent = t("En az bir kaynak seçin."); $("formErr").hidden = false; return; }
+    endView();
+    followSeq++;  // önceki taramanın izlenmesi bırakılır (adım paneli yeni taramayı gösterir)
+    clearTimeout(pollTimer);
+    $("runInfo").textContent = t("Yeni tarama");
+    $("stopBtn").hidden = true;
+    runTime(null, null);
+    for (const f of [addSourceBox, refetchBox]) f({ id: 0 }, false);
+    markHistory(null);
+    saveDraft();
+    renderSteps("count");
+    const seq = ++countSeq, started = Date.now();
+    countTime = "";
+    counts = b.sources.map((s) => ({ id: s.id, name: srcName(s.id), pending: true, asked: s.keywords }));
+    renderCounts();
+    await Promise.all(b.sources.map((s) => countSource(b, s, seq)));
+    if (seq !== countSeq) return;
+    countTime = t(`Sayım ${((Date.now() - started) / 1000).toFixed(1)} sn sürdü.`);
+    renderCounts();
+  }
+
+  // Yalnızca bir kaynağı say: hata veren, sorgusu düzenlenen ya da sayımdan sonra seçilen kaynak
+  async function countOne(id) {
+    const b = body();
+    const s = b.sources.find((x) => x.id === id);
+    if (!s || !counts || !b.keywords || viewing != null) return;
+    const row = { id, name: srcName(id), pending: true, asked: s.keywords };
+    counts = rowOf(id) ? counts.map((c) => (c.id === id ? row : c)) : [...counts, row];
+    renderCounts();
+    if (selectedId == null) renderSteps("count");
+    await countSource(b, s, countSeq);
+  }
+
+  function editQuery(id, value) {
+    const v = value.trim();
+    if (v && v !== $("mq").value.trim()) custom[id] = v; else delete custom[id];
+    const row = rowOf(id);
+    if (!row) return;
+    row.stale = (custom[id] || null) !== (row.asked || null);
+    paintLine(id);  // pencere yeniden çizilmez (yazarken odak kaybolmasın)
+    updateActions();
+  }
+
+  const critText = (keys) => keys.map((k) => t(labels[k] || k)).join(", ");
+  const locked = () => viewing != null || lockedBy != null;
+  // Kutudaki sayım satırı ("sınır yok" yazısının altında): sonuç sayısı, sayılıyor, hata ve yalnızca bu kaynağı yeniden say
+  function paintLine(id) {
+    const n = srcNodes[id], c = rowOf(id);
+    const on = n.box.querySelector('input[type="checkbox"]').checked;
+    const again = (label) => {
+      const b = el("button", { type: "button", class: "link msrc-again", text: t(label), disabled: locked() });
+      b.addEventListener("click", () => countOne(id));
+      return b;
+    };
+    n.box.classList.toggle("err", !!(on && c?.error));
+    n.line.classList.toggle("mcount-wait", !!(on && c?.pending));
+    n.line.replaceChildren(...(!counts || !on ? []
+      : !c ? (locked() ? [] : [t("sayılmadı") + " · ", again("Say")])
+      : c.pending ? [t("sayılıyor…")]
+      : c.error ? [el("span", { class: "err-text", title: c.error, text: t("hata") }), ...(viewing != null ? [] : [" · ", again("Yeniden say")])]
+      : [el("b", { class: "msrc-n", text: t(`${nf.format(c.total || 0)} sonuç`) }), ...(c.target < c.total ? [el("span", { class: "warn-text", text: " · " + t(`ilk ${nf.format(c.target)} alınır`) })] : []),
+         ...(c.stale ? [el("span", { class: "warn-text", text: " · " + t("sorgu değişti") }), " · ", again("Yeniden say")] : [])]));
+  }
+  // Simgenin penceresindeki ayrıntı: kaynağın sorgusu (düzenlenebilir), gönderilen sorgu, ölçüt planı, notlar, kota, hata
+  function paintDetail(id) {
+    const n = srcNodes[id], c = rowOf(id);
+    if (!c || c.pending) { n.detail.replaceChildren(); return; }
+    const q = el("input", { type: "text", value: custom[id] || c.asked || c.keywords || $("mq").value, "data-q": id, "aria-label": t("Kaynak sorgusu"), disabled: locked() });
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); countOne(id); } });
+    n.detail.replaceChildren(...[
+      el("label", { class: "mq-edit" }, el("span", { class: "hint", text: t("Sorgu") }), q),
+      c.error ? el("p", { class: "msg err", text: c.error }) : null,
+      c.query ? el("p", { class: "hint mq-prev", translate: "no", text: c.query }) : null,
+      !c.plan ? null : el("div", { class: "mplan" },
+        c.plan.native.length ? el("span", { class: "plan native", text: t("Kaynakta: ") + critText(c.plan.native) }) : null,
+        c.plan.post.length ? el("span", { class: "plan post", text: t("Sonradan, eser düzeyinde: ") + critText(c.plan.post) }) : null,
+        c.plan.unsupported.length ? el("span", { class: "plan none", text: t("Uygulanamaz: ") + critText(c.plan.unsupported) }) : null),
+      ...(c.notes || []).map((x) => el("p", { class: "hint", text: x })),
+      c.quota?.length ? el("p", { class: "hint mquota", text: c.quota.map((r) => `${t(r.label)}: ${t(r.value)}`).join(" · ") }) : null].filter(Boolean));
+  }
+  function renderCounts() {
+    for (const [id, n] of Object.entries(srcNodes)) {
+      paintLine(id);
+      // ayrıntı yalnızca satır değişince çizilir: başka kaynağın sonucu gelirken düzenlenen sorgu odağını yitirmesin
+      const key = [rowOf(id), locked()];
+      if (!n.key || n.key[0] !== key[0] || n.key[1] !== key[1]) { paintDetail(id); n.key = key; }
+    }
+    const rows = selectedRows().filter((c) => !c.error && !c.pending);
+    const box = $("countTotal");
+    box.hidden = !counts;
+    if (counts) box.replaceChildren(
+      ...(viewing != null && viewText ? [el("p", { class: "hint", text: viewText })] : []),
+      el("p", { class: "mcount-total" }, el("b", { text: t(`Toplam indirilecek: ${nf.format(rows.reduce((a, c) => a + (c.target || 0), 0))} kayıt`) }),
+        el("span", { class: "hint", text: " " + t("(aynı yayının kaynaklardaki kayıtları tek esere bağlanır)") }),
+        countTime && viewing == null ? el("span", { class: "hint", text: " " + countTime }) : null));
+    updateActions();
+  }
+  const selectedRows = () => {
+    const on = srcBoxes(":checked").map((c) => c.value);
+    return (counts || []).filter((c) => on.includes(c.id));
+  };
+  // Sayımdan sonra "Yeniden say"a dönüşen düğme ve hemen yanındaki kaydet düğmesi
+  function updateActions() {
+    const fresh = !counts || viewing != null;
+    const pending = !!counts?.some((c) => c.pending);
+    $("countBtn").textContent = t(fresh ? "Sonuç sayılarını al" : "Yeniden say");
+    $("countBtn").classList.toggle("secondary", !fresh);
+    $("countBtn").disabled = lockedBy != null || pending;
+    const rows = selectedRows();
+    const missing = srcBoxes(":checked:not(:disabled)").some((c) => !rowOf(c.value));
+    const why = fresh ? t("Önce sonuç sayılarını alın.") : pending ? t("Sayım sürüyor.")
+      : missing || rows.some((c) => c.stale) ? t("Sayılmamış ya da sorgusu değişmiş kaynak var; o kaynağın kutusundan sayın.")
+      : !rows.some((c) => !c.error && c.total) ? t("Kaydedilecek sonuç yok.") : null;
+    $("runBtn").disabled = lockedBy != null || !!why;
+    $("runBtn").title = why || "";
+  }
+
+  $("runBtn").addEventListener("click", async () => {
+    const b = body();
+    const failed = selectedRows().filter((c) => c.error).map((c) => c.name);
+    b.sources = b.sources.filter((s) => counts?.some((c) => c.id === s.id && !c.error && c.total));
+    if (!b.sources.length) return;
+    if (!(await confirmDialog({ title: t("Veritabanına kaydet"), confirmText: t("Başlat"),
+      message: t(`${b.sources.length} kaynakta arama başlatılacak; kayıtlar veritabanına yazılacak, ardından mükerrer kayıt taraması yapılacak`) + (b.tag ? t(` ve dahil edilen eserlere “${b.tag}” etiketi eklenecek.`) : ".")
+        + (failed.length ? " " + t(`Sayımda hata verdiği için alınmayacak: ${failed.join(", ")}.`) : "") }))) return;
+    $("runBtn").disabled = true;
+    b.counts = selectedRows().map(({ stale, pending, asked, ...c }) => c);  // süren arama izlenirken başlatıldığı andaki sonuçlar gösterilir
+    try {
+      const r = await api("/api/multi/run", b);
+      loadHistory();
+      toast("ok", research ? t("Literatür taraması başladı ve araştırmaya bağlandı.") : t("Literatür taraması başladı."),
+            research ? { href: `/research?p=${research.id}&step=search` } : undefined);
+      follow(r.multi_id);
+    } catch (err) { toast("err", err.message); updateActions(); }
+  });
+
+  $("stopBtn").addEventListener("click", async () => {
+    if (!currentRun?.task_id) return;
+    $("stopBtn").disabled = true;
+    try { await api(`/api/scans/${currentRun.task_id}/cancel`, {}); } catch {}
+  });
+
+  // --- gösterilen tarama: geçmişten seçilen ya da süren taramanın sorgusu ve o andaki sonuç sayıları ---
+  function fillFrom(d) {
+    $("mq").value = d.keywords || ""; $("mfrom").value = d.from_year || ""; $("mto").value = d.to_year || ""; $("mtag").value = d.tag || "";
+    const c = d.criteria || {};
+    $("mfield").value = c.field || "title_abstract";
+    const ids = (d.sources || []).map((x) => x.id || x);
+    for (const cb of srcBoxes()) cb.checked = ids.includes(cb.value);
+  }
+  let viewText = "";
+  function showRun(r) {
+    const d = r.params || {};
+    viewing = r.id;
+    countSeq++;  // yoldaki sayımlar yok sayılır
+    fillFrom(d);
+    // başlatıldığı andaki sayılar; yoksa (eski tarama) özetteki kaynak sayıları
+    const own = Object.fromEntries((d.sources || []).map((x) => [x.id, x.keywords]));
+    const rows = d.counts?.length ? d.counts : (r.summary?.sources || []).map((x) => ({ id: x.id, name: x.name, total: x.total || 0,
+      target: x.total || 0, keywords: own[x.id] }));
+    counts = rows.length ? rows : null;
+    custom = Object.fromEntries(Object.entries(own).filter(([, v]) => v));
+    viewText = t(`Literatür taraması #${r.id} “${r.keywords}” başlatıldığı andaki sayılar.`);
+    renderCounts();
+    const fresh = el("button", { type: "button", class: "secondary small", text: t("Yeni tarama") });
+    fresh.addEventListener("click", () => { endView(); custom = {}; fillFrom({}); for (const cb of srcBoxes()) cb.checked = !cb.disabled; loadDraft(); renderCounts(); });
+    $("viewNote").replaceChildren(el("span", { text: t(`Gösterilen: literatür taraması #${r.id} “${r.keywords}”`) }), " ", lockedBy == null ? fresh : "");
+    $("viewNote").hidden = false;
+  }
+  function endView() {
+    if (viewing == null) return;
+    viewing = null;
+    counts = null;
+    $("viewNote").hidden = true;
+    renderCounts();
+  }
+
+  // --- süren tarama varken form kilitli ---
+  const lockables = () => [...$("mform").querySelectorAll("input, select, textarea, button")];
+  function lockForm(id) {
+    $("lockNote").textContent = t(`Literatür taraması #${id} sürüyor; bitince yeni arama başlatılabilir.`);
+    $("lockNote").hidden = false;
+    if (lockedBy === id) return;
+    lockedBy = id;
+    for (const x of lockables()) if (!x.dataset.locked) { x.dataset.locked = x.disabled ? "was" : "1"; x.disabled = true; }
+    renderCounts();
+  }
+  function unlockForm() {
+    if (lockedBy == null) return;
+    lockedBy = null;
+    for (const x of lockables()) if (x.dataset.locked) { x.disabled = x.dataset.locked === "was"; delete x.dataset.locked; }
+    renderCounts();
+    $("lockNote").hidden = true;
+  }
+
+  // --- süren aramayı izle ---
+  // Seçilen tarama (geçmiş, süren, sıradaki) bütünüyle gösterilir: adımlar, sorgu / sayılar ve özet. Başka tarama
+  // seçilince öncekinin yoldaki yanıtı yok sayılır (followSeq); yoksa iki tarama dönüşümlü çizilirdi.
+  let followSeq = 0, summaryKey = "", selectedId = null;
+  function follow(id, { fill = true } = {}) {
+    clearTimeout(pollTimer);
+    const seq = ++followSeq;
+    let sawRunning = false, first = true;
+    summaryKey = "";
+    markHistory(id);
+    const tick = async () => {
+      let r;
+      try { r = await api(`/api/multi/runs/${id}`); } catch { if (seq === followSeq) pollTimer = setTimeout(tick, 2000); return; }
+      if (seq !== followSeq) return;
+      currentRun = r;
+      const fresh = first;
+      first = false;
+      if (r.task?.id) BG.quiet(r.task.id);
+      const running = r.state === "running";
+      $("stopBtn").hidden = !running;
+      $("runInfo").textContent = t(`#${r.id} “${r.keywords}”`) + (r.tag ? ` · # ${r.tag}` : "");
+      if (running) {
+        sawRunning = true;
+        lockForm(r.id);
+        if (fresh) showRun(r);
+        showSummary(r);  // yeniden indirmede önceki özet, ilk çalışmada "bitince" notu
+        const step = r.step || "fetch";
+        const done = ["count", ...ORDER.slice(1, ORDER.indexOf(step))];
+        const live = Object.entries(r.live || {});
+        const bars = el("div", { class: "src-bars" }, ...live.map(([sid, s]) => {
+          // ilerleme = kaynaktan alınan / alınacak; aramaya bağlı kayıt (written) ayrı yazılır: yeniden indirmede önceki
+          // indirmenin kayıtları da bağlı kaldığı için hedefi aşabilir
+          const got = s.target ? Math.min(s.done || 0, s.target) : s.done || 0;
+          const pct = s.target ? (got / s.target) * 100 : 0;
+          const ex = Object.values(s.excluded || {}).reduce((a, b) => a + b, 0);
+          const retry = s.retry_in != null;  // geçici hata: otomatik yeniden deneme bekleniyor
+          const bad = BAD.includes(s.state) && !retry, fin = s.state !== "running";
+          const cut = s.truncated || (s.state === "done" && s.target && s.total > s.target);  // kaynak sınırıyla kesildi
+          const time = retry ? ` · ${t("yeniden deneme")} ${fmtClock(s.retry_in)}`
+            : fin ? "" : ` · ${t("kalan")} ${s.eta != null ? fmtClock(s.eta) : "…"}`;
+          return el("div", { class: "src-bar", title: bad && s.error ? s.error : null },
+            el("span", { class: "hint" }, `${srcName(sid)} · ${nf.format(got)} / ${s.target ? nf.format(s.target) : "…"}` + (ex ? t(` · ${nf.format(ex)} dışlandı`) : "") + time + " ",
+              // erişim sınırı (ör. Scopus kurum ağı dışında): hata değil, koşul sağlanınca sürdürülür
+              fin && !retry ? el("span", { class: bad && !s.limited ? "src-x" : bad || cut ? "src-cut" : "src-ok",
+                text: bad && !s.limited ? "✗" : bad || cut ? "⚠" : "✓" }) : null),
+            el("div", { class: "bar" }, el("div", { style: `width:${pct}%` })),
+            s.target && (s.written || 0) > s.target ? el("span", { class: "hint", text: t(`Aramaya bağlı kayıt: ${nf.format(s.written)} (önceki indirmenin kayıtları silinmez)`) }) : null,
+            s.status && !fin ? el("span", { class: "hint", text: s.status }) : null,
+            cut && !bad ? el("span", { class: "hint warn-text", text: t(`Kaynak sınırı: ${nf.format(s.total)} sonucun yalnızca ilk ${nf.format(s.target)} kaydı alınabildi; sürdürmek kalanı getirmez.`) }) : null,
+            bad ? el("span", { class: "hint err" }, srcErr(srcName(sid), s) + " ", resumeLink(r, sid, s)) : null);
+        }));
+        const t0 = r.task;
+        const prog = step !== "fetch" && t0?.total ? el("div", { class: "bar" }, el("div", { style: `width:${Math.min(100, t0.done / t0.total * 100)}%` })) : null;
+        const errs = live.filter(([, s]) => BAD.includes(s.state) && s.retry_in == null).map(([sid, s]) => srcErr(srcName(sid), s));
+        renderSteps(step, done, { bars, progress: prog, skipped: r.tag ? [] : ["tag"], failed: errs.length && step !== "fetch" ? { fetch: errs } : {} });
+        // kalan: indirmede en yavaş kaynağın kalan süresi, diğer adımlarda adımın kendi tahmini
+        const eta = step === "fetch" ? Math.max(-1, ...live.filter(([, s]) => s.state === "running").map(([, s]) => s.eta ?? -1)) : t0?.eta;
+        runTime(r.elapsed, eta != null && eta >= 0 ? eta : null);
+        addSourceBox(r, step === "fetch");
+        refetchBox(r, false);
+        pollTimer = setTimeout(tick, 1000);
+      } else {
+        const sum = r.summary || {};
+        const failed = {};
+        // kaynak işlerinin güncel durumu (sonradan sürdürülmüş olabilir); yoksa özetteki durum
+        const states = Object.keys(r.jobs || {}).length ? Object.entries(r.jobs).map(([sid, j]) => ({ name: srcName(sid), ...j }))
+          : (sum.sources || []);
+        const errs = states.filter((x) => RESUMABLE.includes(x.state)).map((x) => srcErr(x.name, x));
+        if (errs.length) failed.fetch = errs;
+        let doneSteps = r.state === "done" ? ORDER.filter((k) => r.tag || k !== "tag") : ["count"];
+        if (r.state === "error" && sum.failed_step) {  // adım hatası: önceki adımlar tamam, hata veren ✗
+          failed[sum.failed_step] = [sum.error || t("hata")];
+          doneSteps = ORDER.slice(0, ORDER.indexOf(sum.failed_step));
+        }
+        renderSteps(null, doneSteps, { skipped: r.tag ? [] : ["tag"], failed });
+        addSourceBox(r, r.state !== "running" && r.state !== "queued");
+        refetchBox(r, r.state !== "running" && r.state !== "queued");
+        if (r.state === "queued") pollTimer = setTimeout(tick, 5000);  // sıradaki yeniden indirme başlayınca izlenir
+        // başka bir literatür taraması sürüyorsa form kilitli kalır; sürmüyorsa açılır
+        const live = (await loadHistory() || []).find((x) => x.state === "running");
+        if (seq !== followSeq) return;
+        const was = lockedBy;
+        if (live) lockForm(live.id); else unlockForm();
+        // ilk gösterim; ya da kilit kalktı: "Yeni tarama" düğmesi çıkar
+        if ((fresh && fill && !research) || (viewing === r.id && was != null && lockedBy == null)) showRun(r);
+        if (live && r.state !== "queued") pollTimer = setTimeout(tick, 10000);  // öteki tarama bitince kilit açılsın
+        runTime(r.elapsed, null);
+        showSummary(r);
+        if (sawRunning && r.state === "done") toast("ok", t("Literatür taraması tamamlandı."));
+        sawRunning = false;
+      }
+    };
+    tick();
+  }
+
+  const BAD = ["error", "interrupted"];
+  const RESUMABLE = ["error", "interrupted", "cancelled"];
+  const srcName = (sid) => (sources.find((x) => x.id === sid) || {}).name || sid;
+  // hata metni çoğunlukla kaynak adıyla başlar; adı ikinci kez yazma
+  const srcErr = (name, s) => {
+    const m = s.error || t(s.state === "interrupted" ? "yarım kaldı" : s.state === "cancelled" ? "durduruldu" : "hata");
+    return m.startsWith(name) ? m : `${name}: ${m}`;
+  };
+  // adım panelinin altında: toplam geçen süre (tüm adımlar) ve sürüyorsa tahmini kalan süre
+  function runTime(elapsed, eta) {
+    const box = $("runTime");
+    box.hidden = elapsed == null;
+    box.replaceChildren(el("span", { text: `${t("Geçen süre")}: ${fmtClock(elapsed)}` }),
+      ...(eta != null ? [el("span", { text: `${t("Kalan")}: ~${fmtClock(eta)}` })] : []));
+  }
+
+  const REASON = { language: "Dil", types: "Yayın türü", exclude_preprints: "Ön baskı", exclude_retracted: "Geri çekilmiş",
+                   require_abstract: "Özet yok", min_citations: "Atıf sayısı" };
+
+  // taramaya kaynak ekle (aynı sorgu, yıl ve ölçütlerle). İndirme sürerken yeni kaynak hemen başlar; tarama
+  // bittiyse yalnızca yeni kaynak indirilir, eşitleme / mükerrer / eleme / özet yenilenir. Kutu yalnızca seçenekler
+  // değişince çizilir (saniyelik yoklamada açık liste kapanmasın).
+  let addKey = "";
+  const srcOpsVisible = () => { $("srcOps").hidden = $("addSrc").hidden && $("refetchSrc").hidden; };
+  function addSourceBox(r, allowed) {
+    const box = $("addSrc");
+    const have = new Set((r.params?.sources || []).map((x) => x.id));
+    const cand = allowed ? sources.filter((x) => x.available && !have.has(x.id)) : [];
+    const key = `${r.id}|${cand.map((x) => x.id).join(",")}`;
+    if (key === addKey) return;
+    addKey = key;
+    box.hidden = !cand.length;
+    srcOpsVisible();
+    if (!cand.length) { box.replaceChildren(); return; }
+    const sel = el("select", { "aria-label": t("Eklenecek kaynak") }, ...cand.map((x) => el("option", { value: x.id, text: x.name })));
+    const go = el("button", { type: "button", class: "secondary small", text: t("Kaynak ekle") });
+    go.addEventListener("click", async () => {
+      const name = sel.selectedOptions[0].textContent;
+      const running = r.state === "running";
+      if (!(await confirmDialog({ title: t("Taramaya kaynak ekle"), confirmText: t("Ekle"),
+        message: running ? t(`${name} aynı sorgu, yıl aralığı ve ölçütlerle bu taramaya eklenecek ve hemen indirilmeye başlanacak; diğer kaynaklar etkilenmez.`)
+          : t(`${name} aynı sorgu, yıl aralığı ve ölçütlerle bu taramaya eklenecek. Yalnızca ${name} indirilir; ardından eşitleme, mükerrer kayıt taraması, eleme ve özet yenilenir.`) }))) return;
+      go.disabled = true;
+      try {
+        await api(`/api/multi/runs/${r.id}/sources`, { sources: [sel.value] });
+        toast("ok", t(`${name} taramaya eklendi.`));
+        addKey = "";
+        follow(r.id);
+      } catch (err) { toast("err", err.message); go.disabled = false; }
+    });
+    box.replaceChildren(el("p", { class: "section-title", text: t("Kaynak ekle") }),
+      el("p", { class: "hint", text: t("Bu taramaya sonradan kaynak ekleyin (aynı sorgu ve ölçütler).") }),
+      el("div", { class: "actions" }, sel, go));
+  }
+
+  // kaynağı yeniden indir (aynı arama kaydına baştan; var olan kayıtların üzerine yazılır, eksikler eklenir,
+  // kayıt silinmez). Başka tarama sürüyorsa istek sıraya alınır. Kutu yalnızca seçenekler değişince çizilir.
+  let refetchKey = "";
+  function refetchBox(r, allowed) {
+    const box = $("refetchSrc");
+    const cand = allowed ? Object.keys(r.job_ids || {}).filter((sid) => sources.some((x) => x.id === sid && x.available)) : [];
+    const key = `${r.id}|${r.state}|${cand.join(",")}`;
+    if (key === refetchKey) return;
+    refetchKey = key;
+    if (r.state === "queued") {
+      const req = r.params?.refetch || {};
+      const undo = el("button", { type: "button", class: "secondary small", text: t("Sıradan çıkar") });
+      undo.addEventListener("click", async () => {
+        try { await api(`/api/multi/runs/${r.id}/refetch/cancel`, {}); toast("ok", t("Yeniden indirme sıradan çıkarıldı.")); refetchKey = ""; follow(r.id); }
+        catch (err) { toast("err", err.message); }
+      });
+      box.hidden = false;
+      $("srcOps").open = true;  // sıradaki istek görünür olsun
+      srcOpsVisible();
+      box.replaceChildren(el("p", { class: "msg warn" },
+        t(`Sırada: ${(req.sources || []).map(srcName).join(", ")} yeniden indirilecek; süren literatür taraması bitince kendiliğinden başlar.`) + " ", undo));
+      return;
+    }
+    box.hidden = !cand.length;
+    srcOpsVisible();
+    if (!cand.length) { box.replaceChildren(); return; }
+    const sel = el("select", { "aria-label": t("Yeniden indirilecek kaynak") }, ...cand.map((sid) => el("option", { value: sid, text: srcName(sid) })));
+    const go = el("button", { type: "button", class: "secondary small", text: t("Yeniden indir") });
+    go.addEventListener("click", async () => {
+      const name = sel.selectedOptions[0].textContent;
+      if (!(await confirmDialog({ title: t("Kaynağı yeniden indir"), confirmText: t("Yeniden indir"),
+        message: t(`${name} araması aynı sorguyla baştan indirilecek: var olan kayıtların üzerine yazılır, eksik kalanlar eklenir, hiçbir kayıt silinmez. Ardından eşitleme, mükerrer kayıt taraması, eleme ve özet yenilenir. Kaynağın kotası / bütçesi yeniden harcanır.`) }))) return;
+      go.disabled = true;
+      try {
+        const res = await api(`/api/multi/runs/${r.id}/refetch`, { sources: [sel.value] });
+        toast("ok", res.queued ? t(`Sıraya alındı: literatür taraması #${res.after} bitince ${name} yeniden indirilecek.`)
+          : t(`${name} yeniden indiriliyor.`));
+        refetchKey = "";
+        follow(r.id);
+      } catch (err) { toast("err", err.message); go.disabled = false; }
+    });
+    box.replaceChildren(el("p", { class: "section-title", text: t("Kaynağı yeniden indir") }),
+      el("p", { class: "hint", text: t("Kaynağın araması sonuçları eksik bıraktıysa (ör. kesintiden sonra kaynak sırası değişti) aynı sorguyla baştan indirin.") }),
+      el("div", { class: "actions" }, sel, go));
+  }
+
+  // Yarım kalan kaynakları sürdür: yalnızca o kaynakların araması kaldığı yerden devam eder
+  async function resume(r, only) {
+    const names = (only || Object.keys(r.jobs || {}).filter((k) => RESUMABLE.includes(r.jobs[k].state))).map(srcName).join(", ");
+    if (!(await confirmDialog({ title: t("Yarım kalanları sürdür"), confirmText: t("Sürdür"),
+      message: t(`${names} araması kaldığı yerden sürdürülecek; diğer kaynaklar yeniden aranmaz. Ardından eşitleme, mükerrer kayıt taraması, eleme ve özet yenilenir.`) }))) return;
+    try {
+      await api(`/api/multi/runs/${r.id}/resume`, { sources: only || null });
+      toast("ok", t("Literatür taraması sürdürülüyor."));
+      follow(r.id);
+    } catch (err) { toast("err", err.message); }
+  }
+
+  // Sürdür düğmesi; kaynak yeniden deneme anı bildirdiyse (ör. 2 saatten uzun bekletme) o ana kadar kapalı
+  const fmtWhen = (d) => d.toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  function resumeLink(r, sid, s) {
+    const b = Object.assign(el("button", { type: "button", class: "link", text: t("Sürdür") }), { onclick: () => resume(r, [sid]) });
+    const left = s.retry_at ? s.retry_at * 1000 - Date.now() : 0;
+    if (left <= 0) return b;
+    b.disabled = true;
+    setTimeout(() => { b.disabled = false; note.remove(); }, Math.min(left, 2 ** 31 - 1));
+    const note = el("span", { class: "hint", text: " " + t(`(düğme ${fmtWhen(new Date(s.retry_at * 1000))} itibarıyla etkin olur)`) });
+    return el("span", {}, b, note);
+  }
+
+  function resumeBar(r) {
+    const pend = Object.entries(r.jobs || {}).filter(([, j]) => RESUMABLE.includes(j.state));
+    if (!pend.length) return null;
+    return el("div", { class: "msg warn mresume" },
+      el("div", {}, el("b", { text: t("Yarım kalan kaynaklar") }),
+        el("ul", {}, ...pend.map(([sid, j]) => el("li", {},
+          el("span", { text: srcErr(srcName(sid), j) + (j.done ? t(` (${nf.format(j.done)} kayıt alınmıştı)`) : "") + " " }),
+          resumeLink(r, sid, j))))),
+      pend.length > 1 ? Object.assign(el("button", { type: "button", class: "secondary small", text: t("Tümünü sürdür") }), { onclick: () => resume(r) }) : null);
+  }
+
+  // Otomatik dışlanan eserler: liste, CSV ve "Dahil et"
+  async function excludedPanel(r, box) {
+    let d;
+    try { d = await api(`/api/multi/runs/${r.id}/excluded?limit=100`); } catch { return; }
+    if (!d.total) { box.replaceChildren(); return; }
+    const pick = new Set();
+    const incBtn = el("button", { type: "button", class: "secondary small", disabled: true, text: t("Seçilenleri dahil et") });
+    incBtn.addEventListener("click", async () => {
+      try {
+        const res = await api(`/api/multi/runs/${r.id}/include`, { record_ids: [...pick] });
+        toast("ok", t(`${nf.format(res.included)} eser dahil edildi.`));
+        follow(r.id);
+      } catch (err) { toast("err", err.message); }
+    });
+    box.replaceChildren(
+      el("div", { class: "card-head" }, el("h3", { text: t(`Otomatik dışlanan eserler (${nf.format(d.total)})`) }),
+        el("p", { class: "hint", text: t("Silinmediler; yanlış dışlananları seçip dahil edebilirsiniz (yeniden elemede korunur).") + (r.excluded_tag ? " " + t(`Kayıt listesinde “${r.excluded_tag}” etiketiyle de görülebilir.`) : "") })),
+      el("div", { class: "actions" }, incBtn, el("a", { class: "button-link ghost-link", href: `/api/multi/runs/${r.id}/excluded.csv`, text: t("CSV indir") })),
+      el("div", { class: "table-scroll" }, el("table", { class: "about-table mexcl" },
+        el("thead", {}, el("tr", {}, el("th"), ...["Neden", "Başlık", "Yıl", "Dil", "Tür"].map((h) => el("th", { text: t(h) })))),
+        el("tbody", {}, ...d.items.map((x) => {
+          const cb = el("input", { type: "checkbox", "aria-label": t("Seç") });
+          cb.addEventListener("change", () => { cb.checked ? pick.add(x.record_id) : pick.delete(x.record_id); incBtn.disabled = !pick.size; });
+          return el("tr", {}, el("td", {}, cb), el("td", { text: t(REASON[x.reason] || x.reason) }),
+            el("td", { class: "rec-data" }, el("a", { href: `/library?record=${x.record_id}`, text: x.title || "—" })),
+            el("td", { text: x.year || "" }), el("td", { text: (x.language || "").toUpperCase() }), el("td", { class: "rec-data", text: x.type_label || "" }));
+        })))),
+      ...(d.total > d.items.length ? [el("p", { class: "hint", text: t(`İlk ${d.items.length} gösteriliyor; tamamı CSV dosyasında.`) })] : []));
+  }
+
+  // Kaynak tablosu (sağ sütuna sığan tek tablo; kaynak sonuçları + mükerrer eleme). Sorgular ve arama zamanları
+  // açılır bölümde; tam tablo PRISMA raporunda ve Arama analizinde.
+  function sourceTable(s, r) {
+    const pt = s.prisma_table || {}, rows = Object.fromEntries((pt.rows || []).map((x) => [x.id, x]));
+    const heads = [["Kaynak"], ["Bulunan", "Kaynaktaki sonuç"], ["Yazılan", "Veritabanına yazılan"],
+      ["Mükerrer", "Mükerrer elenen"], ["Kalan", "Mükerrer elemesinden sonra kalan"]];
+    const num = (v) => el("td", { class: "num", text: v == null ? "—" : nf.format(v) });
+    const tot = (k, f = (x) => x[k]) => num(s.sources.reduce((a, x) => a + (f(x) || 0), 0));
+    const dt = (x) => x ? new Date(x).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "—";
+    const when = (a, b) => !b || a?.slice(0, 10) === b.slice(0, 10) ? dt(a) : `${dt(a)} – ${dt(b)}`;
+    const strat = Object.fromEntries((s.strategy || []).map((x) => [x.id, x]));
+    return [
+      el("div", { class: "table-scroll" }, el("table", { class: "about-table mres" },
+        el("thead", {}, el("tr", {}, ...heads.map(([h, tip], i) => el("th", { class: i ? "num" : null, text: t(h), title: tip ? t(tip) : null })))),
+        el("tbody", {}, ...s.sources.map((x) => {
+          const p = rows[x.id] || {};
+          const extra = strat[x.id]?.refetched_at ? (x.saved || 0) - (x.total || 0) : 0;
+          return el("tr", {},
+            el("td", {}, x.search_id ? el("a", { href: `/library?search_id=${x.search_id}`, title: t("Kayıtları göster"), text: x.name }) : el("b", { text: x.name }),
+              // yarım kalan kaynağın hata metni üstteki "Yarım kalan kaynaklar" kutusunda
+              RESUMABLE.includes(r.jobs?.[x.id]?.state) ? el("div", { class: "hint warn-text", text: t("yarım kaldı") }) : x.error ? el("div", { class: "hint err", text: x.error }) : null,
+              x.state === "done" && x.fetched && x.total > x.fetched
+                ? el("div", { class: "hint warn-text", text: t(`⚠ ${nf.format(x.total)} sonucun ${nf.format(x.fetched)} kaydı alınabildi.`) }) : null,
+              extra > 0 ? el("div", { class: "hint", text: t(`En az ${nf.format(extra)} kayıt önceki indirmeden (kaynağın bugünkü sonuçlarında yok; silinmez).`) }) : null),
+            num(x.total || 0), num(x.saved || 0),
+            num(p.duplicates), num(p.kept));
+        }),
+        el("tr", { class: "total" }, el("th", { text: t("Toplam") }), tot("total"), tot("saved"),
+          num(pt.total?.duplicates), num(pt.total?.kept))))),
+      pt.rows?.length ? el("details", { class: "msum-more" }, el("summary", { text: t("Sorgular ve arama zamanları") }),
+        el("ul", {}, ...pt.rows.map((x) => el("li", {}, el("b", { text: x.name }),
+          el("span", { class: "hint", text: ` · ${x.years || t("sınırsız")} · ${when(x.started, x.finished)}` }),
+          el("div", {}, el("code", { translate: "no", text: x.query || x.keywords || "" }))))),
+        el("p", { class: "hint", text: t("Mükerrer elemesinde kaynaklar tablodaki sırayla değerlendirildi: bir eser ilk bulunduğu kaynağa sayılır, sonraki kaynaklardaki ve aynı kaynaktaki tekrar kayıtları mükerrer olarak elenir. Kalanların toplamı tekil eser sayısıdır.") })) : null];
+  }
+
+  function showSummary(r) {
+    const key = `${r.id}|${r.state}|${r.finished_at || ""}`;
+    if (key === summaryKey) return;  // saniyelik yoklamada yeniden çizilmez (açık bölüm, seçili satırlar korunur)
+    summaryKey = key;
+    const s = r.summary || {}, p = s.prisma;
+    const box = $("resultBox");
+    const put = (...nodes) => box.replaceChildren(...nodes.flat().filter((x) => x != null && x !== ""));  // null yazı olarak basılmasın
+    const head = el("div", { class: "card-head" }, el("h2", { text: t(`Özet: “${r.keywords}”`) }),
+      el("p", { class: "hint", text: `#${r.id} · ${new Date(r.created_at).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}` + (r.tag ? ` · # ${r.tag}` : "") }));
+    if (!p) {
+      if (r.state === "running") return put(head, el("p", { class: "hint", text: t("Literatür taraması sürüyor; özet bitince burada görünecek.") }));
+      return put(head, el("p", { class: `msg ${r.state === "cancelled" ? "warn" : "err"}`, text: r.state === "cancelled" ? t("Literatür taraması durduruldu; o ana kadar alınan kayıtlar veritabanında.") : t("Literatür taraması tamamlanamadı.") + (s.error ? ` ${s.error}` : "") }),
+        resumeBar(r));
+    }
+    const reasons = p.excluded_by_reason || {};
+    const flow = (title, n, extra) => el("div", { class: "pbox" }, el("span", { class: "hint", text: t(title) }), el("b", { text: nf.format(n || 0) }), extra || null);
+    const exBox = el("div", { class: "mexcluded" });
+    put(head,
+      r.state === "running" ? el("p", { class: "msg info", text: t("Bu tarama yeniden çalışıyor; aşağıdaki özet önceki çalışmadan, bitince yenilenir.") }) : null,
+      resumeBar(r),
+      el("div", { class: "prisma-flow" },
+        flow("Veritabanlarında belirlenen kayıtlar", p.identified),
+        flow("Mükerrer olduğu için çıkarılan", p.duplicates_removed,
+          p.duplicate_suggestions ? el("p", { class: "hint" }, t(`Benzer başlıklı olası mükerrer çift: ${nf.format(p.duplicate_suggestions)}`) + " ", el("a", { href: "/duplicates", text: t("İncele →") })) : null),
+        flow("Otomasyonla uygun değil (ölçütler)", p.excluded_automation,
+          Object.keys(reasons).length ? el("ul", { class: "hint" }, ...Object.entries(reasons).map(([k, v]) => el("li", { text: `${t(REASON[k] || k)}: ${nf.format(v)}` }))) : null),
+        flow("Taramaya alınacak eser", p.screened,
+          p.manually_included ? el("p", { class: "hint", text: t(`Elle dahil edilen: ${nf.format(p.manually_included)}`) }) : null)),
+      sourceTable(s, r),
+      // 3.1.3: PRISMA raporu her taramada hazır (eski taramalar dahil); düğme grupları ayrı satırlarda, aralıklı
+      el("div", { class: "msum-actions" },
+        el("div", { class: "actions mreport-links" },
+          el("a", { class: "button-link", href: `/api/multi/runs/${r.id}/report`, target: "_blank", rel: "noopener", text: t("PRISMA raporunu aç") }),
+          el("a", { class: "button-link ghost-link", href: `/api/multi/runs/${r.id}/report?download=true`, text: t("Raporu indir (.html)") })),
+        el("p", { class: "hint", text: t("Akış şeması, uygulanan işlemler, kaynakların birleştirilmesi, arama stratejisi (PRISMA-S) ve rapor metni") + (r.params?.prospero ? t(" ve PROSPERO protokol bilgileri") : "") }),
+        r.state !== "running" ? aiReportBox(r) : null,
+        s.tag ? el("div", { class: "actions" },
+          el("a", { class: "button-link ghost-link", href: `/library?tag=${encodeURIComponent(s.tag)}`, text: t(`“${s.tag}” etiketli eserleri göster (${nf.format(p.screened)})`) })) : null,
+        r.state !== "running" ? el("p", { class: "hint" }, el("a", { href: `/analysis#search/multi/${r.id}`, text: t("Arama analizi (sorgu günlüğü, PRISMA tabloları, Excel raporu) →") })) : null),
+      exBox);
+    excludedPanel(r, exBox);
+  }
+
+  // PRISMA rapor metnini yapay zekâya yazdırma (yalnızca sayılar gönderilir); metin raporda görünür
+  function aiReportBox(r) {
+    const ai = r.summary?.ai_report;
+    const lang = el("select", { "aria-label": t("Rapor metninin dili") },
+      el("option", { value: "tr", text: "Türkçe" }), el("option", { value: "en", text: "English" }));
+    if (ai?.lang) lang.value = ai.lang;
+    const go = el("button", { type: "button", class: "secondary small", text: t(ai?.text ? "Rapor metnini yeniden yaz" : "Rapor metnini yapay zekâyla yaz") });
+    const note = el("span", { class: "hint", text: ai?.text
+      ? t(`Yapay zekâ metni hazır: ${ai.provider} · ${ai.model} · ${new Date(ai.at).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}`)
+      : t("Yalnızca raporun sayıları ve sorgu gönderilir; kayıt verisi gönderilmez.") });
+    go.addEventListener("click", async () => {
+      go.disabled = true; go.textContent = t("Yazılıyor…");
+      try {
+        const out = await api(`/api/multi/runs/${r.id}/report/ai`, { lang: lang.value });
+        r.summary.ai_report = out; summaryKey = ""; showSummary(r);
+        toast("ok", t("Rapor metni yazıldı; PRISMA raporunda görünür."));
+      } catch (err) { toast("err", err.message); go.disabled = false; go.textContent = t("Rapor metnini yapay zekâyla yaz"); }
+    });
+    return el("div", {}, el("div", { class: "actions mai-report" }, go, lang, note),
+      ai?.text ? aiCheckNote("Yapay zekâ metni hatalı olabilir: yayımlamadan önce sayıları akış şemasıyla karşılaştırın.") : null);
+  }
+
+  const markHistory = (id) => {
+    selectedId = id;
+    for (const b of $("history").querySelectorAll("[data-run]")) b.setAttribute("aria-current", String(Number(b.dataset.run) === id));
+  };
+  async function loadHistory() {
+    let list = [];
+    try { list = await api("/api/multi/runs"); } catch { return null; }
+    $("history").replaceChildren(...(list.length ? list.map((r) => {
+      const names = (r.sources || []).map((s) => srcName(s.id)).join(", ");
+      const warn = (r.incomplete || []).map((x) => t(x)).join("\n");
+      const a = el("button", { type: "button", class: "hist-row", "data-run": r.id, title: warn ? `${t("Eksik kaldı")}:\n${warn}\n\n${names}` : names },
+        el("span", { class: "hist-top" }, el("b", {},
+            warn ? el("span", { class: "hist-warn", role: "img", "aria-label": t("Eksik kaldı"), text: "⚠" }) : null, `#${r.id} “${r.keywords}”`),
+          el("span", { class: `mini-tag ${r.state === "done" ? "ok" : r.state === "running" ? "" : "warn"}`, text: r.state === "queued" ? t("sırada") : r.state === "running" ? t("sürüyor") : r.prisma ? t(`${nf.format(r.prisma.screened)} tekil eser`) : t({ cancelled: "durduruldu", error: "hata", interrupted: "yarım kaldı" }[r.state] || r.state) })),
+        el("span", { class: "hint", text: `${new Date(r.created_at).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })} · ${t(`${(r.sources || []).length} kaynak`)}` + (r.tag ? ` · # ${r.tag}` : "") }));
+      a.addEventListener("click", () => follow(r.id));
+      return a;
+    }) : [el("p", { class: "hint", text: t("Henüz literatür taraması yapılmadı.") })]));
+    markHistory(selectedId);
+    return list;
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

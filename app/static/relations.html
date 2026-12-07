@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>İlişkiler · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="relations-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" aria-current="page" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <h1>İlişkiler</h1>
+  <p class="lead">Ön baskı ↔ yayımlanmış sürüm, düzeltme (erratum), geri çekme ve endişe bildirimleri gibi yayınlar arası bağlar. Her grup en eskiden en yeniye, hiyerarşik olarak gösterilir. Kaynakların bildirdiği bağlar doğrudan <b>İlişkiler</b> sekmesine, başlık benzerliğiyle bulunanlar <b>Öneriler</b> sekmesine gelir. Kayıtlar hiçbir zaman birleştirilmez veya silinmez.</p>
+  <div class="inner-tabs"><div class="tabs" role="tablist" aria-label="İlişki listeleri" id="tabs">
+    <button type="button" role="tab" data-status="confirmed">İlişkiler <span class="tab-count" id="n-confirmed"></span></button>
+    <button type="button" role="tab" data-status="suggested">Öneriler <span class="tab-count" id="n-suggested"></span></button>
+    <button type="button" role="tab" data-status="dismissed">Reddedilenler <span class="tab-count" id="n-dismissed"></span></button>
+  </div></div>
+  <section class="page-tools">
+  <div class="pt-top">
+    <div id="scanSlot"></div>
+    <div id="retraction"><div id="rwSlot"></div></div>
+    <div class="log-tools">
+      <input type="search" id="relQuery" placeholder="Başlıkta veya DOI'de ara…" aria-label="İlişkilerde ara">
+    </div>
+  </div>
+  <p class="hint" id="tabHelp"></p>
+  <div id="aiSlot"></div>
+  <div class="dup-bulk rel-bulk" id="relBulk" hidden>
+    <label class="chk"><input type="checkbox" id="relPageAll"> Sayfadakileri seç</label>
+    <button type="button" class="secondary small" id="relSelConfirm" disabled>Seçilenleri onayla</button>
+    <button type="button" class="ghost small" id="relSelDismiss" disabled>Seçilenleri reddet</button>
+  </div>
+  </section>
+  <div id="relList" aria-live="polite"></div>
+  <div class="pager plain" id="pager" hidden>
+    <button class="ghost small" id="prev" type="button">← Önceki</button>
+    <span id="pageText"></span>
+    <button class="ghost small" id="next" type="button">Sonraki →</button>
+  </div>
+</main>
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script src="/ai-judge.js"></script>
+<script>
+  toolBackLink("relations");   // 3.1.4: Kütüphane'ye ya da araştırmanın k. adımına dönüş
+(() => {
+  const PAGE_SIZE = 15;
+  const HELP = {
+    confirmed: "Kaynakların (Crossref, PubMed, Europe PMC), Retraction Watch veritabanının bildirdiği ve onayladığınız bağlar. Yanlış olanı 'Reddet' ile kaldırabilirsiniz.",
+    suggested: "Başlık benzerliğiyle bulunan olası bağlar: bildirimlerin (Retraction, Correction, Erratum…) özgün makaleleri ve ön baskıların yayımlanmış sürümleri. Onaylarsanız İlişkiler sekmesine geçer; reddederseniz bir daha önerilmez.",
+    dismissed: "Reddedilen öneriler ve bağlar. 'Geri al' ile yeniden öneri olur.",
+  };
+  // Alt düğümün üstüne göre ne olduğu (kenar türü)
+  const CHILD = { preprint: "Yayımlanmış sürümü", correction: "Düzeltme bildirimi", retraction: "Geri çekme bildirimi",
+                  concern: "Endişe bildirimi", version: "Sonraki sürümü" };
+  const ORIGIN = { crossref: "Crossref", pubmed: "PubMed", europepmc: "Europe PMC", openalex: "OpenAlex",
+                   import: "İçe aktarma", manual: "Elle", title: "Başlık benzerliği", "retraction-watch": "Retraction Watch" };
+  let status = ["confirmed", "suggested", "dismissed"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "confirmed";
+  let page = 1, timer = null;
+
+  // tarama artımlıdır (son taramadan sonra eklenen / değişen kayıtlar); kutu işaretlenirse tüm kayıtlar
+  const relFull = el("input", { type: "checkbox" });
+  const scan = scanWidget({
+    kind: "relations", url: "/api/relations/scan", button: "⟳ İlişkileri tara", body: () => ({ full: relFull.checked }),
+    describe: (s) => !s.last_scan ? t("Henüz tarama yapılmadı.")
+      : t(`Son tarama: ${new Date(s.last_scan.at).toLocaleString(LOCALE)} · ${nf.format(s.retracted)} geri çekilmiş eser`),
+    onDone: () => { loadCounts(); load(); },
+  });
+  $("scanSlot").append(scan.node, el("label", { class: "chk hint", title: t("İşaretlenmezse yalnızca son taramadan sonra eklenen ya da değişen kayıtlar taranır.") },
+    relFull, " " + t("Tüm kayıtları yeniden tara")));
+
+  // Retraction Watch dökümü: indirilir, kayıtlarla DOI / PMID ile eşleştirilir (geri çekme / düzeltme / endişe)
+  // döküm günde en fazla bir kez indirilir (24 saatten yeniyse yalnızca eşleştirilir); kutu işaretlenirse yeniden indirilir
+  const rwForce = el("input", { type: "checkbox" });
+  const rw = scanWidget({
+    kind: "retraction_watch", url: "/api/retractions/update", button: "⟳ Retraction Watch'u güncelle",
+    body: () => ({ force: rwForce.checked }),
+    describe: (s) => !s.rows ? t("Retraction Watch verisi henüz indirilmedi (~70 MB; Crossref'in açık dökümü).")
+      : t(`Retraction Watch: ${nf.format(s.rows)} bildirim · ${new Date(s.at).toLocaleDateString(LOCALE)} · veritabanında ${nf.format(s.matched_works)} eser eşleşti`),
+    onDone: () => { loadRw(); loadCounts(); load(); },
+  });
+  $("rwSlot").append(rw.node, el("label", { class: "chk hint", title: t("Döküm son 24 saatte indirildiyse yeniden indirilmez, yalnızca kayıtlarla eşleştirilir.") },
+    rwForce, " " + t("Dökümü yeniden indir")));
+  const loadRw = () => api("/api/retractions/status").then(rw.setLast).catch(() => {});
+  loadRw();
+
+  async function loadCounts() {
+    try {
+      const s = await api("/api/relations/summary");
+      for (const k of ["confirmed", "suggested", "dismissed"]) $(`n-${k}`).textContent = s[k] ? nf.format(s[k]) : "";
+      scan.setLast(s);
+    } catch {}
+  }
+
+  const toast = (cls, text) => { const b = $("toast"); b.className = `msg ${cls}`; b.textContent = text; b.hidden = false;
+                                  clearTimeout(b._t); b._t = setTimeout(() => (b.hidden = true), 5000); };
+
+  function nodeCard(n) {
+    if (n.external) {
+      return el("div", { class: "rel-node external" },
+        el("span", { class: "rel-date", text: "—" }),
+        el("div", { class: "rel-body" },
+          el("span", { class: "hint", text: t("Veritabanında yok") }), " ",
+          n.doi ? el("a", { href: `https://doi.org/${n.doi}`, target: "_blank", rel: "noopener", text: `DOI ${n.doi}` })
+                : el("a", { href: `https://pubmed.ncbi.nlm.nih.gov/${n.pmid}/`, target: "_blank", rel: "noopener", text: `PMID ${n.pmid}` })));
+    }
+    const tags = [];
+    if (n.rel?.retracted) tags.push(el("span", { class: "mini-tag rel-retracted", text: t("Geri çekildi") }));
+    if (n.is_preprint) tags.push(el("span", { class: "mini-tag t-preprint", text: t("Ön baskı") }));
+    if (n.notice) tags.push(el("span", { class: "mini-tag t-notice", text: t({ retraction: "Geri çekme bildirimi", correction: "Düzeltme bildirimi", concern: "Endişe bildirimi" }[n.notice]) }));
+    return el("div", { class: "rel-node" + (n.rel?.retracted ? " is-retracted" : "") },
+      el("span", { class: "rel-date", text: n.published || "?" }),
+      el("div", { class: "rel-body" },
+        el("a", { class: "rel-title", href: `/library?record=${n.record_id}`, translate: "no", text: n.title || t("(başlıksız)") }),
+        el("div", { class: "rel-meta" }, ...tags,
+          el("span", { translate: "no", text: [n.authors?.split("; ")[0], n.container].filter(Boolean).join(" · ") }),
+          n.doi ? el("a", { href: `https://doi.org/${n.doi}`, target: "_blank", rel: "noopener", text: "DOI" }) : null)));
+  }
+
+  // yapay zekâ karar önerileri (Öneriler sekmesi)
+  let aiTags = {};
+  const judge = aiJudge("relation", { onApplied: () => { loadCounts(); load(); } });
+  $("aiSlot").append(judge.node);
+  function edgeActions(e) {
+    const btn = (label, action, cls) => {
+      const b = el("button", { type: "button", class: `${cls} small`, text: label });
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try { await api(`/api/relations/${e.id}`, { action }); toast("ok", t("Güncellendi.")); loadCounts(); load(); }
+        catch (err) { toast("err", err.message); b.disabled = false; }
+      });
+      return b;
+    };
+    if (status === "suggested") {
+      const j = aiTags[e.id];   // yapay zekâ önerisi
+      const take = j && j.decision !== "unsure" ? el("button", { type: "button", class: "link small", text: t("Öneriyi uygula") }) : null;
+      take?.addEventListener("click", () => judge.applyOne(e.id));
+      return [btn("Onayla", "confirm", "secondary"), btn("Reddet", "dismiss", "ghost"), judge.tag(j), take].filter(Boolean);
+    }
+    if (status === "dismissed") return [btn("Geri al", "restore", "ghost")];
+    return [btn("Reddet", "dismiss", "ghost")];
+  }
+
+  // Grup → ağaç: her düğümün üstü, ona bağlanan en yeni önceki düğümdür; kökler en eskiden yeniye
+  // Öneriler sekmesinde toplu seçim
+  const picked = new Set();
+  function syncPicked() {
+    const n = picked.size;
+    $("relSelConfirm").disabled = $("relSelDismiss").disabled = !n;
+    $("relSelConfirm").textContent = n ? t(`Seçilenleri onayla (${nf.format(n)})`) : t("Seçilenleri onayla");
+    $("relSelDismiss").textContent = n ? t(`Seçilenleri reddet (${nf.format(n)})`) : t("Seçilenleri reddet");
+    const boxes = [...document.querySelectorAll(".rel-pick input")];
+    $("relPageAll").checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  }
+  function pickBox(id) {
+    const cb = el("input", { type: "checkbox", "aria-label": t("Seç"), "data-id": id });
+    cb.checked = picked.has(id);
+    cb.addEventListener("change", () => { cb.checked ? picked.add(id) : picked.delete(id); syncPicked(); });
+    return el("label", { class: "rel-pick", title: t("Toplu işlem için seç") }, cb);
+  }
+  $("relPageAll").addEventListener("change", () => {
+    for (const b of document.querySelectorAll(".rel-pick input")) {
+      b.checked = $("relPageAll").checked;
+      b.checked ? picked.add(Number(b.dataset.id)) : picked.delete(Number(b.dataset.id));
+    }
+    syncPicked();
+  });
+  for (const [btnId, action] of [["relSelConfirm", "confirm"], ["relSelDismiss", "dismiss"]]) {
+    $(btnId).addEventListener("click", async () => {
+      const ids = [...picked];
+      try {
+        const r = await api("/api/relation-actions", { ids, action });
+        toast("ok", t(action === "confirm" ? `${nf.format(r.changed)} ilişki onaylandı.` : `${nf.format(r.changed)} ilişki reddedildi.`));
+        loadCounts(); load();
+      } catch (err) { toast("err", err.message); }
+    });
+  }
+
+  function tree(g) {
+    const byKey = Object.fromEntries(g.nodes.map((n) => [n.key, n]));
+    const order = Object.fromEntries(g.nodes.map((n, i) => [n.key, i]));
+    const parent = {};
+    for (const e of g.edges) {
+      if (!(e.to in parent) || order[e.from] > order[parent[e.to].from]) parent[e.to] = e;
+    }
+    const kids = {};
+    for (const [k, e] of Object.entries(parent)) (kids[e.from] ||= []).push(k);
+    const render = (key, edge) => el("li", {},
+      edge ? el("div", { class: `rel-edge k-${edge.kind}` },
+        el("span", { class: "rel-edge-label", text: "↳ " + t(CHILD[edge.kind]) }),
+        el("span", { class: "rel-origin", text: t(ORIGIN[edge.origin] || edge.origin) + (edge.score ? ` · %${Math.round(edge.score * 100)}` : "") }),
+        el("span", { class: "rel-actions" }, ...edgeActions(edge), status === "suggested" ? pickBox(edge.id) : null)) : null,
+      nodeCard(byKey[key]),
+      kids[key] ? el("ul", {}, ...kids[key].sort((a, b) => order[a] - order[b]).map((k) => render(k, parent[k]))) : null);
+    const roots = g.nodes.filter((n) => !(n.key in parent)).map((n) => n.key);
+    return el("ul", { class: "rel-tree" }, ...roots.map((k) => render(k, null)));
+  }
+
+  async function load() {
+    $("tabHelp").textContent = t(HELP[status]);
+    $("relBulk").hidden = status !== "suggested";
+    picked.clear(); syncPicked();
+    for (const b of document.querySelectorAll("#tabs [data-status]")) b.setAttribute("aria-selected", String(b.dataset.status === status));
+    const p = new URLSearchParams({ status, page, page_size: PAGE_SIZE });
+    if ($("relQuery").value.trim()) p.set("q", $("relQuery").value.trim());
+    let data;
+    try { data = await api(`/api/relations?${p}`); }
+    catch (err) { $("relList").replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+    $("aiSlot").hidden = status !== "suggested";
+    aiTags = status === "suggested" ? await judge.tags(data.items.flatMap((g) => g.edges.map((e) => String(e.id)))) : {};
+    $("relList").replaceChildren(...(data.items.length ? data.items.map((g) => el("section", { class: "rel-group card" }, tree(g)))
+      : [el("p", { class: "empty-note", text: t(status === "suggested" ? "Öneri yok. Yeni kayıtlardan sonra İlişkileri tara düğmesini kullanın." : "Bu bölümde ilişki yok.") })]));
+    const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+    $("pager").hidden = pages <= 1;
+    $("pageText").textContent = t(`Sayfa ${nf.format(page)} / ${nf.format(pages)} · ${nf.format(data.total)} grup`);
+    $("prev").disabled = page <= 1; $("next").disabled = page >= pages;
+  }
+
+
+
+  for (const b of document.querySelectorAll("#tabs [data-status]")) {
+    b.addEventListener("click", () => { status = b.dataset.status; page = 1; history.replaceState(null, "", `#${status}`); load(); });
+  }
+  $("relQuery").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
+  $("prev").addEventListener("click", () => { page--; load(); });
+  $("next").addEventListener("click", () => { page++; load(); });
+  loadCounts(); load();
+})();
+</script>
+</body>
+</html>

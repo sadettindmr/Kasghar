@@ -1,0 +1,93 @@
+# Geliştirme kurulumu (kaynak koddan). Son kullanıcılar tek imajı kullanır: https://github.com/sadettindmr/Kasghar
+services:
+  kasghar:
+    build:
+      context: .
+      target: app
+    image: kasghar
+    # Login olmadığı için yalnızca bu bilgisayardan erişilebilir.
+    # Port doluysa: PORT=9000 docker compose up -d
+    ports:
+      - "127.0.0.1:${PORT:-8787}:8000"
+    environment:
+      DATABASE_URL: postgresql://bibtex:${POSTGRES_PASSWORD:-bibtex}@db:5432/bibtex
+      # Docker dışındaki kayıt klasörü (Ayarlar > Genel). Başka klasör için:
+      # EXPORT_DIR=/Users/ad/Belgeler/Kasghar docker compose up -d
+      EXPORT_DIR_CONTAINER: /exports
+      EXPORT_DIR_HOST: ${EXPORT_DIR:-${PWD}/exports}  # yalnızca gösterim için tam yol
+      # Mükerrer kayıt taramasında paralel veritabanı bağlantısı (boşsa çekirdek sayısına göre: en fazla 6)
+      DUP_WORKERS: ${DUP_WORKERS:-}
+      NOTES_FILE: /notes/yapilacaklar.json  # Yapılacaklar (yalnızca geliştirme)
+    volumes:
+      - ./docs/yapilacaklar.json:/notes/yapilacaklar.json:ro
+      - app-data:/data           # Ayarlar sayfasında kaydedilen ayarlar
+      - fulltext-data:/fulltext  # Tam metin deposu (PDF, XML…)
+      - ${EXPORT_DIR:-./exports}:/exports  # bilgisayardaki kayıt klasörü
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Veritabanına kaydedilen arama sonuçları. Yalnızca Docker'ın iç ağından
+  # erişilebilir; bilgisayara port açılmaz. Veritabanı/kullanıcı adı "bibtex"
+  # mevcut verilerle uyum için korunuyor.
+  db:
+    image: postgres:16.4-alpine
+    # Bellek ve paralellik ayarları 8 çekirdek / ~8 GB belleği olan Docker için; küçük makinede
+    # ör. PG_SHARED_BUFFERS=256MB PG_CACHE=1GB PG_PARALLEL=2 docker compose up -d
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_CACHE:-3GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_MEM:-256MB}
+      - -c
+      - max_parallel_workers_per_gather=${PG_PARALLEL:-4}
+      - -c
+      - max_parallel_workers=${PG_MAX_PARALLEL:-8}
+      - -c
+      - max_parallel_maintenance_workers=${PG_PARALLEL:-4}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_wal_size=2GB
+    shm_size: ${PG_SHM:-1gb}  # paralel sorgular paylaşılan bellek kullanır (Docker varsayılanı 64 MB)
+    environment:
+      POSTGRES_DB: bibtex
+      POSTGRES_USER: bibtex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bibtex}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bibtex -d bibtex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Otomatik testler (yalnızca geliştirme): docker compose --profile test run --rm tests [pytest seçenekleri]
+  # Testler aynı sunucuda geçici "kasghar_pytest" veritabanını açıp kapatır; kullanıcının veritabanına dokunmaz,
+  # dış servislere istek göndermez (sahte kaynak ve sahte yanıtlar).
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    environment:
+      DATABASE_URL: postgresql://bibtex:${POSTGRES_PASSWORD:-bibtex}@db:5432/kasghar_pytest
+      KASGHAR_TEST_ADMIN_URL: postgresql://bibtex:${POSTGRES_PASSWORD:-bibtex}@db:5432/bibtex
+    volumes:
+      - ./app:/app:ro
+      - ./tests:/tests:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  app-data:
+  db-data:
+  fulltext-data:

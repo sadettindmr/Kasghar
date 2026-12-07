@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yardım · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="help-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <div class="help-layout">
+    <nav class="help-toc" aria-label="İçindekiler"><p class="section-title">İçindekiler</p><ol id="toc"></ol></nav>
+    <article class="help-doc" id="doc" translate="no"><p class="hint">Yükleniyor…</p></article>
+  </div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+(() => {
+  // Kılavuz: /help/kilavuz.md (Markdown) burada HTML'e çevrilir: başlıklar, paragraflar, listeler, tablolar,
+  // alıntılar, kalın, satır içi kod ve bağlantılar. İçindekiler h2/h3 başlıklarından oluşur.
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, url) => `<a href="${url}"${/^https?:/.test(url) ? ' target="_blank" rel="noopener"' : ""}>${text}</a>`)
+    .replace(/(^|[\s(])(https?:\/\/[^\s)<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  const slug = (s) => s.toLocaleLowerCase("tr").replace(/[^a-z0-9çğıöşü]+/g, "-").replace(/^-|-$/g, "");
+
+  function render(md) {
+    const lines = md.replace(/\r/g, "").split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      const h = /^(#{1,3})\s+(.*)$/.exec(line);
+      if (h) { const n = h[1].length; out.push(`<h${n} id="${slug(h[2])}">${inline(h[2])}</h${n}>`); i++; continue; }
+      if (line.startsWith("|")) {
+        const rows = [];
+        while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]);
+        const cells = (r) => r.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        const body = rows.filter((r, k) => k !== 1 || !/^\|[\s:|-]+\|$/.test(r));
+        out.push(`<div class="table-scroll"><table class="about-table"><thead><tr>${cells(body[0]).map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>` +
+          body.slice(1).map((r) => `<tr>${cells(r).map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>");
+        continue;
+      }
+      if (/^\s*[-*]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
+        const ordered = /^\s*\d+\./.test(line), items = [];
+        while (i < lines.length && (ordered ? /^\s*\d+\.\s+/ : /^\s*[-*]\s+/).test(lines[i])) {
+          items.push(lines[i].replace(/^\s*(?:[-*]|\d+\.)\s+/, "")); i++;
+        }
+        const tag = ordered ? "ol" : "ul";
+        out.push(`<${tag}>${items.map((x) => `<li>${inline(x)}</li>`).join("")}</${tag}>`);
+        continue;
+      }
+      if (line.startsWith(">")) {
+        const q = [];
+        while (i < lines.length && lines[i].startsWith(">")) q.push(lines[i++].replace(/^>\s?/, ""));
+        out.push(`<blockquote>${inline(q.join(" "))}</blockquote>`);
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !/^(#|\||>|\s*[-*]\s|\s*\d+\.\s)/.test(lines[i])) para.push(lines[i++]);
+      out.push(`<p>${inline(para.join(" "))}</p>`);
+    }
+    return out.join("\n");
+  }
+
+  async function load() {
+    let md;
+    try {
+      const res = await fetch("/help/kilavuz.md");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      md = await res.text();
+    } catch (err) { $("doc").replaceChildren(el("p", { class: "msg err", text: `${t("Kılavuz yüklenemedi:")} ${err.message}` })); return; }
+    $("doc").innerHTML = render(md);
+    if (LANG === "en") $("doc").prepend(el("p", { class: "msg info", text: "The user guide is currently available in Turkish only." }));
+    const toc = $("toc");
+    for (const hEl of $("doc").querySelectorAll("h2, h3")) {
+      const a = el("a", { href: `#${hEl.id}`, text: hEl.textContent });
+      toc.append(el("li", { class: hEl.tagName === "H3" ? "sub" : null }, a));
+    }
+    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    // Okunan bölümü içindekilerde işaretle
+    const links = [...toc.querySelectorAll("a")];
+    const obs = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) {
+        links.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${e.target.id}`));
+      }
+    }, { rootMargin: "-80px 0px -70% 0px" });
+    $("doc").querySelectorAll("h2, h3").forEach((h) => obs.observe(h));
+  }
+  load();
+})();
+</script>
+</body>
+</html>

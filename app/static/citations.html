@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atıf ağı · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="cite-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" aria-current="page" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <h1>Atıf ağı</h1>
+  <p class="lead">Bir makaleyi merkeze alıp kaynakçasındaki (geriye) ve ona atıf yapan (ileriye) makalelere doğru ağ kurun; her makaleden bir alt düzeye inebilirsiniz. Ağ, kayıt listesinde bir makalenin ayrıntısındaki <b>⌘ Atıf ağı</b> düğmesiyle oluşturulur. Her genişletme adımı (tarih, yön, bulunan, yeni, veritabanında olan) atıf taraması (citation searching / snowballing) prosedür kaydı olarak saklanır; PRISMA 2020 ve PRISMA-S raporlaması için CSV olarak indirilebilir. Veriler OpenAlex'ten alınır.</p>
+  <div class="cite-layout">
+    <aside class="cite-list" aria-label="Atıf ağları">
+      <h2 class="section-title">Ağlar</h2>
+      <div id="netList"><p class="hint">Yükleniyor…</p></div>
+    </aside>
+    <section class="cite-main" id="netView" aria-live="polite">
+      <p class="empty-note">Soldan bir ağ seçin ya da kayıt listesinde bir makalenin ayrıntısından yeni bir ağ oluşturun.</p>
+    </section>
+  </div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  let netId = Number(params.get("id")) || null;
+  let focus = params.get("node") || null;
+  let dir = params.get("dir") === "forward" ? "forward" : "backward";
+  let data = null, page = 1, query = "", sortKey = "cited_by";
+  const checked = new Set();
+  const PAGE = 100;
+  const fmtDate = (iso) => new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
+  const DECISIONS = [["", "—"], ["include", "Dahil"], ["maybe", "Belki"], ["exclude", "Hariç"]];
+
+  function setUrl() {
+    const p = new URLSearchParams();
+    if (netId) p.set("id", netId);
+    if (focus) p.set("node", focus);
+    if (dir === "forward") p.set("dir", "forward");
+    history.replaceState(null, "", `${location.pathname}${p.size ? "?" + p : ""}`);
+  }
+
+  async function loadList() {
+    let list = [];
+    try { list = await api("/api/citations/networks"); } catch (err) {
+      $("netList").replaceChildren(el("p", { class: "msg err", text: err.message })); return;
+    }
+    $("netList").replaceChildren(...(list.length ? list.map((n) => {
+      const a = el("a", { href: `/studies/citations?id=${n.id}`, class: "net-item" + (n.id === netId ? " active" : ""),
+                          "aria-current": n.id === netId ? "true" : null },
+        el("b", { translate: "no", text: n.title }),
+        el("span", { class: "hint", text: `#${n.id} · ${nf.format(n.nodes)} ${t("makale")} · ${nf.format(n.steps)} ${t("adım")} · ${fmtDate(n.updated_at)}` }));
+      a.addEventListener("click", (e) => { e.preventDefault(); open(n.id); });
+      return a;
+    }) : [el("p", { class: "hint", text: "Henüz atıf ağı yok." })]));
+  }
+
+  async function open(id, keepFocus) {
+    if (id !== netId) { checked.clear(); page = 1; }
+    netId = id;
+    if (!keepFocus) focus = null;
+    try { data = await api(`/api/citations/networks/${id}`); } catch (err) {
+      $("netView").replaceChildren(el("p", { class: "msg err", text: err.message })); return;
+    }
+    data.byId = new Map(data.nodes.map((n) => [n.node, n]));
+    data.refs = new Map(); data.citers = new Map();
+    for (const [a, b] of data.edges) {
+      (data.refs.get(a) || data.refs.set(a, []).get(a)).push(b);
+      (data.citers.get(b) || data.citers.set(b, []).get(b)).push(a);
+    }
+    if (!focus || !data.byId.has(focus)) focus = data.network.root_node;
+    setUrl(); loadList(); render();
+    for (const task of data.tasks || []) follow(task);
+  }
+
+  const childrenOf = (node, d = dir) => ((d === "backward" ? data.refs : data.citers).get(node) || []).map((x) => data.byId.get(x)).filter(Boolean);
+
+  // Merkezden odaktaki makaleye giden yol (geriye / ileriye bağlar üzerinden en kısa yol)
+  function pathTo(target) {
+    const root = data.network.root_node;
+    const prev = new Map([[root, null]]);
+    const queue = [root];
+    while (queue.length) {
+      const n = queue.shift();
+      if (n === target) break;
+      for (const x of [...(data.refs.get(n) || []), ...(data.citers.get(n) || [])]) {
+        if (!prev.has(x)) { prev.set(x, n); queue.push(x); }
+      }
+    }
+    const path = [];
+    for (let n = target; n; n = prev.get(n)) path.unshift(n);
+    return path[0] === root ? path : [root, target];
+  }
+
+  function nodeMeta(n) {
+    return [n.authors ? n.authors.split("; ")[0] + (n.authors.includes(";") ? " et al." : "") : null, n.year, n.container]
+      .filter(Boolean).join(" · ");
+  }
+
+  function render() {
+    const net = data.network, n = data.byId.get(focus);
+    const inDb = data.nodes.filter((x) => x.record_id).length;
+    const maxDepth = Math.max(0, ...data.nodes.map((x) => x.depth));
+    const report = el("button", { type: "button", class: "ghost small", text: "⇣ Prosedür kaydı (CSV)" });
+    report.addEventListener("click", () => { location.href = `/api/citations/networks/${netId}/report`; });
+    const del = el("button", { type: "button", class: "danger-outline small", text: "Ağı sil…" });
+    del.addEventListener("click", async () => {
+      if (!(await confirmDialog({ title: t("Atıf ağını sil"), danger: true, confirmText: t("Evet, sil"),
+        message: t("Ağ, düğümleri ve prosedür kaydı silinecek. Ağdan veritabanına eklenen kayıtlar silinmez.") }))) return;
+      try { await api(`/api/citations/networks/${netId}`, undefined, "DELETE"); toast("ok", t("Atıf ağı silindi."));
+            netId = null; data = null; setUrl(); loadList();
+            $("netView").replaceChildren(el("p", { class: "empty-note", text: t("Soldan bir ağ seçin.") })); }
+      catch (err) { toast("err", err.message); }
+    });
+    const crumbs = el("nav", { class: "crumbs", "aria-label": t("Ağdaki yol") }, ...pathTo(focus).flatMap((id, i, arr) => {
+      const x = data.byId.get(id);
+      const label = i === 0 ? t("Merkez") : (x?.title || id).slice(0, 48) + ((x?.title || "").length > 48 ? "…" : "");
+      const b = el("button", { type: "button", class: "link", text: label, title: x?.title || id, disabled: id === focus });
+      b.addEventListener("click", () => { focus = id; page = 1; setUrl(); render(); });
+      return i < arr.length - 1 ? [b, el("span", { "aria-hidden": "true", text: " › " })] : [b];
+    }));
+    $("netView").replaceChildren(
+      el("div", { class: "net-head" },
+        el("div", {}, el("h2", { translate: "no", text: net.title }),
+          el("p", { class: "hint", text: t(`${nf.format(data.nodes.length)} makale · en derin düzey ${maxDepth} · veritabanında ${nf.format(inDb)} · ${nf.format(data.steps.length)} adım`) })),
+        el("div", { class: "net-actions" }, report, del)),
+      el("div", { id: "netTask", hidden: true, role: "status" }),
+      crumbs,
+      focusCard(n),
+      graph(n),
+      childrenTable(n),
+      stepsSection());
+  }
+
+  function focusCard(n) {
+    const expandBtn = (d, label, count, done) => {
+      const b = el("button", { type: "button", class: d === "backward" ? "secondary small" : "ghost small",
+        text: `${t(label)}${count != null ? ` (${nf.format(count)})` : ""}${done ? " ✓" : ""}`,
+        title: done ? t("Bu yön ağa eklendi; tekrar getirmek bilgileri tazeler.") : null });
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try { follow(await api(`/api/citations/networks/${netId}/expand`, { node: n.node, direction: d })); }
+        catch (err) { toast("err", err.message); b.disabled = false; }
+      });
+      return b;
+    };
+    const link = n.record_id ? el("a", { class: "mini-tag ok", href: `/library?record=${n.record_id}`, text: t("Veritabanında") }) : null;
+    return el("div", { class: "focus-card" },
+      el("div", { class: "focus-title" }, el("b", { translate: "no", text: n.title || n.node }), link),
+      el("p", { class: "hint", translate: "no", text: nodeMeta(n) }),
+      el("div", { class: "focus-stats" },
+        el("span", { text: t(`Atıf alan: ${nf.format(n.cited_by ?? 0)}`) }),
+        el("span", { text: t(`Kaynakçası: ${nf.format(n.ref_count ?? 0)}`) }),
+        el("span", { text: t(`Ağda: ${nf.format(childrenOf(n.node, "backward").length)} kaynak, ${nf.format(childrenOf(n.node, "forward").length)} atıf alan`) }),
+        el("span", { text: t(`Derinlik ${n.depth}`) }),
+        n.doi ? el("a", { href: `https://doi.org/${n.doi}`, target: "_blank", rel: "noopener", text: "DOI" }) : null,
+        el("a", { href: `https://openalex.org/${n.node}`, target: "_blank", rel: "noopener", text: "OpenAlex" })),
+      el("div", { class: "focus-actions" },
+        expandBtn("backward", "Kaynakçasını getir", n.ref_count, !!n.expanded_backward),
+        expandBtn("forward", "Atıf alanları getir", n.cited_by, !!n.expanded_forward)));
+  }
+
+  // Dairesel ağ: odaktaki makale ortada, seçili yöndeki makaleler çevresinde (en çok atıf alan 60'ı)
+  function graph(n) {
+    const kids = childrenOf(n.node).sort((a, b) => (b.cited_by ?? 0) - (a.cited_by ?? 0)).slice(0, 60);
+    const W = 640, H = 360, cx = W / 2, cy = H / 2;
+    const NS = "http://www.w3.org/2000/svg";
+    const s = (tag, attrs, ...ch) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...ch); return e; };
+    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "net-graph", role: "img",
+                           "aria-label": t(`${kids.length} bağlı makale`) });
+    const max = Math.max(1, ...kids.map((k) => k.cited_by ?? 0));
+    kids.forEach((k, i) => {
+      const ang = (i / Math.max(1, kids.length)) * Math.PI * 2 - Math.PI / 2;
+      const ring = kids.length > 24 && i % 2 ? 0.62 : 0.86;
+      const x = cx + Math.cos(ang) * (W / 2 - 30) * ring, y = cy + Math.sin(ang) * (H / 2 - 22) * ring;
+      const r = 4 + 8 * Math.sqrt((k.cited_by ?? 0) / max);
+      svg.append(s("line", { x1: cx, y1: cy, x2: x, y2: y, class: "edge" }));
+      const sub = childrenOf(k.node).length;
+      const g = s("g", { class: "gnode" + (k.record_id ? " indb" : "") + (sub ? " has-sub" : ""), tabindex: "0", role: "button" },
+        s("circle", { cx: x, cy: y, r }),
+        s("title", {}, `${k.title || k.node} (${k.year ?? "?"}) · ${t("atıf")} ${k.cited_by ?? 0}${sub ? ` · ${t("ağda alt bağ")} ${sub}` : ""}`));
+      const go = () => { focus = k.node; page = 1; setUrl(); render(); };
+      g.addEventListener("click", go);
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      svg.append(g);
+    });
+    svg.append(s("circle", { cx, cy, r: 16, class: "center" }), s("title", {}, n.title || n.node));
+    const seg = el("div", { class: "seg", role: "group", "aria-label": t("Yön") });
+    for (const [d, label] of [["backward", "Kaynakçası (geriye)"], ["forward", "Atıf alanlar (ileriye)"]]) {
+      const b = el("button", { type: "button", "aria-pressed": String(dir === d), text: t(label) });
+      b.addEventListener("click", () => { dir = d; page = 1; setUrl(); render(); });
+      seg.append(b);
+    }
+    const legend = el("p", { class: "hint graph-legend" },
+      el("span", { class: "lg indb" }), t(" veritabanında  "), el("span", { class: "lg sub" }), t(" ağda alt bağı var  "),
+      t("· daire büyüklüğü: atıf sayısı · tıklayınca o makaleye geçilir"));
+    return el("div", { class: "graph-box" }, seg,
+      kids.length ? svg : el("p", { class: "empty-note", text: dir === "backward"
+        ? t("Bu makalenin kaynakçası henüz ağa eklenmedi: 'Kaynakçasını getir'e basın.")
+        : t("Bu makaleye atıf yapanlar henüz ağa eklenmedi: 'Atıf alanları getir'e basın.") }),
+      kids.length ? legend : null);
+  }
+
+  function childrenTable(n) {
+    let kids = childrenOf(n.node);
+    if (!kids.length) return el("div");
+    const q = query.trim().toLocaleLowerCase(LOCALE);
+    if (q) kids = kids.filter((k) => `${k.title} ${k.authors} ${k.container} ${k.doi}`.toLocaleLowerCase(LOCALE).includes(q));
+    const by = { cited_by: (a, b) => (b.cited_by ?? 0) - (a.cited_by ?? 0), year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
+                 refs: (a, b) => (b.ref_count ?? 0) - (a.ref_count ?? 0), title: (a, b) => (a.title || "").localeCompare(b.title || "", LOCALE) };
+    kids.sort(by[sortKey]);
+    const pages = Math.max(1, Math.ceil(kids.length / PAGE));
+    page = Math.min(page, pages);
+    const rows = kids.slice((page - 1) * PAGE, page * PAGE);
+    const search = el("input", { type: "search", placeholder: t("Bu listede ara…"), value: query, "aria-label": t("Bu listede ara") });
+    search.addEventListener("input", () => { query = search.value; page = 1; clearTimeout(search._t); search._t = setTimeout(() => { render(); document.querySelector(".net-tools input[type=search]")?.focus(); }, 300); });
+    const sort = el("select", { "aria-label": t("Sıralama") }, ...[["cited_by", "Atıf sayısı"], ["year", "Yıl (yeni → eski)"], ["refs", "Kaynakça sayısı"], ["title", "Başlık"]]
+      .map(([v, l]) => el("option", { value: v, text: t(l), selected: v === sortKey })));
+    sort.addEventListener("change", () => { sortKey = sort.value; render(); });
+    const all = el("input", { type: "checkbox", "aria-label": t("Sayfadakilerin tümünü seç") });
+    all.checked = rows.length && rows.every((r) => checked.has(r.node));
+    all.addEventListener("change", () => { rows.forEach((r) => all.checked ? checked.add(r.node) : checked.delete(r.node)); render(); });
+    const bulk = el("div", { class: "net-bulk" },
+      el("span", { class: "hint", text: t(`${nf.format(checked.size)} seçili`) }),
+      actionBtn("Veritabanına ekle", "secondary", importChecked),
+      ...DECISIONS.slice(1).map(([v, l]) => actionBtn(l, "ghost", () => decide([...checked], v))),
+      actionBtn("Kararı kaldır", "ghost", () => decide([...checked], null)));
+    const table = el("table", { class: "net-table" },
+      el("thead", {}, el("tr", {}, el("th", {}, all), el("th", { text: t("Makale") }), el("th", { class: "num", text: t("Atıf") }),
+        el("th", { class: "num", text: t("Kaynakça (alt bağ)") }), el("th", { class: "num", text: t("Ağda alt bağ") }), el("th", { text: t("Karar") }))),
+      el("tbody", {}, ...rows.map((k) => {
+        const cb = el("input", { type: "checkbox", "aria-label": t("Seç") });
+        cb.checked = checked.has(k.node);
+        cb.addEventListener("change", () => { cb.checked ? checked.add(k.node) : checked.delete(k.node); bulk.querySelector(".hint").textContent = t(`${nf.format(checked.size)} seçili`); });
+        const go = el("button", { type: "button", class: "link net-title", translate: "no", text: k.title || k.node });
+        go.addEventListener("click", () => { focus = k.node; page = 1; setUrl(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+        const dec = el("select", { "aria-label": t("Karar") }, ...DECISIONS.map(([v, l]) => el("option", { value: v, text: t(l), selected: (k.decision || "") === v })));
+        dec.addEventListener("change", () => decide([k.node], dec.value || null));
+        const sub = childrenOf(k.node).length;
+        return el("tr", { class: k.decision ? `dec-${k.decision}` : null },
+          el("td", {}, cb),
+          el("td", {}, go, el("div", { class: "hint", translate: "no" }, nodeMeta(k),
+            k.record_id ? el("a", { class: "mini-tag ok", href: `/library?record=${k.record_id}`, text: t("Veritabanında") }) : null)),
+          el("td", { class: "num", text: nf.format(k.cited_by ?? 0) }),
+          el("td", { class: "num", text: k.ref_count != null ? nf.format(k.ref_count) : "–" }),
+          el("td", { class: "num", text: sub ? nf.format(sub) : "–" }),
+          el("td", {}, dec));
+      })));
+    const pager = pages > 1 ? el("div", { class: "pager plain" }, ...[["‹", page - 1], ["›", page + 1]].map(([l, p]) => {
+      const b = el("button", { type: "button", class: "ghost small", text: l, disabled: p < 1 || p > pages });
+      b.addEventListener("click", () => { page = p; render(); });
+      return b;
+    }), el("span", { class: "hint", text: t(`Sayfa ${page} / ${pages} · ${nf.format(kids.length)} makale`) })) : null;
+    return el("section", { class: "net-children" },
+      el("h3", { class: "section-title", text: dir === "backward" ? t("Kaynakçasındaki makaleler") : t("Atıf yapan makaleler") }),
+      el("div", { class: "net-tools" }, search, sort), bulk, el("div", { class: "table-scroll" }, table), pager);
+  }
+
+  function actionBtn(label, cls, fn) {
+    const b = el("button", { type: "button", class: `${cls} small`, text: t(label) });
+    b.addEventListener("click", () => { if (!checked.size) return toast("warn", t("Önce makale seçin.")); fn(); });
+    return b;
+  }
+
+  async function decide(nodes, decision) {
+    try {
+      await api(`/api/citations/networks/${netId}/decision`, { nodes, decision });
+      for (const id of nodes) { const x = data.byId.get(id); if (x) x.decision = decision; }
+      toast("ok", t(`${nf.format(nodes.length)} makalenin kararı kaydedildi.`));
+      render();
+    } catch (err) { toast("err", err.message); }
+  }
+
+  async function importChecked() {
+    const nodes = [...checked].filter((id) => !data.byId.get(id)?.record_id);
+    if (!nodes.length) return toast("warn", t("Seçilenlerin hepsi zaten veritabanında."));
+    if (!(await confirmDialog({ title: t("Veritabanına ekle"), confirmText: t("Evet, ekle"),
+      message: t(`${nf.format(nodes.length)} makale OpenAlex kaydı olarak veritabanına eklenecek ve “Atıf ağı #${netId}” aramasında toplanacak. Aynı DOI'li kayıtlar mevcut eserlere bağlanır.`) }))) return;
+    try { follow(await api(`/api/citations/networks/${netId}/import`, { nodes })); checked.clear(); }
+    catch (err) { toast("err", err.message); }
+  }
+
+  function stepsSection() {
+    const total = data.nodes.length - 1;
+    const inDb = data.nodes.filter((x) => x.record_id && x.node !== data.network.root_node).length;
+    const dec = (v) => data.nodes.filter((x) => x.decision === v).length;
+    const titleOf = (id) => data.byId.get(id)?.title || id;
+    return el("details", { class: "steps", open: data.steps.length <= 6 },
+      el("summary", {}, el("b", { text: t("Prosedür kaydı (atıf taraması)") }),
+        el("span", { class: "hint", text: ` · ${nf.format(data.steps.length)} ${t("adım")}` })),
+      el("ul", { class: "prisma-sum" },
+        el("li", { text: t(`Atıf taramasıyla belirlenen tekil makale: ${nf.format(total)}`) }),
+        el("li", { text: t(`Zaten veritabanında olan: ${nf.format(inDb)}`) }),
+        el("li", { text: t(`Tarama kararları: ${nf.format(dec("include"))} dahil, ${nf.format(dec("maybe"))} belki, ${nf.format(dec("exclude"))} hariç`) })),
+      el("div", { class: "table-scroll" }, el("table", { class: "about-table steps-table" },
+        el("thead", {}, el("tr", {}, ...["Tarih", "Makale", "Yön", "Derinlik", "Bulunan", "Yeni", "Veritabanında", "Durum"].map((h) => el("th", { text: t(h) })))),
+        el("tbody", {}, ...data.steps.map((st) => el("tr", {},
+          el("td", { text: fmtDate(st.at) }), el("td", { translate: "no", text: titleOf(st.node).slice(0, 70) }),
+          el("td", { text: st.direction === "backward" ? t("geriye (kaynakça)") : t("ileriye (atıf alanlar)") }),
+          el("td", { class: "num", text: st.depth }), el("td", { class: "num", text: nf.format(st.found ?? 0) }),
+          el("td", { class: "num", text: nf.format(st.new_nodes ?? 0) }), el("td", { class: "num", text: nf.format(st.in_db ?? 0) }),
+          el("td", { text: t({ done: "tamamlandı", cancelled: "durduruldu", error: "hata" }[st.status] || st.status) })))))),
+      el("p", { class: "hint", text: t("PRISMA 2020 akış şemasında 'Diğer yöntemlerle belirlenen kayıtlar → atıf taraması' kutusuna, PRISMA-S'te 'Citation searching' maddesine karşılık gelir: hangi makalelerin kaynakçası/atıf alanları tarandı, ne zaman, hangi araçla (OpenAlex) ve kaç kayıt bulundu.") }));
+  }
+
+  async function follow(job) {
+    const box = $("netTask");
+    if (!box) return;
+    const r = await followTaskBox(job, box);
+    if (r.state === "error") toast("err", r.error || t("İşlem başarısız."));
+    else toast(r.state === "done" ? "ok" : "warn", t(r.result?.summary || "Tamamlandı."));
+    if (netId) open(netId, true);
+  }
+
+  loadList();
+  if (netId) open(netId, true);
+})();
+</script>
+</body>
+</html>

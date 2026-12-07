@@ -1,0 +1,3 @@
+# Yalnızca geliştirme / test (Docker imajına girmez): docker compose --profile test run --rm tests
+pytest==8.3.4
+httpx==0.27.2

@@ -1,0 +1,12 @@
+*.bib
+*.part
+*.pyc
+.git
+__pycache__
+backups
+cli
+data
+dist
+docs
+exports
+tests

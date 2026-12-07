@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mükerrer kayıtlar · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="dup-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" aria-current="page" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <h1>Mükerrer kayıtlar</h1>
+  <p class="lead">Aynı yayının farklı kaynaklardaki (veya aynı kaynakta farklı kimlikle gelen) kayıtları tek bir <b>eser</b> altında toplanır. DOI, PMID veya PMCID'si aynı olan kayıtlar kaydedilirken otomatik bağlanır; başlığı, yılı ve yazarı benzeyenler <b>Mükerrer kayıtları tara</b> düğmesiyle bulunup burada öneri olarak sunulur. Ön baskı ile yayımlanmış sürümü mükerrer sayılmaz; İlişkiler sayfasında önerilir. Kayıtlar hiçbir zaman silinmez; bağlar istendiğinde çözülebilir.</p>
+
+  <div class="inner-tabs"><div class="tabs" role="tablist" aria-label="Mükerrer kayıt listeleri" id="tabs">
+    <button type="button" role="tab" id="tab-suggested" data-kind="suggested" aria-controls="dupList">Önerilen <span class="tab-count" id="n-suggested"></span></button>
+    <button type="button" role="tab" id="tab-merged" data-kind="merged" aria-controls="dupList">Birleştirilmiş <span class="tab-count" id="n-merged"></span></button>
+    <button type="button" role="tab" id="tab-dismissed" data-kind="dismissed" aria-controls="dupList">Mükerrer değil <span class="tab-count" id="n-dismissed"></span></button>
+  </div></div>
+  <section class="page-tools">
+  <p class="msg info" id="scopeNote" hidden></p>
+  <div class="pt-top"><div id="scanSlot"></div></div>
+  <p class="hint" id="tabHelp"></p>
+  <div id="aiSlot"></div>
+  <div class="dup-bulk rel-bulk" id="bulkBar" hidden>
+    <label class="chk"><input type="checkbox" id="dupPageAll"> Sayfadakileri seç</label>
+    <button type="button" class="secondary small" id="dupSelLink" disabled>Seçilenleri bağla</button>
+    <button type="button" class="ghost small" id="dupSelDismiss" disabled>Seçilenler mükerrer değil</button>
+    <span class="bulk-sep" aria-hidden="true"></span>
+    <label class="chk"><input type="checkbox" id="dupCertainOnly"> Yalnızca kesin eşleşenler</label>
+    <button type="button" class="turq small" id="dupLinkCertain" hidden>✓ Kesin eşleşenleri bağla</button>
+  </div>
+  <p class="hint dup-rules" id="dupRules" hidden></p>
+  </section>
+  <div id="dupList" role="tabpanel" aria-live="polite"></div>
+  <div class="pager plain" id="pager" hidden>
+    <button class="ghost small" id="prev" type="button">← Önceki</button>
+    <span id="pageText"></span>
+    <button class="ghost small" id="next" type="button">Sonraki →</button>
+  </div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script src="/ai-judge.js"></script>
+<script>
+(() => {
+  const PAGE_SIZE = 10;
+  const HELP = {
+    suggested: "Benzer başlıklı ama ortak kimliği (DOI, PMID, PMCID) olmayan kayıtlar. Aynı yayınsa bağlayın, değilse 'Mükerrer değil' deyin; bir daha önerilmez. “Kesin eşleşme” gruplarında başlık (en az 40 karakter), yıl ve ilk yazar birebir aynı, dergi ve sayfa çelişmiyor: topluca bağlanabilir.",
+    merged: "Aynı esere bağlı kayıtlar. Listede ve dışa aktarmada tek satır olarak görünürler; eksik bilgiler birbirinden tamamlanır. Yanlış bağlanmış bir kaydı 'Bağı çöz' ile ayırabilirsiniz.",
+    dismissed: "'Mükerrer değil' olarak işaretlenen veya bağı çözülen kayıt çiftleri. Bunlar otomatik olarak bağlanmaz ve önerilmez. 'Geri al' işareti kaldırır; ortak kimlikleri varsa yeniden bağlanırlar.",
+  };
+  const ID_NAMES = { doi: "DOI", pmid: "PMID", pmcid: "PMCID", openalex: "OpenAlex kimliği" };
+  let kind = ["suggested", "merged", "dismissed"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "suggested";
+  let page = 1, total = 0, sources = {}, loadToken = 0;
+  // ?research_id=: yalnızca o araştırmadaki eserler arasındaki öneriler (araştırmanın Mükerrer kayıtlar adımından)
+  const researchScope = toolBackLink("dedup");
+  if (researchScope) {
+    api(`/api/research/${researchScope}`).then((r) => {
+      const box = $("scopeNote");
+      box.hidden = false;
+      box.replaceChildren(t(`Yalnızca “${r.name}” araştırmasındaki eserler arasındaki öneriler gösteriliyor.`), " ",
+        el("a", { href: "/duplicates", text: t("Tüm öneriler") }), " · ",
+        el("a", { href: `/research?p=${r.id}&step=dedup`, text: t("Araştırmaya dön") }));
+    }).catch(() => {});
+  }
+
+  const fmtDate = (iso) => new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
+  const short = (authors) => {
+    const list = (authors || "").split("; ").filter(Boolean);
+    return list.length ? list[0] + (list.length > 1 ? (LANG === "en" ? " et al." : " vd.") : "") : "";
+  };
+
+  // --- kayıt kartı ---
+  function recordCard(r, extra) {
+    const src = sources[r.source] || { name: r.source, abbr: r.source.slice(0, 2).toUpperCase(), i: 0 };
+    const ids = Object.entries(r.identifiers || {}).map(([k, v]) => `${ID_NAMES[k] || k} ${v}`);
+    return el("div", { class: "dup-rec" },
+      el("span", { class: `src-badge sm c${src.i % 3} src-${r.source}`, title: src.name, text: src.abbr }),
+      el("div", { class: "dup-rec-body" },
+        el("div", { class: "dup-rec-title", text: r.title || "(başlıksız)" }),
+        el("div", { class: "dup-rec-sub", text: [short(r.authors), r.year, r.container].filter(Boolean).join(" · ") }),
+        ids.length ? el("div", { class: "dup-rec-ids", text: ids.join(" · ") }) : null),
+      extra || null);
+  }
+
+  const chip = (text, cls = "") => el("span", { class: `chip ${cls}`, text });
+
+  function actionBtn(text, cls, fn) {
+    const b = el("button", { type: "button", class: cls, text });
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try { await fn(); } catch (err) { toast("err", err.message); b.disabled = false; }
+    });
+    return b;
+  }
+
+  // --- kartlar ---
+  // Öneri grubu: birbirine benzeyen eserler tek kartta (A≈B, B≈C -> A, B, C). Her eser
+  // kendi kayıtlarıyla (ör. Crossref + OpenAlex) bir kutuda gösterilir.
+  // yapay zekâ karar önerileri (kesin olmayan çiftler)
+  let aiTags = {};
+  const judge = aiJudge("dup", { researchId: researchScope, onApplied: () => load() });
+  $("aiSlot").append(judge.node);
+  function aiLines(g) {
+    const rows = (g.pairs || []).map((p) => {
+      const key = `${p.record_a}-${p.record_b}`, j = aiTags[key];
+      if (!j) return null;
+      const take = j.decision !== "unsure" ? el("button", { type: "button", class: "link small", text: t("Öneriyi uygula") }) : null;
+      take?.addEventListener("click", () => judge.applyOne(key));
+      return el("div", { class: "rs-ai-sug small" }, judge.tag(j), take);
+    }).filter(Boolean);
+    return rows.length ? el("div", { class: "dup-ai" }, ...rows) : null;
+  }
+  function suggestionCard(g) {
+    const reps = g.works.map((w) => w.members[0]?.id).filter(Boolean);
+    const many = g.works.length > 2;
+    const nRecords = g.works.reduce((n, w) => n + w.members.length, 0);
+    // Bağlanınca listede temsilci olacak kayıt: tüm kayıtlar içinde en eski (en küçük kimlik)
+    const all = g.works.flatMap((w, i) => w.members.map((m) => ({ ...m, workNo: i + 1 })));
+    const rep = all.reduce((a, b) => (a.id < b.id ? a : b), all[0]);
+    const chips = el("div", { class: "chips" },
+      chip(nRecords > g.works.length ? `${g.works.length} eser · ${nRecords} kaynak kaydı` : `${g.works.length} eser`, "turq"),
+      chip(`Başlık benzerliği %${Math.round(g.similarity * 100)}`, "turq"),
+      g.certain ? chip("✓ Kesin eşleşme", "green") : null,
+      g.same_year ? chip("Aynı yıl", "green") : chip("Yıl farklı"),
+      g.same_author ? chip("Aynı ilk yazar", "green") : chip("İlk yazar farklı"),
+      ...g.warnings.map((w) => chip({ different_doi: "⚠ DOI'ler farklı", different_journal: "⚠ Dergiler farklı" }[w], "warn")));
+    const workBox = (w, i) => el("div", { class: "dup-work" },
+      el("div", { class: "dup-work-head" },
+        el("span", { class: "dup-work-label" },
+          el("span", { class: "dup-work-no", text: t(`Eser ${i + 1}`) }),
+          w.members.length > 1
+            ? el("span", { class: "dup-work-merged", text: t(`${w.members.length} kayıt, zaten birleşik (${[...new Set(w.members.map((m) => (sources[m.source] || {}).name || m.source))].join(" + ")})`) })
+            : null),
+        many ? actionBtn("Bu eseri gruptan çıkar", "ghost small", async () => {
+          // Bu eser, gruptaki diğer eserlerle 'mükerrer değil' olarak işaretlenir
+          await api("/api/duplicates/dismiss-group", { record_ids: [w.members[0].id, ...reps.filter((r) => r !== w.members[0].id)] });
+          toast("ok", "Eser gruptan çıkarıldı; diğerleriyle bir daha önerilmeyecek.");
+          load();
+        }) : null),
+      ...w.members.map((r) => recordCard(r)));
+    return el("article", { class: "dup-card" },
+      el("header", {}, chips,
+        g.warnings.length ? el("p", { class: "dup-warning", text: "Başlıklar aynı ama DOI'ler veya dergiler farklı: aynı yazarın farklı dergilerde yayımlanan ayrı yazıları olabilir. Bağlamadan önce kontrol edin." }) : null,
+        aiLines(g)),
+      el("div", { class: many ? "dup-grid" : "dup-sides" },
+        ...(many ? g.works.map(workBox)
+                 : [workBox(g.works[0], 0), el("div", { class: "dup-vs", "aria-hidden": "true", text: "≈" }), workBox(g.works[1], 1)])),
+      el("p", { class: "dup-merge-note", text: t(`Bağlanırsa: ${nRecords} kaydın hiçbiri silinmez, hepsi saklanır ve bağ sonradan çözülebilir. Listede tek satır olarak görünür; temsilci en eski kayıt olur (Eser ${rep.workNo} · ${(sources[rep.source] || {}).name || rep.source}), boş kalan alanları (PMID, özet, konular…) diğer kayıtlardan tamamlanır.`) }),
+      el("footer", {}, pickBox(reps),
+        actionBtn(many ? "Hepsini aynı eser olarak bağla" : "Aynı eser olarak bağla", "green small", async () => {
+          await api("/api/duplicates/link-group", { record_ids: reps });
+          toast("ok", "Kayıtlar aynı esere bağlandı. Birleştirilmiş sekmesinde görebilirsiniz.");
+          load();
+        }),
+        actionBtn(many ? "Hiçbiri mükerrer değil" : "Mükerrer değil", "secondary small", async () => {
+          // Grubun tüm eser çiftleri işaretlenir
+          for (let i = 0; i < reps.length - 1; i++) {
+            await api("/api/duplicates/dismiss-group", { record_ids: [reps[i], ...reps.slice(i + 1)] });
+          }
+          toast("ok", "Öneri kaldırıldı; bu kayıtlar bir daha önerilmeyecek.");
+          load();
+        })));
+  }
+
+  function mergedCard(w) {
+    const chips = el("div", { class: "chips" },
+      chip(`${w.members.length} kayıt`, "turq"),
+      ...w.shared.map((k) => chip(`Aynı ${ID_NAMES[k] || k}`, "green")),
+      w.manual ? chip("Elle bağlandı") : null);
+    return el("article", { class: "dup-card" },
+      el("header", {}, chips),
+      el("div", { class: "dup-members" }, ...w.members.map((r) => recordCard(r,
+        actionBtn("Bağı çöz", "ghost small", async () => {
+          await api("/api/duplicates/unlink", { record_id: r.id });
+          toast("ok", "Kayıt eserden ayrıldı; 'Mükerrer değil' sekmesinden geri alabilirsiniz.");
+          load();
+        })))));
+  }
+
+  function dismissedCard(d) {
+    return el("article", { class: "dup-card" },
+      el("header", {}, el("div", { class: "chips" }, chip(`İşaretlenme: ${fmtDate(d.created_at)}`))),
+      el("div", { class: "dup-sides" },
+        el("div", { class: "dup-side" }, d.a ? recordCard(d.a) : null),
+        el("div", { class: "dup-vs", "aria-hidden": "true", text: "≠" }),
+        el("div", { class: "dup-side" }, d.b ? recordCard(d.b) : null)),
+      el("footer", {},
+        actionBtn("Geri al", "secondary small", async () => {
+          await api("/api/duplicates/undismiss", { record_a: d.record_a, record_b: d.record_b });
+          toast("ok", "İşaret kaldırıldı.");
+          load();
+        })));
+  }
+
+  // --- yükleme ---
+  // Benzer başlık taraması yalnızca düğmeyle çalışır (büyük veritabanında yük oluşturmaması için)
+  const scan = scanWidget({
+    kind: "duplicates", url: "/api/duplicates/scan", button: "⟳ Mükerrer kayıtları tara",
+    describe: (c) => !c.last_scan ? t("Henüz tarama yapılmadı: benzer başlıklı öneriler için tarayın.")
+      : t(`Son tarama: ${new Date(c.last_scan.at).toLocaleString(LOCALE)} · ${nf.format(c.last_scan.pairs)} benzer çift`)
+        + (c.new_since_scan ? " · " + t(`sonrasında ${nf.format(c.new_since_scan)} yeni kayıt eklendi`) : ""),
+    onDone: () => { loadCounts(); load(); },
+  });
+  $("scanSlot").append(scan.node);
+  $("dupCertainOnly").addEventListener("change", () => { page = 1; load(); });
+  $("dupLinkCertain").addEventListener("click", async () => {
+    const n = $("dupLinkCertain").textContent.match(/\(([\d.,]+)\)/)?.[1] || "";
+    if (!(await confirmDialog({ title: t("Kesin eşleşenleri bağla"), confirmText: t("Bağla"),
+      message: t(`${n} kesin eşleşen grup aynı esere bağlanacak (başlık en az 40 karakter, yıl ve ilk yazar birebir aynı; dergi ve sayfa çelişmiyor; kimlikleri çelişmiyor). Arka planda çalışır; yanlış bir bağı Birleştirilmiş sekmesinden çözebilirsiniz.`) }))) return;
+    try {
+      const job = await api("/api/duplicates/link-all", { skip_warned: true, certain_only: true, research_id: researchScope });
+      const box = el("div", { class: "msg" }); $("dupRules").after(box);
+      const done = await followTaskBox(job, box); box.remove();
+      if (done?.result?.summary) toast("ok", done.result.summary);
+      loadCounts(); load();
+    } catch (err) { toast("err", err.message); }
+  });
+
+  async function loadCounts() {
+    try {
+      const c = await api("/api/duplicates/summary");
+      if (researchScope) Object.assign(c, (({ groups, certain }) => ({ suggested: groups, certain }))(await api(`/api/research/${researchScope}/duplicates`)));
+      for (const k of ["suggested", "merged", "dismissed"]) $(`n-${k}`).textContent = nf.format(c[k]);
+      scan.setLast(c);
+      // kesin eşleşenler ve önerilmeyen çiftler (kimliği çelişen, yaygın başlıklı)
+      const btn = $("dupLinkCertain");
+      btn.hidden = !c.certain;
+      btn.textContent = t(`✓ Kesin eşleşenleri bağla (${nf.format(c.certain || 0)})`);
+      const h = c.hidden || {};
+      const parts = [h.identifier_conflict ? t(`kimliği (DOI / PMID) çelişen ${nf.format(h.identifier_conflict)} çift`) : null,
+                     h.generic_title ? t(`yaygın başlıklı ${nf.format(h.generic_title)} çift`) : null].filter(Boolean);
+      $("dupRules").hidden = !parts.length || kind !== "suggested";
+      $("dupRules").textContent = parts.length ? t(`Önerilmeyenler: ${parts.join(", ")} (ayrı yayınlardır: DOI / PMID yayını tekil tanımlar; çok sayıda eserde geçen başlık tek başına mükerrer sebebi sayılmaz).`) : "";
+    } catch {}
+  }
+
+  async function load() {
+  for (const b of $("tabs").querySelectorAll("[role=tab]")) {
+      const on = b.dataset.kind === kind;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    $("tabHelp").textContent = HELP[kind];
+    $("bulkBar").hidden = kind !== "suggested";
+    picked.clear(); syncPicked();
+    const list = $("dupList");
+    list.replaceChildren(el("p", { class: "placeholder", text: kind === "suggested" ? "Benzer kayıtlar aranıyor…" : "Yükleniyor…" }));
+    loadCounts();
+    const token = ++loadToken, requested = kind;
+    let data;
+    try {
+      const only = (requested === "suggested" && $("dupCertainOnly").checked ? "&certain=true" : "")
+        + (requested === "suggested" && researchScope ? `&research_id=${researchScope}` : "");
+      data = await api(`/api/duplicates/${requested}?page=${page}&page_size=${PAGE_SIZE}${only}`);
+    } catch (err) {
+      if (token === loadToken) list.replaceChildren(el("p", { class: "msg err", text: err.message }));
+      return;
+    }
+    if (token !== loadToken) return;  // bu arada başka sekme veya sayfa istendi
+    $("aiSlot").hidden = requested !== "suggested";
+    aiTags = requested === "suggested" ? await judge.tags(data.items.flatMap((g) => (g.pairs || []).map((p) => `${p.record_a}-${p.record_b}`))) : {};
+    if (token !== loadToken) return;
+    total = data.total;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (page > pages) { page = pages; return load(); }
+    const card = { suggested: suggestionCard, merged: mergedCard, dismissed: dismissedCard }[requested];
+    list.replaceChildren(...(data.items.length ? data.items.map(card)
+      : [el("p", { class: "empty-note", text: { suggested: "Şu an önerilecek benzer kayıt yok.",
+                                                merged: "Henüz birleştirilmiş eser yok.",
+                                                dismissed: "İşaretlenmiş kayıt çifti yok." }[requested] })]));
+    $("pager").hidden = total <= PAGE_SIZE;
+    $("pageText").textContent = `Sayfa ${nf.format(page)} / ${nf.format(pages)} · ${nf.format(total)} grup`;
+    $("prev").disabled = page <= 1;
+    $("next").disabled = page >= pages;
+  }
+
+  // Önerilen sekmesinde toplu seçim: seçilen grupları bağla ya da 'mükerrer değil' olarak işaretle
+  const picked = new Map();  // grup anahtarı -> eser temsilcileri (kayıt kimlikleri)
+  function syncPicked() {
+    const n = picked.size;
+    $("dupSelLink").disabled = $("dupSelDismiss").disabled = !n;
+    $("dupSelLink").textContent = n ? t(`Seçilenleri bağla (${nf.format(n)})`) : t("Seçilenleri bağla");
+    $("dupSelDismiss").textContent = n ? t(`Seçilenler mükerrer değil (${nf.format(n)})`) : t("Seçilenler mükerrer değil");
+    const boxes = [...document.querySelectorAll(".dup-pick input")];
+    $("dupPageAll").checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  }
+  function pickBox(reps) {
+    const key = reps.join(",");
+    const cb = el("input", { type: "checkbox", "data-key": key });
+    cb.checked = picked.has(key);
+    cb.addEventListener("change", () => { cb.checked ? picked.set(key, reps) : picked.delete(key); syncPicked(); });
+    return el("label", { class: "chk dup-pick" }, cb, " " + t("Seç"));
+  }
+  $("dupPageAll").addEventListener("change", () => {
+    for (const b of document.querySelectorAll(".dup-pick input")) {
+      b.checked = $("dupPageAll").checked;
+      b.checked ? picked.set(b.dataset.key, b.dataset.key.split(",").map(Number)) : picked.delete(b.dataset.key);
+    }
+    syncPicked();
+  });
+  for (const [btnId, action] of [["dupSelLink", "link"], ["dupSelDismiss", "dismiss"]]) {
+    $(btnId).addEventListener("click", async () => {
+      const groups = [...picked.values()];
+      if (action === "link" && !(await confirmDialog({ title: t("Seçilenleri bağla"), confirmText: t("Evet, bağla"),
+        message: t(`${nf.format(groups.length)} öneri grubunun her biri tek esere bağlanacak. Kayıtlar silinmez; yanlış bağlananlar Birleştirilmiş sekmesinden tek tek çözülebilir.`) }))) return;
+      $(btnId).disabled = true;
+      try {
+        const r = await api("/api/duplicates/bulk", { groups, action });
+        toast("ok", action === "link" ? t(`${nf.format(r.groups)} grup bağlandı.`) : t(`${nf.format(r.groups)} grup 'mükerrer değil' olarak işaretlendi.`));
+        picked.clear(); page = 1; load();
+      } catch (err) { toast("err", err.message); syncPicked(); }
+    });
+  }
+
+  for (const b of $("tabs").querySelectorAll("[role=tab]")) {
+    b.addEventListener("click", () => { kind = b.dataset.kind; page = 1; history.replaceState(null, "", `#${kind}`); load(); });
+  }
+  $("tabs").addEventListener("keydown", (e) => {
+    const tabs = [...$("tabs").querySelectorAll("[role=tab]")];
+    const i = tabs.findIndex((t) => t.dataset.kind === kind);
+    const n = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key];
+    if (n === undefined) return;
+    const t = tabs[(n + tabs.length) % tabs.length];
+    t.click(); t.focus();
+  });
+  $("prev").addEventListener("click", () => { page--; load(); window.scrollTo(0, 0); });
+  $("next").addEventListener("click", () => { page++; load(); window.scrollTo(0, 0); });
+
+  (async () => {
+    try { (await api("/api/sources")).forEach((s, i) => (sources[s.id] = { ...s, i })); } catch {}
+    load();
+  })();
+})();
+</script>
+</body>
+</html>

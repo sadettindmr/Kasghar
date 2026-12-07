@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Kasghar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="admin-page">
+<header class="topbar" id="topNav">
+  <div class="topbar-inner">
+    <button type="button" class="brand" aria-haspopup="dialog" title="Kasghar hakkında"><span class="brand-mark" aria-hidden="true">K</span><span class="brand-name">Kasghar</span></button>
+    <nav class="tb-nav" aria-label="Ana menü">
+      <a href="/" data-key="1" title="Literatür taraması"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14.2 14.2 5.3 5.3"/><path d="M3 4.5h3M3 8h1.6M17 4.5h4M18.5 8H21"/></svg><span class="tb-label">Literatür taraması</span></a>
+      <a href="/library" data-key="2" title="Kütüphane"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5v15M9.5 4.5v15"/><path d="m13.5 5.2 4-1 3.6 14.4-4 1z"/><path d="M3.5 19.5h17"/></svg><span class="tb-label">Kütüphane</span></a>
+      <a href="/research" data-key="3" title="Araştırmalar"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.2"/><rect x="3.5" y="15" width="5" height="5" rx="1.2"/><path d="M6 9v6M11.5 6.5H20M11.5 17.5H20M11.5 12h5"/></svg><span class="tb-label">Araştırmalar</span></a>
+      <a href="/citations" data-key="4" title="Atıf ağı"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.4 6.5l7.1.8M7.2 8.2l3.6 7.5M16.9 9.8l-3.7 6.1"/></svg><span class="tb-label">Atıf ağı</span></a>
+      <a href="/analysis" data-key="5" title="Analiz"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16V11M11 16V6M15.5 16v-6.5M19.5 16V8"/></svg><span class="tb-label">Analiz</span></a>
+      <a href="/admin" aria-current="page" data-key="6" title="Admin"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tb-label">Admin</span></a>
+    </nav>
+    <div class="tb-tools" id="topTools"></div>
+  </div>
+</header>
+<main>
+  <h1>Admin</h1>
+  <p class="lead">Uygulamanın yönetimi: ayarlar (genel, arama kaynakları, tam metin deposu, yayın türü eşlemesi), arama geçmişi, çöp kutusu, yedekleme ve otomatik testler. Ayarlar sunucuda saklanır; API anahtarları kaydedildikten sonra bir daha gösterilmez.</p>
+  <div id="panels"></div>
+  <div id="loadMsg" class="msg err" hidden></div>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script src="/ai-settings.js"></script>
+<script>
+(() => {
+  // Önceki sürüm e-postayı tarayıcıda saklıyordu; ayarlarda yoksa öneri olarak kullanılır
+  let contactEmail = "";  // Genel > iletişim e-postası (anahtar isteme kutusunda öneri)
+
+  const fmtBytes = (n) => {
+    if (n == null) return "—";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return `${n.toLocaleString(LOCALE, { maximumFractionDigits: i ? 1 : 0 })} ${units[i]}`;
+  };
+
+
+  // --- Yedekleme sekmesi (3.2.2): yedek alma ve geri yükleme arka plan işi; yedekler sunucuda listelenir, tarayıcı
+  // bağlantıyla indirir (büyük dosya belleğe alınmaz); geri yükleme tek yüklemeyle ya da kayıt klasöründeki dosyadan ---
+  function backupPanel() {
+    const msg = el("div", { class: "msg", hidden: true, role: "status" });
+    const show = (cls, text) => { msg.className = `msg ${cls}`; msg.textContent = text; msg.hidden = false; };
+    const ftCb = el("input", { type: "checkbox", id: "bkFt", checked: true });
+    const setCb = el("input", { type: "checkbox", id: "bkSet" });
+    const make = el("button", { type: "button", text: "Yedek al" });
+    const taskBox = el("div", { class: "bk-task", hidden: true });
+    const listBox = el("div", { class: "bk-list" }, el("p", { class: "hint", text: t("Yükleniyor…") }));
+    const file = el("input", { type: "file", accept: ".zip,application/zip", id: "rsFile" });
+    const upInfo = el("div", { class: "hint", hidden: true });
+    const rsSet = el("input", { type: "checkbox", id: "rsSet" });
+    let poll = null, running = false, uploading = false;
+    const n = (x) => nf.format(x || 0);
+    const when = (s) => s ? new Date(s).toLocaleString(LOCALE) : "—";
+
+    const drawTask = (task, last) => {
+      running = !!task;
+      make.disabled = running || uploading;
+      if (task) {
+        taskBox.hidden = false;
+        const stop = task.kind === "backup" ? el("button", { type: "button", class: "secondary small", text: t("Durdur") }) : null;
+        stop?.addEventListener("click", () => api(`/api/scans/${task.id}/cancel`, {}).catch(() => {}));
+        taskBox.replaceChildren(el("p", {}, el("b", { text: t(task.kind === "backup" ? "Yedek alınıyor" : "Geri yükleniyor") }), " · ",
+          el("span", { text: t(task.stage || "") }), task.total ? el("span", { class: "hint", text: ` (${n(task.done)} / ${n(task.total)} ${t("satır")})` }) : null),
+          jobProgress(task),
+          el("p", { class: "hint", text: task.kind === "backup" ? t("Büyük kütüphanede 15–30 dakika sürebilir. Sayfadan çıkabilirsiniz; yedek arka planda alınır.")
+            : t("Geri yükleme sürerken uygulamanın diğer sayfaları bekleyebilir. Bitince sayfayı yenileyin.") }), stop);
+      } else taskBox.hidden = true;
+      if (last && last.state !== "running" && !drawTask.shown?.has(last.id)) {
+        (drawTask.shown ||= new Set()).add(last.id);
+        const r = last.result || {};
+        if (last.state === "done" && last.kind === "backup")
+          show("ok", t(`Yedek alındı: ${r.name} (${fmtBytes(r.size)}). Aşağıdaki listeden “İndir” ile bilgisayarınıza kaydedin.`) + (r.saved_to ? " " + t(`Kayıt klasörü: ${r.saved_to}`) : ""));
+        else if (last.state === "done" && last.kind === "restore")
+          show("ok", t(`Geri yükleme tamamlandı: ${n(r.records)} kayıt, ${n(r.files)} tam metin dosyası.`) + " "
+            + (r.safety_backup ? t(`Güvenlik yedeği: ${r.safety_backup}`) : t("Veritabanı boş olduğu için güvenlik yedeği alınmadı.")) + " "
+            + (r.settings_restored ? t("Ayarlar da geri yüklendi.") : "") + " " + t("Sayfayı yenileyin."));
+        else if (last.state === "error") show("err", last.error || t("İşlem başarısız oldu."));
+        else if (last.state === "cancelled") show("", t("Yedek alma durduruldu."));
+      }
+    };
+    const drawList = (items) => {
+      if (!items.length) { listBox.replaceChildren(el("p", { class: "empty-note", text: t("Henüz yedek yok.") })); return; }
+      listBox.replaceChildren(el("table", { class: "about-table bk-table" },
+        el("thead", {}, el("tr", {}, ...["Dosya", "Tarih", "İçerik", "Boyut", ""].map((h) => el("th", { text: t(h) })))),
+        el("tbody", {}, ...items.map((b) => {
+          const dl = el("a", { class: "button-link secondary small", href: `/api/backups/${encodeURIComponent(b.name)}/download?source=${b.source}`, download: b.name, text: t("İndir") });
+          const rs = b.kind === "fulltext" ? null : el("button", { type: "button", class: "danger small", text: t("Geri yükle…"), disabled: !!b.error || running });
+          rs?.addEventListener("click", () => restore(b));
+          const del = b.source === "server" ? el("button", { type: "button", class: "link", text: t("Sil") }) : null;
+          del?.addEventListener("click", async () => {
+            if (!(await confirmDialog({ title: t("Yedeği sil"), danger: true, confirmText: t("Sil"), message: t(`“${b.name}” sunucudan silinecek.`) }))) return;
+            try { await api(`/api/backups/${encodeURIComponent(b.name)}`, null, "DELETE"); load(); } catch (err) { show("err", err.message); }
+          });
+          return el("tr", {},
+            el("td", {}, el("span", { class: "bk-name", text: b.name }), el("span", { class: "mini-tag", text: t(b.source === "folder" ? "kayıt klasörü" : "sunucu") })),
+            el("td", { text: when(b.created_at) }),
+            el("td", { text: b.error ? b.error : b.kind === "fulltext" ? t("Tam metin dosyaları yedeği (veritabanı yok; geri yüklenmez)")
+              : t(`${n(b.records)} kayıt · ${n(b.works)} eser · sürüm ${b.version}`) + (b.has_settings ? " · " + t("ayarlar dahil") : "") }),
+            el("td", { class: "num", text: fmtBytes(b.size) }),
+            el("td", { class: "bk-act" }, dl, " ", rs, " ", del));
+        }))));
+    };
+    const load = async () => {
+      let r;
+      try { r = await api("/api/backups"); } catch (err) { listBox.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      drawTask(r.task, r.last);
+      drawList(r.items);
+      clearTimeout(poll);
+      if (r.task && document.body.contains(listBox)) poll = setTimeout(load, 2000);
+    };
+    make.addEventListener("click", async () => {
+      make.disabled = true; msg.hidden = true;
+      try { await api("/api/backups/start", { include_fulltext: ftCb.checked, include_settings: setCb.checked }); load(); }
+      catch (err) { show("err", err.message); make.disabled = false; }
+    });
+    // yükleme: dosyanın kendisi gövde olarak, tek seferde (ilerlemeli); sonra listeden geri yüklenir
+    file.addEventListener("change", () => {
+      const f = file.files[0];
+      if (!f) return;
+      uploading = true; make.disabled = true; upInfo.hidden = false; msg.hidden = true;
+      const bar = el("div", { style: "width:0%" });
+      upInfo.replaceChildren(el("p", { text: t(`Yükleniyor: ${f.name} (${fmtBytes(f.size)})`) }), el("div", { class: "bar" }, bar));
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", `/api/backups/upload?name=${encodeURIComponent(f.name)}`);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = `${Math.round((e.loaded / e.total) * 100)}%`; };
+      xhr.onload = () => {
+        uploading = false; file.value = "";
+        let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 400) { upInfo.hidden = true; show("err", r.detail || t(`Sunucu hatası (${xhr.status})`)); }
+        else { upInfo.replaceChildren(el("p", { class: "msg ok", text: t(`Yüklendi: ${r.name}. Listeden “Geri yükle…” ile başlatın.`) })); }
+        load();
+      };
+      xhr.onerror = () => { uploading = false; upInfo.hidden = true; show("err", t("Yükleme başarısız oldu.")); load(); };
+      xhr.setRequestHeader("Content-Type", "application/zip");
+      xhr.send(f);
+    });
+    const restore = async (b) => {
+      rsSet.checked = false;
+      const setRow = b.has_settings ? el("label", { class: "check" }, rsSet, " ", el("span", { text: t("Yedekteki ayarları da geri yükle (e-posta, API anahtarları, yapay zekâ sağlayıcıları)") })) : null;
+      if (!(await confirmDialog({ title: t("Yedeği geri yükle"), danger: true, confirmText: t("Evet, geri yükle"), extra: setRow,
+        message: t(`“${b.name}” (${n(b.records)} kayıt, sürüm ${b.version}) geri yüklenecek. Veritabanındaki tüm kayıtlar, araştırmalar ve günlük yedektekiyle değiştirilir. Veritabanında veri varsa önce otomatik güvenlik yedeği alınır. Devam edilsin mi?`) }))) return;
+      msg.hidden = true;
+      try { await api("/api/backups/restore", { name: b.name, source: b.source, restore_settings: b.has_settings && rsSet.checked }); load(); }
+      catch (err) { show("err", err.message); }
+    };
+    load();
+    return el("div", {}, msg,
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Yedek al" }),
+          el("p", { text: "Veritabanının tamamı (kayıtlar, eserler, aramalar, araştırmalar ve kararları, düzeltmeler, ilişkiler, yapay zekâ önerileri, günlük) ve isteğe bağlı olarak tam metin dosyaları ile ayarlar tek bir .zip dosyasına yazılır. Yedek arka planda alınır ve aşağıdaki listede görünür; “İndir” ile bilgisayarınıza kaydedin. Genel sekmesinde kayıt klasörü seçiliyse oraya da kopyalanır. Sunucuda son 3 yedek tutulur." })),
+        el("label", { class: "check" }, ftCb, " ", el("span", { text: "Tam metin dosyalarını da ekle" })),
+        el("label", { class: "check" }, setCb, " ", el("span", { text: "Ayarları da ekle (e-posta ve API anahtarları; yedek dosyasını gizli tutun)" })),
+        el("div", { class: "actions" }, make), taskBox),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Yedekler" }),
+          el("p", { text: "Sunucudaki yedekler ve kayıt klasöründeki .zip dosyaları. Geri yükleme seçilen yedeği mevcut verinin yerine koyar (tam değiştirme); tek işlemde yapılır, bir hata olursa veritabanı değişmez." })),
+        listBox),
+      el("section", { class: "card danger-zone" },
+        el("div", { class: "card-head" }, el("h2", { text: "Başka bilgisayardan yedek yükle" }),
+          el("p", { text: "Başka bir bilgisayarda alınmış .zip yedeğini buraya yükleyin; yüklenince listede görünür, oradan geri yüklersiniz. Çok büyük yedeklerde dosyayı kayıt klasörüne kopyalamak daha hızlıdır: listede kendiliğinden görünür." })),
+        el("div", { class: "field" }, el("label", { for: "rsFile", text: "Yedek dosyası (.zip)" }), file), upInfo),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Adım adım" })),
+        el("ol", { class: "steps" },
+          el("li", { text: "Yedek almak: Admin > Yedekleme > Yedek al. Bitince listeden “İndir” ile dosyayı bilgisayarınıza kaydedin ve uygulamanın dışında güvenli bir yere (harici disk, bulut) kopyalayın." }),
+          el("li", { text: "Yeni bir bilgisayara taşımak: Kasghar'ı orada aynı ya da daha yeni sürümle kurun, Admin > Yedekleme'de dosyayı yükleyin ve listeden “Geri yükle…”ye basın. Araştırmalar, adımlar ve kararlar olduğu gibi taşınır." }),
+          el("li", { text: "Geri yüklemeden sonra: araştırmanın j. Anahtar kelime taraması adımında “Dizini güncelle” (arama dizini yedeğe girmez); kaynak dili dizinleri açılışta kendiliğinden kurulur." }),
+          el("li", { text: "Sürüm farkı: daha eski bir sürümün yedeği yeni sürüme yüklenebilir; eksik sütunlar varsayılan değerleri alır. Yeni sürümün yedeği eski sürüme yüklenemez." }))));
+  }
+
+  // --- Testler sekmesi: uygulamanın kendini denetlemesi (veriyi değiştirmez) ---
+  function testsPanel() {
+    const out = el("div", { class: "test-results" });
+    const net = el("input", { type: "checkbox", id: "tsNet" });
+    const run = el("button", { type: "button", text: "Testleri çalıştır" });
+    const ICON = { pass: "✓", warn: "!", fail: "✕", skip: "–" };
+    run.addEventListener("click", async () => {
+      run.disabled = true;
+      out.replaceChildren(el("p", { class: "hint", text: t("Testler çalışıyor…") }));
+      try {
+        const r = await api(`/api/selftest?network=${net.checked}`, {});
+        const s = r.summary;
+        const groups = [...new Set(r.results.map((x) => x.group))];
+        out.replaceChildren(
+          el("p", { class: `msg ${s.fail ? "err" : s.warn ? "warn" : "ok"}`,
+                    text: t(`${s.pass} başarılı, ${s.warn} uyarı, ${s.fail} hata, ${s.skip} atlandı.`) }),
+          ...groups.map((g) => el("section", { class: "test-group" }, el("h3", { text: g }),
+            el("ul", {}, ...r.results.filter((x) => x.group === g).map((x) =>
+              el("li", { class: `test-${x.status}` },
+                el("span", { class: "test-icon", "aria-hidden": "true", text: ICON[x.status] }),
+                el("b", { text: x.name }), el("span", { class: "test-detail", translate: "no", text: x.detail }),
+                el("span", { class: "test-ms", text: `${x.ms} ms` })))))));
+      } catch (err) { out.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+      run.disabled = false;
+    });
+    return el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Otomatik testler" }),
+        el("p", { text: "Uygulamanın kendi kendini denetlemesi; veriyi değiştirmez. Sistem (veritabanı, şema, ayar dosyasının gizliliği, depolar), veri bütünlüğü (eser bağları, kimlik tutarlılığı, tam metin dosyaları), birim testleri (metin temizleme, başlık biçimi, sorgu dili, içe aktarma biçimleri, dışa aktarma gidiş-dönüşü, kaynakça) ve sayfa/API yanıtları denetlenir. Bir güncellemeden sonra veya bir sorun fark ettiğinizde çalıştırın; sonuç Günlük > İşlemler ve hatalar sekmesine de yazılır." })),
+      el("label", { class: "check" }, net, " ", el("span", { text: "Kaynak bağlantılarını da test et (her kaynağa bir istek gönderir; OpenAlex günlük bütçesinden çok küçük bir pay düşer)" })),
+      el("div", { class: "actions" }, run), out);
+  }
+
+  // --- Ayarlar > Yayın türleri: kaynak terimlerinin Kasghar türlerine eşlemesi (elle değiştirilebilir) ---
+  function typesPanel() {
+    const box = el("div", {}, el("p", { class: "hint", text: "Yükleniyor…" }));
+    const draw = (d) => {
+      const groups = d.groups.map((g) => ({ ...g, types: d.types.filter((x) => x.group === g.key) }));
+      const typeSelect = (src, r) => {
+        const sel = el("select", { "aria-label": t("Kasghar türü") }, ...groups.map((g) =>
+          el("optgroup", { label: t(g.label) }, ...g.types.map((x) => el("option", { value: x.key, text: x.label, selected: x.key === r.type })))));
+        sel.addEventListener("change", async () => {
+          sel.disabled = true;
+          try {
+            const res = await api("/api/types/mapping", { source: src.source, source_label: r.source_label, type: sel.value }, "PUT");
+            toast("ok", t(`Eşleme kaydedildi: ${r.source_label} → ${res.label} (${nf.format(res.records)} kayıt güncellendi).`));
+            draw(await api("/api/types"));
+          } catch (err) { toast("err", err.message); sel.disabled = false; }
+        });
+        return sel;
+      };
+      const resetBtn = (src, r) => {
+        if (!r.overridden) return null;
+        const b = el("button", { type: "button", class: "link small", text: t("Varsayılana dön") });
+        b.addEventListener("click", async () => {
+          try { await api("/api/types/mapping", { source: src.source, source_label: r.source_label, type: null }, "PUT");
+                toast("ok", t("Varsayılan eşlemeye dönüldü.")); draw(await api("/api/types")); }
+          catch (err) { toast("err", err.message); }
+        });
+        return b;
+      };
+      box.replaceChildren(el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Yayın türü eşlemesi" }),
+          el("p", { text: "Her kaynak yayın türünü kendi adlarıyla bildirir; Kasghar bunları kendi türlerine eşler ve iki eksene ayırır: yayın türü (biçim: dergi makalesi, editöryal, bildiri…) ve çalışma türü (tasarım: derleme / özgün). Çalışma türü yalnızca PubMed ve Europe PMC'de (MEDLINE yayın türleri ve MeSH) güvenilirdir; otomatik elemede yalnızca güvenilir bilgi kullanılır. Bir eşlemeyi değiştirdiğinizde o kaynağın o etiketli kayıtlarının türü hemen güncellenir; yeniden indirme veya türetme gerekmez. Aynı etiketi paylaşan terimler birlikte değişir. Türlere göre sayılar Analiz sayfasındadır." })),
+        ...d.sources.map((src) => el("details", { class: "type-map", open: src.rows.some((r) => r.overridden) },
+          el("summary", {}, el("b", { text: src.name }), el("span", { class: "hint", text: ` · ${nf.format(src.rows.length)} ${t("terim")}` }),
+            src.rows.some((r) => r.overridden) ? el("span", { class: "mini-tag user", text: t("elle değiştirildi") }) : null),
+          src.note ? el("p", { class: "hint", text: src.note }) : null,
+          el("div", { class: "table-scroll" }, el("table", { class: "about-table type-table" },
+            el("thead", {}, el("tr", {}, el("th", { text: t("Kaynaktaki terim") }), el("th", { text: t("Kaynağın etiketi") }),
+              el("th", { text: t("Kasghar türü") }), el("th", { text: t("Yayın türü") }), el("th", { text: t("Çalışma türü") }))),
+            el("tbody", {}, ...src.rows.map((r) => el("tr", { class: r.overridden ? "overridden" : null },
+              el("td", { translate: "no" }, el("code", { text: r.term })), el("td", { text: r.source_label }),
+              el("td", {}, typeSelect(src, r), resetBtn(src, r)), el("td", { text: t(r.format || "") }),
+              el("td", { text: r.design ? t(r.design) + (src.reliable ? "" : " " + t("(güvenilir değil)")) : "—" }))))))))));
+    };
+    api("/api/types").then(draw).catch((err) => box.replaceChildren(el("p", { class: "msg err", text: err.message })));
+    return box;
+  }
+
+  // --- Ayarlar > Kaynaklar: her kaynağın sınırları ve kotaları (OpenAlex günlük bütçesi dahil) ---
+  function quotaPanel() {
+    const box = el("div", { class: "quota-grid" });
+    const fmtTime = (ts) => new Date(ts * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
+    const draw = (list) => box.replaceChildren(...list.map((q) => el("section", { class: "quota-card" },
+      el("h3", { text: q.name }),
+      q.error ? el("p", { class: "msg err", text: q.error }) : null,
+      el("dl", {}, ...q.rows.flatMap((r) => [
+        el("dt", { text: t(r.label) }),
+        el("dd", {}, el("b", { class: r.status ? `cred-${r.status}` : null, text: (r.status === "ok" ? "✓ " : r.status === "missing" ? "– " : "") + t(r.value) }),
+          r.percent != null ? el("div", { class: "bar quota-bar" }, el("div", { style: `width:${Math.max(0, Math.min(100, r.percent))}%` })) : null,
+          r.note ? el("span", { class: "hint", text: " " + t(r.note) }) : null,
+          r.at ? el("span", { class: "hint", text: ` (${fmtTime(r.at)})` }) : null)])))));
+    const load = () => api("/api/quotas").then(draw).catch((err) => box.replaceChildren(el("p", { class: "msg err", text: err.message })));
+    const refresh = el("button", { type: "button", class: "secondary small", text: "Kotaları yenile" });
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try { draw(await api("/api/quotas/refresh", {})); toast("ok", t("Kota bilgileri güncellendi.")); }
+      catch (err) { toast("err", err.message); }
+      refresh.disabled = false;
+    });
+    return { load, node: el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Kaynaklar ve kotalar" }),
+        el("p", { text: "Her arama kaynağının sınırları: tek aramada indirilebilecek kayıt, hız sınırı ve (OpenAlex'te) günlük kullanım bütçesi. Kalan bütçe son istekten okunur; 'Kotaları yenile' her kaynağa tek bir ucuz istek gönderir (OpenAlex'te 0,0001 $). Kaynakların e-posta ve API anahtarı ayarları soldaki alt bölümlerdedir." }),
+        el("div", { class: "actions" }, refresh)),
+      box) };
+  }
+
+  // --- Ayarlar > Bakım: tablo bakımı (VACUUM ANALYZE) ---
+  function maintenancePanel() {
+    const info = el("div", {});
+    const status = el("div", { hidden: true, role: "status" });
+    const run = el("button", { type: "button", text: "Tablo bakımını çalıştır" });
+    const fmtBytes = (n) => n > 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n > 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+    const fmtDate = (iso) => iso ? new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "—";
+    async function follow(job) {
+      run.disabled = true;
+      const r = await followTaskBox(job, status);
+      run.disabled = false;
+      toast(r.state === "done" ? "ok" : "err", r.state === "done" ? t(r.result?.summary || "Tamamlandı.") : (r.error || t("İşlem başarısız.")));
+      load();
+    }
+    run.addEventListener("click", async () => { try { follow(await api("/api/maintenance", {})); } catch (err) { toast("err", err.message); } });
+    async function load() {
+      let d;
+      try { d = await api("/api/maintenance"); } catch (err) { info.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      if (d.running && run.disabled === false) follow(d.running);
+      const last = d.last;
+      info.replaceChildren(
+        el("p", { class: "hint", text: last ? t(`Son bakım: ${fmtDate(last.at)} · ${last.reason} · ${last.seconds} sn`) : t("Henüz bakım yapılmadı (PostgreSQL'in kendi otomatik bakımı yine çalışır).") }),
+        el("div", { class: "table-scroll" }, el("table", { class: "about-table maint-table" },
+          el("thead", {}, el("tr", {}, ...["Tablo", "Satır", "Ölü satır", "Boyut", "Son temizlik", "Son istatistik"].map((h, i) => el("th", { class: i && i < 4 ? "num" : null, text: t(h) })))),
+          el("tbody", {}, ...d.tables.slice(0, 14).map((r) => el("tr", { class: r.dead > r.live * 0.1 && r.dead > 1000 ? "warn-row" : null },
+            el("td", { translate: "no" }, el("code", { text: r.table })), el("td", { class: "num", text: nf.format(r.live) }),
+            el("td", { class: "num", text: nf.format(r.dead) }), el("td", { class: "num", text: fmtBytes(r.bytes) }),
+            el("td", { text: fmtDate(r.vacuumed) }), el("td", { text: fmtDate(r.analyzed) })))))));
+    }
+    return { load, node: el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Tablo bakımı" }),
+        el("p", { text: "Silinen ve güncellenen satırların bıraktığı boşluğu temizler ve sorgu planlayıcısının istatistiklerini günceller (VACUUM ANALYZE); listeler ve aramalar hızlı kalır. Uygulama kullanılırken çalışabilir, veriyi değiştirmez. 1.000 ve üzeri kaydı etkileyen silme, içe aktarma, çöp kutusu ve geri yükleme işlemlerinden sonra kendiliğinden arka planda çalışır." }),
+        el("div", { class: "actions" }, run)),
+      status, info) };
+  }
+
+  // --- Admin menüsü: tek sol menü. groups = [{ id, name, items: [{ id, name, node, onShow, group?, child? }] } | { id, name, href }]
+  // Alt bölümler (child) kendinden önceki gruba (group) bağlıdır; dar ekranda menü ☰ düğmesiyle açılır.
+  function adminNav(groups) {
+    const nav = el("nav", { class: "set-nav adm-nav", id: "admNav", "aria-label": t("Admin bölümleri") });
+    const body = el("div", { class: "set-body" });
+    const toggle = el("button", { type: "button", class: "adm-nav-toggle", "aria-expanded": "false", "aria-controls": "admNav" });
+    const items = [], open = new Set();
+    const setOpen = (on) => { nav.classList.toggle("open", on); toggle.setAttribute("aria-expanded", String(on)); };
+    toggle.addEventListener("click", () => setOpen(!nav.classList.contains("open")));
+    const syncGroup = () => {
+      for (const b of nav.querySelectorAll("button.child")) b.hidden = !open.has(b.dataset.parent);
+      for (const g of nav.querySelectorAll("button.group")) g.setAttribute("aria-expanded", String(open.has(g.dataset.key)));
+    };
+    for (const g of groups) {
+      if (g.href) { nav.append(el("a", { class: "adm-head adm-link", href: g.href, text: t(g.name) + " →" })); continue; }
+      nav.append(el("div", { class: "adm-head", text: t(g.name) }));
+      let lastGroup = null;
+      for (const sec of g.items) {
+        if (sec.group) lastGroup = sec.id;
+        else if (sec.child) sec.parent = sec.parent || lastGroup;
+        const key = `${g.id}/${sec.id}`;
+        const b = el("button", { type: "button", "data-key": key, "data-parent": sec.child ? `${g.id}/${sec.parent}` : null,
+                                 class: sec.child ? "child" : sec.group ? "group" : null },
+          sec.group ? el("span", { class: "caret", "aria-hidden": "true", text: "▸" }) : null, el("span", { text: t(sec.name) }));
+        b.addEventListener("click", () => {
+          if (sec.group && b.getAttribute("aria-current") === "true") { open.has(key) ? open.delete(key) : open.add(key); syncGroup(); return; }
+          show(key, true);
+        });
+        items.push({ key, g, sec });
+        nav.append(b);
+      }
+    }
+    const resolve = (head, sub) => (items.find((x) => x.key === `${head}/${sub}`) || items.find((x) => x.g.id === head) || items[0]).key;
+    function show(key, updateHash) {
+      const it = items.find((x) => x.key === key) || items[0];
+      for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.key === it.key));
+      open.clear();  // yalnızca seçili bölümün grubu açık
+      if (it.sec.group) open.add(it.key);
+      if (it.sec.child) open.add(`${it.g.id}/${it.sec.parent}`);
+      syncGroup();
+      body.replaceChildren(it.sec.node);
+      it.sec.onShow?.();
+      const parent = it.sec.child ? items.find((x) => x.key === `${it.g.id}/${it.sec.parent}`) : null;
+      toggle.replaceChildren(el("span", { "aria-hidden": "true", text: "☰ " }),
+        el("span", { text: [it.g.name, parent?.sec.name, it.sec.name].filter(Boolean).map((x) => t(x)).join(" › ") }));
+      setOpen(false);
+      if (updateHash) history.replaceState(null, "", "#" + (it.g.items.length === 1 ? it.g.id : it.key));
+    }
+    syncGroup();
+    return { node: el("div", { class: "set-layout adm-layout" }, el("div", { class: "adm-side" }, toggle, nav), body), show, resolve };
+  }
+
+  // --- Bakım > Fabrika ayarlarına dön: DB verilerini sil / tüm verileri sıfırla (önce güvenlik yedeği) ---
+  function resetPanel() {
+    const msg = el("div", { class: "msg", hidden: true });
+    // Hareketli uyarılı onay penceresi: SIFIRLA yazılınca ve 5 sn geri sayım bitince etkinleşir
+    function dangerDialog({ title, lines, confirmText }) {
+      return new Promise((resolve) => {
+        const input = el("input", { type: "text", autocomplete: "off", placeholder: "SIFIRLA", "aria-label": t("Onaylamak için SIFIRLA yazın") });
+        const ok = el("button", { type: "button", class: "danger", disabled: true });
+        const cancel = el("button", { type: "button", class: "ghost", text: t("Vazgeç") });
+        let left = 5;
+        const sync = () => {
+          ok.disabled = left > 0 || input.value.trim() !== "SIFIRLA";
+          ok.textContent = left > 0 ? `${t(confirmText)} (${left})` : t(confirmText);
+        };
+        const timer = setInterval(() => { left--; sync(); if (left <= 0) clearInterval(timer); }, 1000);
+        input.addEventListener("input", sync);
+        const dlg = el("dialog", { class: "danger-dialog", "aria-labelledby": "ddTitle" },
+          el("div", { class: "dd-alarm", "aria-hidden": "true" }, el("span", { class: "dd-ring" }), el("span", { class: "dd-icon", text: "!" })),
+          el("h2", { id: "ddTitle", text: t(title) }),
+          el("ul", { class: "dd-list" }, ...lines.map((l) => el("li", { text: t(l) }))),
+          el("p", { class: "dd-backup", text: t("Önce tam bir güvenlik yedeği alınır; Yedekleme > Geri yükle ile geri dönebilirsiniz.") }),
+          el("label", { class: "dd-confirm" }, el("span", { text: t("Onaylamak için SIFIRLA yazın") }), input),
+          el("div", { class: "actions" }, ok, cancel));
+        const close = (v) => { clearInterval(timer); dlg.close(); dlg.remove(); resolve(v); };
+        ok.addEventListener("click", () => close(true));
+        cancel.addEventListener("click", () => close(false));
+        dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(false); });
+        document.body.append(dlg); sync(); dlg.showModal(); input.focus();
+      });
+    }
+    async function run(mode, btn) {
+      const all = mode === "all";
+      const yes = await dangerDialog(all ? {
+        title: "Tüm verileri sıfırla", confirmText: "Her şeyi sil",
+        lines: ["Veritabanındaki tüm kayıtlar, aramalar, eserler, ilişkiler, atıf ağları, düzeltmeler, günlük ve çöp kutusu silinir.",
+                "Tam metin dosyaları silinir.",
+                "Ayarlar silinir: kaynaklara girilen e-posta ve API anahtarları, genel ayarlar, yayın türü eşlemeleri.",
+                "Uygulama ilk yüklendiği hâline döner."] } : {
+        title: "DB verilerini sil", confirmText: "Verileri sil",
+        lines: ["Veritabanındaki indirilmiş tüm kayıtlar, aramalar, eserler, ilişkiler, atıf ağları, düzeltmeler, günlük ve çöp kutusu silinir.",
+                "Bu kayıtlara bağlı tam metin dosyaları silinir.",
+                "Ayarlar korunur (e-posta, API anahtarları, genel ayarlar)."] });
+      if (!yes) return;
+      btn.disabled = true;
+      msg.className = "msg"; msg.textContent = t("Güvenlik yedeği alınıyor ve sıfırlanıyor… Bu sırada uygulamayı kapatmayın."); msg.hidden = false;
+      try {
+        const r = await api("/api/factory-reset", { confirm: "SIFIRLA", settings: all });
+        msg.className = "msg ok";
+        msg.textContent = (all ? t("Uygulama ilk kurulum hâline döndü.") : t("Veritabanı verileri silindi; ayarlar korundu.")) + " " + t(`Güvenlik yedeği: ${r.safety_backup}`);
+        toast("ok", all ? t("Tüm veriler sıfırlandı.") : t("DB verileri silindi."));
+      } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
+      btn.disabled = false;
+    }
+    const dataBtn = el("button", { type: "button", class: "danger-outline", text: "DB verilerini sil…" });
+    const allBtn = el("button", { type: "button", class: "danger", text: "Tüm verileri sıfırla…" });
+    dataBtn.addEventListener("click", () => run("data", dataBtn));
+    allBtn.addEventListener("click", () => run("all", allBtn));
+    return el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Fabrika Ayarlarına Dön" }),
+        el("p", { text: "Her iki işlemden önce mevcut durumun tam güvenlik yedeği (tam metinler ve ayarlar dahil) otomatik alınır; Yedekleme > Geri yükle ile geri dönebilirsiniz. Süren arka plan işleri varsa önce bitmelerini bekleyin." })),
+      el("div", { class: "op danger-zone" },
+        el("div", {}, el("b", { text: "DB verilerini sil" }),
+          el("p", { class: "field-help", text: "Veritabanındaki indirilmiş tüm kayıtları (aramalar, eserler, ilişkiler, atıf ağları, düzeltmeler, günlük, çöp kutusu) ve bunlara bağlı tam metin dosyalarını siler. Kaynaklara girilen e-posta ve API anahtarları ile diğer ayarlar korunur." })),
+        el("div", { class: "actions" }, dataBtn)),
+      el("div", { class: "op danger-zone" },
+        el("div", {}, el("b", { text: "Tüm verileri sıfırla" }),
+          el("p", { class: "field-help", text: "Kaynaklara girilen ayarlar dahil her şeyi siler ve uygulamayı ilk yüklendiği hâline getirir: veritabanı, tam metin dosyaları, e-posta ve API anahtarları, genel ayarlar, yayın türü eşlemeleri." })),
+        el("div", { class: "actions" }, allBtn)),
+      msg);
+  }
+
+  // --- Aramalar sekmesi: arama geçmişi ve silme ---
+  function searchesPanel() {
+    const box = el("div", { class: "search-admin" });
+    const sources = {};
+    const fmtDate = (iso) => new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
+    const years = (s) => s.from_year || s.to_year ? ` · ${s.from_year || "…"}–${s.to_year || "…"}` : "";
+    async function load() {
+      let list;
+      try {
+        const [l, src] = await Promise.all([api("/api/searches"), api("/api/sources")]);
+        list = l; for (const x of src) sources[x.id] = x.name;
+      } catch (err) { box.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      const row = (s) => {
+        const del = el("button", { type: "button", class: "danger-outline small", text: "Sil…" });
+        del.addEventListener("click", async () => {
+          const p = await api(`/api/searches/${s.id}/delete-preview`);
+          const cb = el("input", { type: "checkbox", id: "sdRecords", checked: true });
+          const extra = el("div", {},
+            el("label", { class: "check" }, cb, " ", el("span", { text: t(`Yalnızca bu aramayla gelen ${nf.format(p.only_records)} kaydı da sil`) })),
+            el("ul", { class: "hint tight" },
+              el("li", { text: t(`${nf.format(p.only_works)} eser tamamen silinir (bütün kayıtları bu aramadan geldi).`) }),
+              p.partial_works ? el("li", { text: t(`${nf.format(p.partial_works)} eserin başka aramalarla gelen kayıtları kalır; yalnızca bu aramanın kaydı silinir, tam metinleri ve düzeltmeleri korunur.`) }) : null,
+              p.shared_records ? el("li", { text: t(`Başka aramalarla da gelen ${nf.format(p.shared_records)} kayıt korunur.`) }) : null,
+              el("li", { text: t("Silinenler 30 gün boyunca Çöp kutusundan geri yüklenebilir.") })));
+          if (!(await confirmDialog({ title: t("Aramayı sil"), danger: true, confirmText: t("Evet, sil"), extra,
+            message: t(`#${s.id} ${sources[s.source] || s.source} “${s.keywords}” arama geçmişinden silinecek.`) }))) return;
+          try {
+            const r = await api(`/api/searches/${s.id}?records=${!!cb.checked}`, undefined, "DELETE");
+            toast("ok", t("Arama silindi") + (r.records ? t(`; yalnızca bu aramayla gelen ${nf.format(r.records)} kayıt da silindi.`) : ".")
+              + " " + t("Çöp kutusundan geri yüklenebilir."));
+            load();
+          } catch (err) { toast("err", err.message); }
+        });
+        return el("div", { class: "search-row" },
+          el("div", {}, el("b", { translate: "no", text: `#${s.id} ${sources[s.source] || s.source}` + (s.multi_id || s.enrich_job ? "" : ` “${s.keywords}”`) + years(s) }),
+            el("span", { class: "hint", text: ` · ${nf.format(s.record_count)} ${t("kayıt")} · ${fmtDate(s.created_at)}` })), del);
+      };
+      // aramalar ait oldukları literatür taramasına göre gruplanır; ön işlemin iç aramaları ayrı bölümde
+      const multis = new Map(), enrich = new Map(), single = [];
+      for (const s of list) {
+        if (s.multi_id) {
+          if (!multis.has(s.multi_id)) multis.set(s.multi_id, { id: s.multi_id, keywords: s.multi_keywords, state: s.multi_state, at: s.multi_created_at, items: [] });
+          multis.get(s.multi_id).items.push(s);
+        } else if (s.enrich_job) {
+          if (!enrich.has(s.enrich_job)) enrich.set(s.enrich_job, { at: s.created_at, items: [] });
+          const g = enrich.get(s.enrich_job); g.items.push(s); if (s.created_at < g.at) g.at = s.created_at;
+        } else single.push(s);
+      }
+      const sum = (items) => nf.format(items.reduce((n, x) => n + (x.record_count || 0), 0));
+      const STATE = { running: "sürüyor", done: "tamamlandı", cancelled: "durduruldu", error: "hata" };
+      const group = (head, items, extra) => el("details", { class: "search-group" },
+        el("summary", {}, el("b", { translate: "no", text: head }),
+          el("span", { class: "hint", text: ` · ${t(`${items.length} kaynak`)} · ${sum(items)} ${t("kayıt")}` }), extra || null),
+        ...items.slice().sort((a, b) => a.id - b.id).map(row));
+      const blocks = [];
+      if (multis.size) blocks.push(el("h3", { class: "search-sec", text: t("Literatür taramaları") }),
+        ...[...multis.values()].sort((a, b) => b.id - a.id).map((m) => group(`#${m.id} “${m.keywords}”`, m.items,
+          el("span", {}, el("span", { class: "hint", text: ` · ${fmtDate(m.at)} ` }),
+            el("span", { class: `mini-tag ${m.state === "done" ? "ok" : m.state === "running" ? "" : "warn"}`, text: t(STATE[m.state] || m.state) }),
+            " ", el("a", { href: `/analysis#search/multi/${m.id}`, class: "small", text: t("Analiz →") })))));
+      if (single.length) blocks.push(el("h3", { class: "search-sec", text: t("Tek kaynaklı aramalar") }), ...single.map(row));
+      if (enrich.size) blocks.push(el("h3", { class: "search-sec", text: t("Eksik metadata tamamlama aramaları") }),
+        el("p", { class: "hint", text: t("Veri tamamlamanın diğer kaynaklardan aldığı kayıtlar; her çalıştırma kaynak başına bir iç arama açar.") }),
+        ...[...enrich.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map((g) => group(`${t("Çalıştırma:")} ${fmtDate(g.at)}`, g.items)));
+      box.replaceChildren(...(blocks.length ? blocks : [el("p", { class: "hint", text: "Kayıtlı arama yok." })]));
+    }
+    return { load, node: el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Arama geçmişi" }),
+        el("p", { text: "Bir arama silinirken yalnızca o aramayla gelen kayıtlar da silinir (isterseniz kayıtları koruyabilirsiniz); başka aramalarla da gelen kayıtlar her durumda kalır. Silinenler Günlük'e yazılır ve 30 gün boyunca Çöp kutusundan geri yüklenebilir. Aramaları yeniden çalıştırmak için Kütüphane sayfasındaki İşlemler > Araçlar > Kayıtlı aramaları güncelle'yi kullanın." })),
+      box) };
+  }
+
+  // --- Çöp kutusu sekmesi ---
+  function trashPanel() {
+    const box = el("div", { class: "trash-list" });
+    const KIND = { works: "Silinen eserler", search: "Silinen arama", network: "Silinen atıf ağı" };
+    const fmtDate = (iso) => new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
+    const emptyBtn = el("button", { type: "button", class: "danger-outline small", text: "Çöp kutusunu boşalt…" });
+    emptyBtn.addEventListener("click", async () => {
+      if (!(await confirmDialog({ title: t("Çöp kutusunu boşalt"), danger: true, confirmText: t("Evet, kalıcı sil"),
+        message: t("Çöp kutusundaki her şey (kayıtlar, aramalar, atıf ağları ve tam metin dosyaları) kalıcı olarak silinecek. Bu işlem geri alınamaz.") }))) return;
+      try { const r = await api("/api/trash", undefined, "DELETE"); toast("ok", t(`${nf.format(r.removed)} girdi kalıcı silindi.`)); load(); }
+      catch (err) { toast("err", err.message); }
+    });
+    async function load() {
+      let d;
+      try { d = await api("/api/trash"); } catch (err) { box.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      emptyBtn.disabled = !d.items.length;
+      box.replaceChildren(...(d.items.length ? d.items.map((x) => {
+        const restore = el("button", { type: "button", class: "secondary small", text: "Geri yükle" });
+        restore.addEventListener("click", async () => {
+          restore.disabled = true;
+          try {
+            const r = await api(`/api/trash/${x.id}/restore`, {});
+            const n = (r.rows?.records || 0);
+            toast("ok", t(`Geri yüklendi: ${x.label}`) + (n ? " " + t(`(${nf.format(n)} kayıt)`) : ""));
+            load();
+          } catch (err) { toast("err", err.message); restore.disabled = false; }
+        });
+        const del = el("button", { type: "button", class: "ghost small", text: "Kalıcı sil" });
+        del.addEventListener("click", async () => {
+          if (!(await confirmDialog({ title: t("Kalıcı sil"), danger: true, confirmText: t("Evet, kalıcı sil"),
+            message: t(`“${x.label}” kalıcı olarak silinecek; geri alınamaz.`) }))) return;
+          try { await api(`/api/trash/${x.id}`, undefined, "DELETE"); toast("ok", t("Kalıcı silindi.")); load(); }
+          catch (err) { toast("err", err.message); }
+        });
+        const sum = x.summary || {};
+        const parts = [sum.works ? t(`${nf.format(sum.works)} eser`) : null, sum.records ? t(`${nf.format(sum.records)} kayıt`) : null,
+                       x.files ? t(`${nf.format(x.files)} tam metin dosyası`) : null].filter(Boolean).join(" · ");
+        return el("div", { class: "search-row trash-row" },
+          el("div", {}, el("span", { class: "mini-tag", text: t(KIND[x.kind] || x.kind) }), " ",
+            el("b", { translate: "no", text: x.label }),
+            el("div", { class: "hint", text: `${t("Silinme:")} ${fmtDate(x.deleted_at)} · ${t("Kalıcı silinme:")} ${fmtDate(x.expires_at)}${parts ? " · " + parts : ""}` })),
+          el("div", { class: "row-actions" }, restore, del));
+      }) : [el("p", { class: "hint", text: "Çöp kutusu boş." })]));
+    }
+    return { onShow: load, node: el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Çöp kutusu" }),
+        el("p", { text: "Silinen eserler, aramalar ve atıf ağları burada 30 gün saklanır; bu süre içinde tam metin dosyalarıyla birlikte geri yüklenebilir, sonra kalıcı olarak silinir. Geri yüklemede kayıt bu arada başka bir aramayla yeniden geldiyse mevcut kayıt korunur." }),
+        el("div", { class: "actions" }, emptyBtn)),
+      box) };
+  }
+
+  // Performans: çekirdek sayısı ve PostgreSQL'in sunucu ayarları (yalnızca bilgi; PG_* değişkenleriyle değişir)
+  async function perfInfo(box) {
+    let d;
+    try { d = await api("/api/performance"); } catch (err) { box.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+    const row = (label, value, note) => [el("dt", { text: t(label) }), el("dd", {}, el("b", { text: String(value ?? "—") }),
+      note ? el("span", { class: "hint", text: " " + t(note) }) : null)];
+    box.replaceChildren(el("section", { class: "card perf-card" },
+      el("h3", { text: t("Sunucu") }),
+      el("dl", { class: "perf-dl" },
+        ...row("Docker'ın kullanabildiği çekirdek", d.cpu),
+        ...row("Mükerrer taramada etkin paralel bağlantı", d.dup_workers, d.dup_workers === d.default_dup_workers ? "varsayılan" : "ayarlanan"),
+        ...row("PostgreSQL paylaşılan bellek (shared_buffers)", d.pg.shared_buffers, "PG_SHARED_BUFFERS; yeniden başlatma gerekir"),
+        ...row("PostgreSQL önbellek tahmini (effective_cache_size)", d.pg.effective_cache_size, "PG_CACHE"),
+        ...row("Sorgu belleği (work_mem)", d.pg.work_mem, "PG_WORK_MEM; yukarıdaki ayar ağır işlerde bunu geçersiz kılar"),
+        ...row("Bakım belleği (maintenance_work_mem)", d.pg.maintenance_work_mem, "PG_MAINTENANCE_MEM"),
+        ...row("Sorgu başına paralel işçi", d.pg.max_parallel_workers_per_gather, "PG_PARALLEL"),
+        ...row("Toplam paralel işçi", d.pg.max_parallel_workers, "PG_MAX_PARALLEL; yeniden başlatma gerekir")),
+      el("p", { class: "hint", text: t("Sunucu ayarlarını değiştirmek için örnek: docker run … -e PG_SHARED_BUFFERS=2GB -e PG_CACHE=6GB") })));
+  }
+
+  async function load() {
+    let list;
+    try {
+      list = await api("/api/settings");
+    } catch (err) {
+      $("loadMsg").textContent = `Ayarlar yüklenemedi: ${err.message}`;
+      $("loadMsg").hidden = false;
+      return;
+    }
+    contactEmail = list.find((x) => x.kind === "general")?.fields.find((f) => f.key === "contact_email")?.value || "";
+    // Tam metin deposu ayrı sekme değil, Genel sekmesinin bir bölümü
+    const ftSec = list.find((x) => x.kind === "fulltext");
+    const ft = ftSec ? fulltextPanel(ftSec) : null;
+    const sections = [], sources = [];
+    for (const sec of list) {
+      if (sec.kind === "fulltext") continue;
+      const panel = el("div", {}, sourceCard(sec));
+      if (sec.kind === "general") {
+        panel.append(appInfoCard());
+        if (ft) panel.append(el("h2", { class: "section-head", id: "fulltext", text: "Tam metin deposu" }), ft.node);
+        sections.push({ id: sec.id, name: sec.name, node: panel, onShow: ft?.onShow });
+      } else if (sec.kind === "performance") {
+        const info = el("div", {});
+        panel.append(info);
+        sections.push({ id: sec.id, name: sec.name, node: panel, onShow: () => perfInfo(info) });
+      } else {
+        sources.push({ id: sec.id, name: sec.name, node: panel, child: true });
+      }
+    }
+    const quota = quotaPanel();
+    sections.push({ id: "sources", name: "Kaynaklar", node: quota.node, onShow: quota.load, group: true }, ...sources);
+    sections.push({ id: "types", name: "Yayın türleri", node: typesPanel() });
+    // yapay zekâ sağlayıcıları (ai-settings.js); Sağlayıcı ekle alt bölümü
+    const aiSec = aiPanel({ goAdd: () => nav.show("settings/ai-add", true), goMain: () => nav.show("settings/ai", true) });
+    sections.push({ id: "ai", name: "Yapay zekâ", node: aiSec.node, onShow: aiSec.load, group: true },
+                  { id: "ai-add", name: "Sağlayıcı ekle", node: aiSec.addNode, onShow: aiSec.loadAdd, child: true });
+    const searches = searchesPanel();
+    const maint = maintenancePanel(), trashTab = trashPanel();
+    // tek sol menü — üst başlıklar (Ayarlar, Aramalar, Yedekleme, Bakım, Günlük), altında bölümler,
+    // grupların (Kaynaklar, Yapay zekâ) alt bölümleri açılır kapanır
+    const nav = adminNav([
+      { id: "settings", name: "Ayarlar", items: sections },
+      { id: "searches", name: "Aramalar", items: [{ id: "history", name: "Arama geçmişi", node: searches.node, onShow: searches.load }] },
+      { id: "backup", name: "Yedekleme", items: [{ id: "backup", name: "Yedekle / geri yükle", node: el("div", {}, backupPanel(), ft ? ft.backupCard : null) }] },
+      { id: "maintenance", name: "Bakım", items: [
+        { id: "tables", name: "Tablo bakımı", node: maint.node, onShow: maint.load },
+        { id: "trash", name: "Çöp kutusu", node: trashTab.node, onShow: trashTab.onShow },
+        ft ? { id: "fulltext", name: "Tam metin deposu", node: ft.maintNode, onShow: ft.onShow } : null,
+        { id: "tests", name: "Testler", node: testsPanel() },
+        { id: "reset", name: "Fabrika ayarlarına dön", node: resetPanel() }].filter(Boolean) },
+      { id: "logs", name: "Günlük", href: "/logs" }]);
+    $("panels").replaceChildren(nav.node);
+    // Adres: #settings/<bölüm>, #searches, #backup, #maintenance/<bölüm>
+    // (eski adresler: #general, #crossref, #types…, #fulltext, #trash, #tests, #settings/maintenance)
+    const fromHash = () => {
+      let [head, sub] = location.hash.slice(1).split("/");
+      if (head === "trash" || head === "tests") { sub = head; head = "maintenance"; }
+      if (head === "settings" && sub === "maintenance") { head = "maintenance"; sub = "tables"; }
+      if (head === "fulltext") { head = "settings"; sub = "general"; }
+      if (head && sections.some((x) => x.id === head)) { sub = head; head = "settings"; }
+      nav.show(nav.resolve(head || "settings", sub), false);
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);  // sayfa içi bağlantılar (ör. #settings/ai)
+    if (location.hash === "#fulltext") $("fulltext")?.scrollIntoView();
+  }
+
+  // --- kaynak / genel ayar kartı ---
+  function sourceCard(src, onSaved) {
+    const card = el("section", { class: "card" });
+    const msg = el("div", { class: "msg", hidden: true });
+    const inputs = [];
+
+    const head = el("div", { class: "card-head" },
+      el("h2", { text: { general: "Genel ayarlar", fulltext: "Depo kapasitesi ve tam metin kaynakları" }[src.kind] || src.name }),
+      el("p", { text: src.description }));
+    if (src.homepage) {
+      head.append(el("p", {}, el("a", { href: src.homepage, target: "_blank", rel: "noopener", text: "API belgeleri ↗" })));
+    }
+    card.append(head);
+
+    for (const f of src.fields) {
+      const built = buildField(f, src.id, f.type === "secret" ? null : f.value);
+      const state = { ...built, field: f, dirty: false, remove: false };
+      inputs.push(state);
+
+      if (f.type === "secret") {
+        decorateSecret(state);
+      }
+      built.input.addEventListener("input", () => { state.dirty = true; state.remove = false; });
+      card.append(built.wrap);
+    }
+
+    const saveBtn = el("button", { type: "button", text: "Kaydet" });
+    const actions = el("div", { class: "actions" }, saveBtn);
+    let checkBtn = null;
+    if (src.kind === "source") {
+      checkBtn = el("button", { type: "button", class: "secondary", text: "Bağlantıyı test et" });
+      actions.append(checkBtn);
+    }
+    if (src.key_request) card.append(keyRequestBox(src, () => {
+      // Anahtar kaydedildiyse kartı yenile (kayıtlı rozeti görünsün)
+      api("/api/settings").then((l) => {
+        const fresh = l.find((x) => x.id === src.id);
+        if (fresh) card.replaceWith(sourceCard(fresh, onSaved));
+      });
+    }));
+    card.append(actions, msg);
+
+    const show = (kind, text) => { msg.className = `msg ${kind}`; msg.textContent = text; msg.hidden = false; };
+
+    // Gizli alanlar yalnızca değiştirildiyse (veya kaldırılacaksa) gönderilir
+    const values = () => {
+      const out = {};
+      for (const s of inputs) {
+        if (s.field.type !== "secret") out[s.key] = s.input.value.trim();
+        else if (s.remove) out[s.key] = "";
+        else if (s.dirty && s.input.value.trim()) out[s.key] = s.input.value.trim();
+      }
+      return out;
+    };
+
+    saveBtn.addEventListener("click", async () => {
+      const removing = inputs.filter((x) => x.remove).map((x) => x.field.label);
+      if (removing.length && !(await confirmDialog({
+        title: t("Kayıtlı anahtarı sil"), danger: true, confirmText: t("Evet, sil"),
+        message: t(`Kayıtlı ${removing.join(", ")} silinecek. Bu işlem geri alınamaz; yeniden kullanmak için anahtarı tekrar girmeniz gerekir.`) }))) return;
+      saveBtn.disabled = true;
+      try {
+        const saved = await api(`/api/settings/${src.id}`, values(), "PUT");
+        const fresh = sourceCard(saved, onSaved);
+        card.replaceWith(fresh);
+        onSaved?.();
+        const newMsg = fresh.querySelector(":scope > .msg");
+        newMsg.className = "msg ok"; newMsg.textContent = "Ayarlar kaydedildi."; newMsg.hidden = false;
+      } catch (err) {
+        show("err", err.message);
+        saveBtn.disabled = false;
+      }
+    });
+
+    checkBtn?.addEventListener("click", async () => {
+      checkBtn.disabled = true;
+      checkBtn.textContent = "Test ediliyor…";
+      try {
+        const r = await api(`/api/settings/${src.id}/check`, values());
+        show(r.ok ? "ok" : "err", r.message);
+      } catch (err) {
+        show("err", err.message);
+      } finally {
+        checkBtn.disabled = false;
+        checkBtn.textContent = "Bağlantıyı test et";
+      }
+    });
+
+    return card;
+  }
+
+  // E-postayla ücretsiz API anahtarı isteme (ör. OpenAlex). Adres yalnızca düğmeye
+  // basıldığında ve yalnızca ilgili kaynağa gönderilir.
+  function keyRequestBox(src, onSaved) {
+    const input = el("input", { type: "email", id: `${src.id}-key-email`, placeholder: "ad@ornek.edu", autocomplete: "email" });
+    input.value = contactEmail;
+    const btn = el("button", { type: "button", class: "secondary small", text: "E-postayla ücretsiz anahtar iste" });
+    const msg = el("div", { class: "msg", hidden: true });
+    btn.addEventListener("click", async () => {
+      const email = input.value.trim();
+      if (!email) { input.focus(); return; }
+      if (!confirm(t(`${email} adresi ${src.name}'e gönderilecek. Devam edilsin mi?`))) return;
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/settings/${src.id}/request-key`, { email });
+        msg.className = `msg ${r.ok ? "ok" : "err"}`;
+        msg.textContent = r.message;
+        msg.hidden = false;
+        if (r.saved) setTimeout(onSaved, 2500);
+      } catch (err) {
+        msg.className = "msg err"; msg.textContent = err.message; msg.hidden = false;
+      }
+      btn.disabled = false;
+    });
+    return el("details", { class: "key-request" },
+      el("summary", { text: "API anahtarınız yok mu? E-postayla ücretsiz isteyin" }),
+      el("p", { class: "field-help", text: `${src.name}, yazdığınız adrese bir etkinleştirme bağlantısı gönderir. ${src.name} anahtarı hemen döndürürse Kasghar onu otomatik kaydeder; siz yalnızca e-postadaki bağlantıya tıklarsınız. Döndürmezse anahtarı e-postadan kopyalayıp yukarıdaki alana yapıştırıp Kaydet'e basın. Adres yalnızca bu düğmeye bastığınızda ve yalnızca ${src.name}'e gönderilir.` }),
+      el("div", { class: "input-group" }, input, btn), msg);
+  }
+
+  function decorateSecret(state) {
+    const { input, wrap, field } = state;
+    const label = wrap.querySelector("label");
+    const savedPlaceholder = field.hint
+      ? t(`…${field.hint} ile biten anahtar kayıtlı (değiştirmek için yeni değer girin)`)
+      : t("•••••••• (değiştirmek için yeni değer girin)");
+    if (field.is_set) {
+      label.append(el("span", { class: "badge", text: field.hint ? `kayıtlı · …${field.hint}` : "kayıtlı" }));
+      input.placeholder = savedPlaceholder;
+    }
+    // Kayıtlı anahtar güvenlik için tarayıcıya gönderilmez; Göster yalnızca yazılan değeri açar
+    const toggle = el("button", { type: "button", class: "secondary small", text: "Göster", disabled: true,
+                                  title: "Yalnızca bu alana yazdığınız değeri gösterir; kayıtlı anahtar güvenlik nedeniyle gösterilmez." });
+    input.addEventListener("input", () => { toggle.disabled = !input.value; });
+    toggle.addEventListener("click", () => {
+      const hidden = input.type === "password";
+      input.type = hidden ? "text" : "password";
+      toggle.textContent = hidden ? "Gizle" : "Göster";
+    });
+    const group = el("div", { class: "input-group" });
+    input.replaceWith(group);
+    group.append(input, toggle);
+
+    if (field.is_set) {
+      const remove = el("button", { type: "button", class: "danger-outline small", text: "Kaldır" });
+      remove.addEventListener("click", () => {
+        state.remove = !state.remove;
+        state.dirty = false;
+        input.value = "";
+        input.disabled = state.remove;
+        remove.textContent = state.remove ? "Geri al" : "Kaldır";
+        input.placeholder = state.remove ? t("Kaydet'e bastığınızda silinecek") : savedPlaceholder;
+      });
+      group.append(remove);
+    }
+  }
+
+  // --- Genel: uygulama bilgileri ---
+  function appInfoCard() {
+    const dl = el("dl", { class: "meta plain" });
+    const card = el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Uygulama" }),
+        el("p", { text: "Sürüm ve veritabanı durumu. Ayrıntılar için sol üstteki Kasghar düğmesine tıklayın." })),
+      dl);
+    Promise.all([api("/api/about"), api("/api/db/status").catch((e) => ({ available: false, message: e.message }))])
+      .then(([about, dbs]) => {
+        const row = (k, v) => dl.append(el("dt", { text: k }), el("dd", { text: v }));
+        row("Sürüm", about.version);
+        getSaveTarget().then((st) => row("Kayıt klasörü", st.available
+          ? `${st.host_path} · ${t({ browser: "Tarayıcı ile indir", folder: "Kayıt klasörüne kaydet", both: "Hem klasöre kaydet hem tarayıcıyla indir" }[st.mode])}`
+          : t("Bağlı değil (kurulum komutuna -v klasör:/exports ekleyin)")));
+        row("Veritabanı", dbs.available ? `Bağlı · ${nf.format(dbs.records)} kayıt` : dbs.message);
+      })
+      .catch((err) => dl.append(el("dd", { text: err.message })));
+    return card;
+  }
+
+  // --- Tam metin deposu ---
+  function fulltextPanel(settings) {
+    const statusBox = el("div", {});
+    const auditMsg = el("div", { class: "msg", hidden: true });
+    const refresh = el("button", { type: "button", class: "secondary", text: "Yenile" });
+    const auditBtn = el("button", { type: "button", text: "Depoyu denetle" });
+
+    async function render() {
+      statusBox.replaceChildren(el("p", { class: "placeholder", text: "Yükleniyor…" }));
+      let st;
+      try { st = await api("/api/fulltext/status"); }
+      catch (err) { statusBox.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      const dl = el("dl", { class: "meta plain" });
+      const row = (k, v) => dl.append(el("dt", { text: k }), el("dd", {}, v));
+      row("Durum", el("span", { class: `state ${st.available ? "ok" : "err"}`,
+                                text: st.available ? "Hazır" : (st.message || "Kullanılamıyor") }));
+      if (st.configured) {
+        row("Konum (Docker içinde)", el("code", { text: st.path }));
+        row("Docker volume'ü", el("code", { text: "fulltext-data" }));
+      }
+      if (st.exists) {
+        const pct = st.capacity ? Math.min(100, (st.used / st.capacity) * 100) : 0;
+        row("Depo alanı", el("div", { class: "usage" },
+          el("div", { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100",
+                      "aria-valuenow": String(Math.round(pct)), "aria-label": "Depo doluluğu" },
+            el("div", { style: `width:${pct.toFixed(2)}%` })),
+          el("div", { class: "usage-text" },
+            el("span", { text: `Kullanılan: ${fmtBytes(st.used)} / ${fmtBytes(st.capacity)} (%${pct < 1 && pct > 0 ? "<1" : Math.round(pct)})` }),
+            el("span", { text: `Boş: ${fmtBytes(st.free)}` }))));
+        row("Dosyalar", `${nf.format(st.files)} tam metin dosyası`);
+        if (st.disk_warning != null) {
+          row("Uyarı", el("span", { class: "state err",
+            text: `Docker diskinde yalnızca ${fmtBytes(st.disk_warning)} boş alan var; kapasitenin tamamı kullanılamayabilir.` }));
+        }
+      }
+      if (st.db) {
+        row("Tam metni olan kayıt", `${nf.format(st.db.with_fulltext)} / ${nf.format(st.db.records)}`);
+        row("PMC'de tam metni olabilecek", `${nf.format(st.db.with_pmcid)} kayıt (PMCID'si olan kayıtlar)`);
+        row("DOI'si olan", `${nf.format(st.db.with_doi)} kayıt`);
+      } else if (st.db_message) {
+        row("Veritabanı", st.db_message);
+      }
+      statusBox.replaceChildren(dl);
+      auditBtn.disabled = !st.configured;
+    }
+
+    refresh.addEventListener("click", render);
+    auditBtn.addEventListener("click", async () => {
+      auditBtn.disabled = true;
+      try {
+        const r = await api("/api/fulltext/audit", {});
+        const problems = r.missing + r.orphans;
+        auditMsg.className = `msg ${problems ? "warn" : "ok"}`;
+        auditMsg.textContent = problems
+          ? `${nf.format(r.linked)} bağlı dosyadan ${nf.format(r.missing)} tanesi diskte yok; diskte hiçbir kayda bağlı olmayan ${nf.format(r.orphans)} dosya var.`
+          : `Depo tutarlı: ${nf.format(r.linked)} bağlı dosya, diskte ${nf.format(r.on_disk)} dosya.`;
+      } catch (err) {
+        auditMsg.className = "msg err"; auditMsg.textContent = err.message;
+      }
+      auditMsg.hidden = false;
+      auditBtn.disabled = false;
+    });
+
+    // --- işlemler (Bakım > Tam metin deposu): yedek, temizlik ---
+    const opMsg = el("div", { class: "msg", hidden: true, "aria-live": "polite" });
+    const showOp = (cls, text) => { opMsg.className = `msg ${cls}`; opMsg.textContent = text; opMsg.hidden = false; if (cls) toast(cls, text); };
+    const backupBtn = el("button", { type: "button", class: "secondary", text: "Yedek indir (.zip)" });
+    backupBtn.addEventListener("click", async () => {
+      backupBtn.disabled = true;
+      showOp("", "Yedek hazırlanıyor…");
+      try {
+        const res = await fetch("/api/fulltext/backup", { method: "POST" });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Sunucu hatası (${res.status})`);
+        const count = Number(res.headers.get("X-Record-Count")) || 0;
+        if ((res.headers.get("Content-Type") || "").startsWith("application/json")) {
+          const r = await res.json();
+          showOp("ok", t(`${nf.format(count)} dosyalık yedek kayıt klasörüne kaydedildi: ${r.saved_to}`));
+        } else {
+          const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "kasghar_yedek.zip";
+          const url = URL.createObjectURL(await res.blob());
+          const a = el("a", { href: url, download: name }); document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          const saved = res.headers.get("X-Saved-To");
+          showOp("ok", t(`${nf.format(count)} dosyalık yedek “${name}” olarak indirildi.`) +
+                       (saved ? ` ${t("Ayrıca kayıt klasörüne kaydedildi:")} ${decodeURIComponent(saved)}` : ""));
+        }
+      } catch (err) { showOp("err", err.message); }
+      backupBtn.disabled = false;
+    });
+
+    const orphanCb = el("input", { type: "checkbox", id: "clOrphans" });
+    const missingCb = el("input", { type: "checkbox", id: "clMissing" });
+    const cleanBtn = el("button", { type: "button", class: "danger-outline", text: "Temizle" });
+    cleanBtn.addEventListener("click", async () => {
+      if (!orphanCb.checked && !missingCb.checked) { showOp("warn", "Temizlenecek bir seçenek işaretleyin."); return; }
+      const what = [orphanCb.checked && t("hiçbir kayda bağlı olmayan dosyalar diskten silinecek"),
+                    missingCb.checked && t("dosyası diskte olmayan bağlantılar veritabanından kaldırılacak")].filter(Boolean);
+      if (!(await confirmDialog({ title: t("Tam metin deposunu temizle"), danger: true, confirmText: t("Evet, temizle"),
+                                  message: t("Emin misiniz?") + " " + what.join("; ") + ". " + t("Bu işlem geri alınamaz.") }))) return;
+      cleanBtn.disabled = true;
+      try {
+        const r = await api("/api/fulltext/cleanup", { orphans: orphanCb.checked, missing: missingCb.checked });
+        showOp("ok", t(`${nf.format(r.removed_files)} bağlantısız dosya silindi, ${nf.format(r.removed_links)} kayıp dosya bağlantısı kaldırıldı.`));
+        render();
+      } catch (err) { showOp("err", err.message); }
+      cleanBtn.disabled = false;
+    });
+
+    const statusCard = (withAudit) => el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Tam metin deposu" }),
+        el("p", { text: "Veritabanına kaydedilen çalışmaların tam metinleri (PDF, XML…) Docker içindeki ayrı bir alanda tutulur. Her dosya veritabanındaki bir kayda bağlanır; kayıt silinirse bağlantısı da silinir. Açık erişim tam metinleri arama sayfasındaki İşlemler > İçe aktar'dan indirilir." })),
+      statusBox, withAudit ? el("div", { class: "actions", style: "margin-top:14px" }, auditBtn, refresh) : null, withAudit ? auditMsg : null);
+    const node = el("div", {}, sourceCard(settings, render));
+    const maintNode = el("div", {},
+      statusCard(true),
+      el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: "Depo temizliği" }),
+          el("p", { text: "Önce Depoyu denetle ile sorunları görün; temizlik geri alınamaz. Depo yedeği Yedekleme sekmesindedir." })),
+        el("div", { class: "op danger-zone" },
+          el("div", {}, el("b", {}, el("span", { class: "danger-icon", "aria-hidden": "true", text: "!" }), t("Temizlik")),
+            el("label", { class: "chk", for: "clOrphans" }, orphanCb, " Hiçbir kayda bağlı olmayan dosyaları sil"),
+            el("label", { class: "chk", for: "clMissing" }, missingCb, " Dosyası diskte olmayan bağlantıları kaldır")),
+          el("div", { class: "actions" }, cleanBtn)),
+        opMsg));
+    // Yedekleme sekmesinde: yalnızca tam metin dosyaları
+    const backupCard = el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Tam metin dosyaları yedeği" }),
+        el("p", { text: "Yalnızca tam metin deposundaki dosyalar ve her dosyanın hangi kayda (DOI, PMID, başlık) ait olduğunu gösteren manifest.csv tek bir .zip olarak; Genel > İndirilen dosyalar ayarına göre tarayıcıya ve/veya kayıt klasörüne. Veritabanını da içeren tam yedek için yukarıdaki Yedek al'ı kullanın." })),
+      el("div", { class: "actions" }, backupBtn));
+    return { node: el("div", {}, node), maintNode, backupCard, onShow: render };
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

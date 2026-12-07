@@ -1,0 +1,403 @@
+"""n. Konu benzerliği (yapay zekâ) adımı: durum, önizleme (eşik), hesaplama görevi (topic_sim) ve adımın kararları;
+j. Bilgisiz eserlerin gömme benzerliğiyle sıralanması (görev kw_rank, 4.1.5).
+
+Adaylar konu taramasından (m) geçen eserler (_rep_cte('sim')). Görev eksik / metni değişmiş eserleri gömer, konu metnini
+gömer ve puanları research_similarity'ye yazar. Adımı tamamlamak eşiğin altındakilerin dışlanmasını onaylamaktır
+(research._clean_topic_ai: dışlanacak sayı istekte aynen gelmeli); kararlar aşama "sim" (by_user kararları korunur).
+"""
+
+from __future__ import annotations
+
+import time
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+import ai
+import api_ai
+import research
+import topic_sim
+from api_research import _load, _rep_cte
+from core import _db_call, _start_task, scan_jobs, task
+from db import db
+
+router = APIRouter()
+EMBED_BATCH = 16          # bir istekte gömülen eser
+TEXT_CHUNK = 500          # metinleri okurken bir sorgudaki eser
+WAIT_MAX = 3600           # sağlayıcıya bağlanılamazsa en çok bekleme (sn)
+FAILS_MAX = 5
+SAMPLES = 8
+
+
+def _task():
+    return next((j for j in scan_jobs.values() if j.kind == "topic_sim" and j.state == "running"), None)
+
+
+def _provider() -> dict:
+    return api_ai.provider(task="topic_ai")
+
+
+def _effective(rows: dict, crit: dict) -> tuple[str, str]:
+    """(konu metni, özet): boş konu metni protokolden kurulur."""
+    text = crit.get("query") or research.sim_query_text(rows)
+    return text, topic_sim.query_hash(crit["model"], text)
+
+
+_CAND_CACHE: dict[int, tuple] = {}
+PRIOR = [x for x in research.STAGES[:research.STAGES.index("sim")]]
+
+
+def _cands(conn, pid: int) -> dict[int, int]:
+    """Aşamanın adayları: eser → temsilci kayıt. Önceki aşamaların kararları, araştırmanın kayıtları ve eser kümesiyle
+    kesin imzalı önbellek (büyük araştırmada hesap ~17 sn; eşik değiştikçe yinelenmesin)."""
+    r = conn.execute("""SELECT (SELECT count(*) FROM research_records WHERE project_id = %s) AS n,
+                               (SELECT max(added_at) FROM research_records WHERE project_id = %s) AS a,
+                               count(*) AS d, max(decided_at) AS t FROM research_decisions
+                        WHERE project_id = %s AND stage = ANY(%s)""", (pid, pid, pid, PRIOR)).fetchone()
+    sig = (r["n"], r["a"], r["d"], r["t"], db._records_sig(conn))
+    hit = _CAND_CACHE.get(pid)
+    if hit and hit[0] == sig:
+        return hit[1]
+    db.apply_tuning(conn)
+    out = {x["work_id"]: x["rid"] for x in conn.execute(
+        f"WITH {_rep_cte('sim')} SELECT work_id, rid FROM cand ORDER BY work_id", (pid, pid))}
+    _CAND_CACHE.clear()
+    _CAND_CACHE[pid] = (sig, out)
+    return out
+
+
+def sim_screen(conn, pid: int, rows: dict, crit: dict) -> dict:
+    """Adayların puanları ve eşikle sonuçları (sayılar, otomatik kararlar). Puanı güncel olmayan eser puansız sayılır."""
+    _, qh = _effective(rows, crit)
+    cands = _cands(conn, pid)
+    scores = {r["work_id"]: (r["score"], r["sparse"]) for r in conn.execute(
+        "SELECT work_id, score, sparse FROM research_similarity WHERE project_id = %s AND model = %s AND qhash = %s",
+        (pid, crit["model"], qh))}
+    pool = {w: (rid, *(scores.get(w) or (None, None))) for w, rid in cands.items()}
+    user = {r["work_id"]: r["decision"] for r in conn.execute(
+        """SELECT x.work_id, d.decision FROM research_decisions d JOIN records x ON x.id = d.record_id
+           WHERE d.project_id = %s AND d.stage = 'sim' AND d.by_user""", (pid,))}
+    auto, excluded, review, over_inc, over_exc, auto_ex = [], 0, 0, 0, 0, 0
+    for w, (rid, score, sparse) in pool.items():
+        why, ex = research.sim_work(score, bool(sparse), crit)
+        u = user.get(w)
+        if u:
+            final = u == "exclude"
+            over_inc += ex and not final
+            over_exc += (not ex) and final
+        else:
+            final = ex
+            auto.append((rid, why, ex))
+            review += why == "review_sim"
+            auto_ex += ex
+        excluded += final
+    scored = sum(1 for v in pool.values() if v[1] is not None)
+    counts = {"total": len(pool), "scored": scored, "missing": len(pool) - scored, "excluded": excluded,
+              "auto_excluded": auto_ex, "included": len(pool) - excluded, "review": review,
+              "overridden_include": over_inc, "overridden_exclude": over_exc, "threshold": crit["threshold"]}
+    return {"counts": counts, "auto": auto, "pool": pool}
+
+
+def step_ctx(conn, pid: int, rows: dict, data: dict) -> dict:
+    """save_step için (api_research): sayılar, süren görev, puanlar güncel mi."""
+    if data.get("skipped"):
+        return {"counts": {}, "running": False, "current": True}
+    crit = research.sim_criteria(data.get("criteria") or {})
+    sc = sim_screen(conn, pid, rows, crit)
+    return {"counts": sc["counts"], "running": _task() is not None, "current": sc["counts"]["missing"] == 0,
+            "auto": sc["auto"]}
+
+
+def _status(conn, pid: int, rows: dict, crit: dict) -> dict:
+    text, qh = _effective(rows, crit)
+    sc = sim_screen(conn, pid, rows, crit)
+    emb = conn.execute("SELECT count(*) AS n FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)",
+                       (crit["model"], list(sc["pool"]))).fetchone()["n"]
+    return {"counts": sc["counts"], "embedded": emb, "query_default": research.sim_query_text(rows), "query": text,
+            "model": crit["model"], "sc": sc}
+
+
+class SimIn(BaseModel):
+    criteria: dict = {}
+    limit: int | None = Field(None, ge=1, le=10_000_000)
+
+
+def _crit(body: SimIn) -> dict:
+    try:
+        return research.sim_criteria(body.criteria or {})
+    except research.StepError as e:
+        raise HTTPException(e.status, str(e))
+
+
+def _provider_info() -> dict:
+    try:
+        p = _provider()
+    except HTTPException as e:
+        return {"provider": None, "provider_error": e.detail}
+    return {"provider": {"name": p["name"], "kind": p["kind"], "model": p.get("model"), "cloud": p.get("cloud"),
+                         "allow_data": p.get("allow_data")},
+            "speed": api_ai.speed("sim", p)}
+
+
+@router.post("/api/research/{pid}/sim/status")
+def sim_status(pid: int, body: SimIn):
+    """n. adımı: adaylar, puanı güncel olan / eksik, gömülmüş eser, dağılım ve eşiğin sonucu, örnekler."""
+    crit = _crit(body)
+
+    def run():
+        with db.connect() as conn:
+            _, rows = _load(conn, pid)
+            st = _status(conn, pid, rows, crit)
+            sc = st.pop("sc")
+            scored = sorted(((v[1], w, v[0], v[2]) for w, v in sc["pool"].items() if v[1] is not None), key=lambda x: x[0])
+            st["histogram"] = topic_sim.histogram([x[0] for x in scored])
+            th = crit["threshold"]
+            picks: dict[str, list] = {}
+            if scored:
+                picks["lowest"] = scored[:SAMPLES]
+                picks["highest"] = scored[-SAMPLES:][::-1]
+                if th is not None:
+                    below = [x for x in scored if x[0] < th]
+                    above = [x for x in scored if x[0] >= th]
+                    picks["below"] = below[-SAMPLES:][::-1]
+                    picks["above"] = above[:SAMPLES]
+            rids = sorted({x[2] for v in picks.values() for x in v})
+            info = {r["id"]: dict(r) for r in conn.execute(
+                "SELECT id, title, year, container FROM records WHERE id = ANY(%s)", (rids,))} if rids else {}
+            st["samples"] = {k: [{**info.get(x[2], {"id": x[2]}), "score": round(x[0], 4), "sparse": x[3]} for x in v]
+                             for k, v in picks.items()}
+        return st
+    out = _db_call(run)
+    t = _task()
+    return {**out, "task": t.snapshot() if t else None, **_provider_info()}
+
+
+@router.post("/api/research/{pid}/sim/run")
+def sim_run(pid: int, body: SimIn):
+    """Eksik eserleri gömer ve puanları hesaplar (arka plan görevi; limit: önce bu kadar eserle dene)."""
+    crit = _crit(body)
+    if _task():
+        raise HTTPException(409, "Konu benzerliği hesaplaması zaten sürüyor.")
+    p = _provider()
+    if p["kind"] == "anthropic":
+        raise HTTPException(409, f"“{p['name']}” gömme desteklemiyor; Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de "
+                                 "Konu benzerliği için Ollama, OpenAI uyumlu ya da Gemini sağlayıcısı seçin.")
+    if p.get("cloud") and not p.get("allow_data"):
+        raise HTTPException(409, f"“{p['name']}” bulut sağlayıcısına kayıt verisi gönderme onayı verilmemiş.")
+
+    def run():
+        with db.connect() as conn:
+            proj, rows = _load(conn, pid)
+            step = next(x for x in research.view(proj, rows) if x["key"] == "topic_ai")
+            if not step["accessible"]:
+                raise HTTPException(409, "Önceki adımlar tamamlanmadan konu benzerliği hesaplanamaz.")
+            text, _ = _effective(rows, crit)
+            return proj, text
+    proj, text = _db_call(run)
+    if not text:
+        raise HTTPException(422, "Konu metni boş: c. Araştırma sorusu adımını doldurun ya da konu metnini yazın.")
+    params = {"research_id": pid, "provider": p["id"], "model": crit["model"], "query": text, "limit": body.limit}
+    snap = _start_task("topic_sim", params, detail=f"{proj['name'][:60]}: konu benzerliği", log=True)
+    return {"task": snap}
+
+
+def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, state, limit: int | None = None) -> tuple[int, int, str | None]:
+    """Eksik ya da metni değişmiş eserleri gömer, work_embeddings'e yazar (n. konu benzerliği ve j. Bilgisiz sıralaması).
+    İdempotent: gömülmüş eser atlanır; bağlantı kesilirse bekler, art arda hatada durur. Dönüş: (gömülen, toplam, durma
+    nedeni)."""
+    todo: list[tuple[int, str, bool, str]] = []
+    for i in range(0, len(works), TEXT_CHUNK):
+        if cancelled():
+            break
+        chunk = works[i:i + TEXT_CHUNK]
+        progress("Eserlerin metinleri hazırlanıyor", min(i + TEXT_CHUNK, len(works)), len(works))
+        with db.connect() as conn:
+            texts = topic_sim.work_texts(conn, chunk)
+            have = {r["work_id"]: r["text_hash"] for r in conn.execute(
+                "SELECT work_id, text_hash FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)", (model, chunk))}
+        for w in chunk:
+            if w in texts:
+                txt, sparse = texts[w]
+                h = topic_sim.text_hash(txt)
+                if have.get(w) != h:
+                    todo.append((w, txt, sparse, h))
+    if limit:
+        todo = todo[:limit]
+    total, done, fails, waited, stop = len(todo), 0, 0, 0, None
+    budget_chars = max(500, ai.ctx_tokens(p) * 3)   # bir metin bağlam penceresini aşmasın (kabaca 3 karakter / belirteç)
+    while todo and not cancelled():
+        batch = todo[:EMBED_BATCH]
+        progress(f"Eserler vektöre çevriliyor ({model})", done, total)
+        try:
+            r = api_ai.gateway.embed(p, [x[1][:budget_chars] for x in batch], "topic_ai", keep_alive=ai.KEEP_ALIVE_TASK)
+        except ai.ConnectError as e:
+            if waited >= WAIT_MAX:
+                stop = f"Sağlayıcıya {WAIT_MAX // 60} dakikadır bağlanılamıyor: {e}"
+                break
+            progress("Sağlayıcıya bağlanılamıyor (Ollama açık mı?); 1 dk sonra yeniden denenecek", done, total)
+            for _ in range(60):
+                if cancelled():
+                    break
+                time.sleep(1)
+            waited += 60
+            continue
+        except ai.LimitReached as e:
+            if e.retry_after is None:
+                stop = str(e)
+                break
+            progress(f"Dakikalık istek sınırı: {int(e.retry_after)} sn bekleniyor", done, total)
+            end = time.time() + e.retry_after
+            while time.time() < end and not cancelled():
+                time.sleep(1)
+            continue
+        except ai.AIError as e:
+            fails += 1
+            if fails >= FAILS_MAX:
+                stop = f"Art arda {FAILS_MAX} istek başarısız oldu: {e}"
+                break
+            time.sleep(min(30, 2 ** fails))
+            continue
+        fails = waited = 0
+        api_ai.record_speed("sim", p, r["duration_s"], len(batch))
+        with db.connect() as conn, conn.cursor() as cur:
+            cur.executemany(
+                """INSERT INTO work_embeddings (work_id, model, text_hash, sparse, vec) VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT (work_id, model) DO UPDATE SET text_hash = EXCLUDED.text_hash, sparse = EXCLUDED.sparse,
+                   vec = EXCLUDED.vec, created_at = now()
+                   WHERE EXISTS (SELECT 1 FROM works w WHERE w.id = EXCLUDED.work_id)""",
+                [(w, model, h, sparse, topic_sim.pack(v)) for (w, _, sparse, h), v in zip(batch, r["vectors"])])
+        done += len(batch)
+        state["done"] = done
+        del todo[:EMBED_BATCH]
+    return done, total, stop
+
+
+def _query_vec(p: dict, text: str):
+    return topic_sim.unpack(topic_sim.pack(api_ai.gateway.embed(p, [text], "topic_ai")["vectors"][0]))
+
+
+@task("topic_sim")
+def _task_topic_sim(params, progress, cancelled, state):
+    """Adayları (eksik ya da metni değişmiş olanları) gömer, konu metnini gömer, puanları yazar. İdempotent: gömülmüş
+    eser atlanır (kaldığı yerden sürer); bitince yerel model boşalır."""
+    pid, model, qtext = params["research_id"], params["model"], params["query"]
+    p = {**api_ai.provider(pid=params["provider"]), "model": model}
+    t0 = time.time()
+    progress("Konu benzerliğine girecek eserler belirleniyor", 0, 0)
+    with db.connect() as conn:
+        works = sorted(_cands(conn, pid))
+    done, total, stop = _embed_works(p, model, works, progress, cancelled, state, params.get("limit"))
+    scored = 0
+    if not cancelled() and not stop:
+        progress("Konu metni vektöre çevriliyor ve benzerlikler hesaplanıyor", done, total)
+        try:
+            qv = _query_vec(p, qtext)
+        except ai.AIError as e:
+            stop = f"Konu metni vektöre çevrilemedi: {e}"
+        else:
+            scored = _write_scores(pid, model, topic_sim.query_hash(model, qtext), qv)
+    ai.unload(p)
+    if stop and not done and not scored:
+        raise RuntimeError(stop)
+    return {"summary": f"{done} / {total} eser vektöre çevrildi; {scored} eserin konu benzerliği hesaplandı."
+                       + (f" {stop}" if stop else ""),
+            "embedded": done, "total": total, "scored": scored, "stopped": stop, "model": model,
+            "duration_s": round(time.time() - t0, 1), "cancelled": cancelled()}
+
+
+# --- 4.1.5 j. Bilgisiz eserlerin sıralaması ---------------------------------------------------------------------------
+# Özeti olmayan ve başlığında hiçbir kavram grubu geçmeyen eserlerin başlığı gömülür, araştırma konusuna (protokolden)
+# benzerliği research_kw_scores'a yazılır; j. hesabı en benzer dilimi yapay zekâ bandına alır (api_research._kw_screen).
+
+def rank_task(pid: int | None = None):
+    return next((j for j in scan_jobs.values() if j.kind == "kw_rank" and j.state == "running"
+                 and (pid is None or ((j.persist or {}).get("params") or {}).get("research_id") == pid)), None)
+
+
+@router.post("/api/research/{pid}/topic/rank")
+def topic_rank(pid: int):
+    """j. adımın kaydedilmiş ölçütleriyle Bilgisiz eserleri sıralar (arka plan görevi; kaldığı yerden sürer)."""
+    from api_research import _kw_criteria
+    try:
+        p = _provider()
+    except HTTPException as e:
+        raise HTTPException(e.status_code, e.detail)
+    if p.get("cloud") and not p.get("allow_data"):
+        raise HTTPException(409, f"“{p['name']}” bulut sağlayıcısına kayıt verisi gönderme onayı verilmemiş (Admin > Ayarlar > Yapay zekâ).")
+    if rank_task() or _task():
+        raise HTTPException(409, "Başka bir gömme işi sürüyor; bitmesini bekleyin.")
+
+    def run():
+        with db.connect() as conn:
+            pr, rows = _load(conn, pid)
+            s = next(x for x in research.view(pr, rows) if x["key"] == "topic_screen")
+            if not s["accessible"]:
+                raise HTTPException(409, "Önceki adımlar tamamlanmadan bu adımda işlem yapılamaz.")
+            crit = _kw_criteria(rows, ((rows.get("topic_screen") or {}).get("data") or {}).get("criteria"))
+            if not crit.get("rank"):
+                raise HTTPException(422, "Önce “Bilgisiz eserleri benzerliğe göre sırala” seçeneğini açıp taslağı kaydedin.")
+            return pr, crit["rank"]
+    pr, rk = _db_call(run)
+    snap = _start_task("kw_rank", {"research_id": pid, "provider": p["id"], "model": rk["model"], "query": rk["query"]},
+                       detail=f"{pr['name'][:60]}: Bilgisiz eserlerin sıralaması ({rk['model']})", log=True)
+    return {"task": snap}
+
+
+@task("kw_rank")
+def _task_kw_rank(params, progress, cancelled, state):
+    """Bilgisiz eserleri gömer ve konu metnine benzerliklerini yazar (araştırmanın eski puanları silinir)."""
+    from api_research import _kw_criteria, _kw_screen
+    pid, model, qtext = params["research_id"], params["model"], params["query"]
+    p = {**api_ai.provider(pid=params["provider"]), "model": model}
+    t0 = time.time()
+    progress("Bilgisiz eserler belirleniyor", 0, 0)
+    with db.connect() as conn:
+        _, rows = _load(conn, pid)
+        crit = _kw_criteria(rows, ((rows.get("topic_screen") or {}).get("data") or {}).get("criteria"))
+        works = sorted(_kw_screen(conn, pid, crit)["sparse"]) if crit["groups"] else []
+    done, total, stop = _embed_works(p, model, works, progress, cancelled, state)
+    scored = 0
+    if works and not cancelled() and not stop:
+        progress("Konu metni vektöre çevriliyor ve benzerlikler hesaplanıyor", done, total)
+        try:
+            qv = _query_vec(p, qtext)
+        except ai.AIError as e:
+            stop = f"Konu metni vektöre çevrilemedi: {e}"
+        else:
+            qh = topic_sim.query_hash(model, qtext)
+            with db.connect() as conn:
+                vecs = conn.execute("SELECT work_id, vec FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)",
+                                    (model, works)).fetchall()
+                conn.execute("DELETE FROM research_kw_scores WHERE project_id = %s", (pid,))
+                with conn.cursor() as cur:
+                    cur.executemany("INSERT INTO research_kw_scores (project_id, work_id, score, model, qhash) VALUES (%s, %s, %s, %s, %s)",
+                                    [(pid, r["work_id"], topic_sim.similarity(topic_sim.unpack(r["vec"]), qv), model, qh) for r in vecs])
+            scored = len(vecs)
+    ai.unload(p)
+    if stop and not done and not scored:
+        raise RuntimeError(stop)
+    return {"summary": f"{len(works)} Bilgisiz eserden {done} tanesi vektöre çevrildi; {scored} eser sıralandı."
+                       + (f" {stop}" if stop else ""),
+            "embedded": done, "total": len(works), "scored": scored, "stopped": stop, "model": model,
+            "duration_s": round(time.time() - t0, 1), "cancelled": cancelled()}
+
+
+def _write_scores(pid: int, model: str, qh: str, qv) -> int:
+    """Adayların (vektörü olanların) puanları; araştırmanın eski puanları silinir."""
+    with db.connect() as conn:
+        db.apply_tuning(conn)
+        rows = conn.execute("SELECT work_id, sparse, vec FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)",
+                            (model, sorted(_cands(conn, pid)))).fetchall()
+        out = [(pid, r["work_id"], topic_sim.similarity(topic_sim.unpack(r["vec"]), qv), r["sparse"], model, qh)
+               for r in rows]
+        conn.execute("DELETE FROM research_similarity WHERE project_id = %s", (pid,))
+        with conn.cursor() as cur:
+            cur.executemany("""INSERT INTO research_similarity (project_id, work_id, score, sparse, model, qhash)
+                               VALUES (%s, %s, %s, %s, %s, %s)""", out)
+    return len(out)
+
+
+def recompute_after_decision(conn, pid: int, rows: dict, saved: dict) -> dict:
+    """set_decisions (api_research) için: kaydedilmiş ölçütlerle sonuç."""
+    return sim_screen(conn, pid, rows, research.sim_criteria(saved or {}))
+
