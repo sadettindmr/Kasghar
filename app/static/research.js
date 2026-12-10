@@ -853,6 +853,165 @@
       return { node, value: () => ({ roles }) };
     },
   });
+  // --- 4.1.9 öneri listesi (k. mükerrer, l. ilişki): araştırmanın havuzundaki öneriler tek tek, seçilerek ya da hepsi ---
+  // opts: title, help, load(page) → {items, total}, key(item), render(item) → {body, actions: [[etiket, sınıf, fn]]},
+  // bulk: [[etiket, sınıf, fn(items)]], all: {label, message(total), run(), }, after (sonuçtan sonra)
+  function reviewList(opts) {
+    const SIZE = 10;
+    let page = 1, total = 0;
+    const picked = new Map();
+    const box = el("details", { class: "card rs-review" }, el("summary", { text: t(opts.title) }));
+    const list = el("div", { class: "rs-review-list" });
+    const pager = el("div", { class: "pager plain" });
+    const pageAll = el("input", { type: "checkbox" });
+    const bulkBtns = opts.bulk.map(([label, cls, fn]) => {
+      const b = el("button", { type: "button", class: `${cls} small`, disabled: true });
+      b.dataset.label = label;
+      b.addEventListener("click", async () => {
+        const items = [...picked.values()];
+        b.disabled = true;
+        try { const r = await fn(items); picked.clear(); opts.after?.(r); await reload(); }
+        catch (err) { toast("err", err.message); sync(); }
+      });
+      return b;
+    });
+    const allBtn = el("button", { type: "button", class: "secondary small" });
+    allBtn.addEventListener("click", async () => {
+      if (!(await confirmDialog({ title: t(opts.all.label), confirmText: t(opts.all.label), message: opts.all.message(total) }))) return;
+      allBtn.disabled = true;
+      try { const r = await opts.all.run(); picked.clear(); opts.after?.(r); page = 1; await reload(); }
+      catch (err) { toast("err", err.message); allBtn.disabled = false; }
+    });
+    const sync = () => {
+      for (const b of bulkBtns) {
+        b.disabled = !picked.size;
+        b.textContent = picked.size ? t(`${b.dataset.label} ({})`.replace("{}", nf.format(picked.size))) : t(b.dataset.label);
+      }
+      allBtn.disabled = !total;
+      allBtn.textContent = total ? t(`${opts.all.label} ({})`.replace("{}", nf.format(total))) : t(opts.all.label);
+      const boxes = [...list.querySelectorAll(".rs-review-pick")];
+      pageAll.checked = boxes.length > 0 && boxes.every((b) => b.checked);
+    };
+    pageAll.addEventListener("change", () => {
+      for (const b of list.querySelectorAll(".rs-review-pick")) {
+        b.checked = pageAll.checked;
+        b.checked ? picked.set(b.dataset.key, b._item) : picked.delete(b.dataset.key);
+      }
+      sync();
+    });
+    const row = (it) => {
+      const k = String(opts.key(it));
+      const cb = el("input", { type: "checkbox", class: "rs-review-pick", "data-key": k, "aria-label": t("Seç") });
+      cb._item = it;
+      cb.checked = picked.has(k);
+      cb.addEventListener("change", () => { cb.checked ? picked.set(k, it) : picked.delete(k); sync(); });
+      const r = opts.render(it);
+      const node = el("div", { class: "rs-review-item" }, el("label", { title: t("Toplu işlem için seç") }, cb),
+        el("div", { class: "rs-review-body" }, r.body, el("div", { class: "rs-review-act" }, ...r.actions.map(([label, cls, fn]) => {
+          const b = el("button", { type: "button", class: `${cls} small`, text: t(label) });
+          b.addEventListener("click", async () => {
+            node.classList.add("is-busy"); node.querySelectorAll("button").forEach((x) => (x.disabled = true));
+            try { const res = await fn(); picked.delete(k); opts.after?.(res); await reload(); }
+            catch (err) { toast("err", err.message); node.classList.remove("is-busy"); node.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+          });
+          return b;
+        }))));
+      return node;
+    };
+    async function reload() {
+      let d;
+      try { d = await opts.load(page); } catch (err) { list.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      total = d.total;
+      const pages = Math.max(1, Math.ceil(total / SIZE));
+      if (page > pages) { page = pages; return reload(); }
+      box.firstChild.textContent = t(opts.title) + (total ? ` (${nf.format(total)})` : "");
+      list.replaceChildren(...(d.items.length ? d.items.map(row) : [el("p", { class: "empty-note", text: t(opts.empty) })]));
+      const nav = (label, p, dis) => { const b = el("button", { type: "button", class: "secondary small", text: label, disabled: dis }); b.addEventListener("click", () => { page = p; reload(); }); return b; };
+      pager.replaceChildren(...(pages > 1 ? [nav("‹", page - 1, page <= 1), el("span", { class: "hint", text: t(`Sayfa ${nf.format(page)} / ${nf.format(pages)}`) }), nav("›", page + 1, page >= pages)] : []));
+      sync();
+    }
+    box.append(el("p", { class: "hint", text: t(opts.help) }),
+      el("div", { class: "rs-review-bar" }, el("label", { class: "chk" }, pageAll, " " + t("Sayfadakileri seç")), ...bulkBtns, allBtn, opts.extra || null),
+      list, pager);
+    reload();   // başlıktaki sayı da buradan
+    return { node: box, reload };
+  }
+  const recLine = (r) => r ? el("div", { class: "rs-review-rec" },
+    el("a", { href: `/library?record=${r.id}`, target: "_blank", rel: "noopener", translate: "no", text: r.title || `#${r.id}` }),
+    el("span", { class: "hint", translate: "no", text: " · " + [r.year, r.container, r.source].filter(Boolean).join(" · ") })) : null;
+
+  // k. mükerrer önerileri (iki eseri de havuzda olan gruplar): Aynı eser → tek esere bağlanır; Mükerrer değil → kapatılır
+  function dupReview(after) {
+    const reps = (g) => g.works.map((w) => w.members[0]?.id).filter(Boolean);
+    const dismiss = async (r) => { for (let i = 0; i < r.length - 1; i++) await api("/api/duplicates/dismiss-group", { record_ids: [r[i], ...r.slice(i + 1)] }); };
+    const skipWarned = el("input", { type: "checkbox", checked: true });
+    return reviewList({
+      title: "Mükerrer önerilerini incele ve onayla", empty: "Bu araştırmanın havuzunda bekleyen mükerrer önerisi yok.",
+      help: "İki eseri de havuzda olan benzer başlıklı öneri grupları. Aynı eser olarak bağlanan kayıtlar silinmez, tek eser sayılır (bağ Mükerrer kayıtlar sayfasında çözülebilir); Mükerrer değil denen çift bir daha önerilmez. Kayıtların ayrıntısı için Mükerrer kayıtlar sayfasını açın.",
+      load: (page) => api(`/api/duplicates/suggested?research_id=${pid}&page=${page}&page_size=10`),
+      key: (g) => reps(g).join("-"),
+      render: (g) => ({
+        body: el("div", {},
+          el("div", { class: "chips" },
+            el("span", { class: "chip turq", text: t(`Başlık benzerliği %${Math.round(g.similarity * 100)}`) }),
+            g.certain ? el("span", { class: "chip green", text: t("✓ Kesin eşleşme") }) : null,
+            el("span", { class: g.same_year ? "chip green" : "chip", text: t(g.same_year ? "Aynı yıl" : "Yıl farklı") }),
+            el("span", { class: g.same_author ? "chip green" : "chip", text: t(g.same_author ? "Aynı ilk yazar" : "İlk yazar farklı") }),
+            ...g.warnings.map((w) => el("span", { class: "chip warn", text: t({ different_doi: "⚠ DOI'ler farklı", different_journal: "⚠ Dergiler farklı" }[w]) }))),
+          ...g.works.map((w) => recLine(w.members[0]))),
+        actions: [["Aynı eser olarak bağla", "secondary", () => api("/api/duplicates/link-group", { record_ids: reps(g) })],
+                  ["Mükerrer değil", "ghost", () => dismiss(reps(g))]],
+      }),
+      bulk: [["Seçilenleri bağla", "secondary", (gs) => api("/api/duplicates/bulk", { groups: gs.map(reps), action: "link" })],
+             ["Seçilenler mükerrer değil", "ghost", (gs) => api("/api/duplicates/bulk", { groups: gs.map(reps), action: "dismiss" })]],
+      all: {
+        label: "Tümünü bağla",
+        message: (n) => t(`Bu araştırmanın ${nf.format(n)} mükerrer öneri grubunun tümü aynı esere bağlanacak`) + (skipWarned.checked ? t(" (DOI'leri ya da dergileri farklı olan uyarılı gruplar atlanır)") : "") + t(". Arka planda çalışır; yanlış bir bağı Mükerrer kayıtlar sayfasının Birleştirilmiş sekmesinden çözebilirsiniz."),
+        run: async () => {
+          const job = await api("/api/duplicates/link-all", { skip_warned: skipWarned.checked, certain_only: false, research_id: pid });
+          const tb = el("div", { class: "msg" }); toast("ok", t("Bağlama başladı…"));
+          document.querySelector(".rs-review .rs-review-bar")?.after(tb);
+          const done = await followTaskBox(job, tb); tb.remove();
+          if (done?.result?.summary) toast("ok", done.result.summary);
+          return done?.result;
+        },
+      },
+      extra: el("label", { class: "chk hint", title: t("DOI'leri ya da dergileri farklı olan gruplar aynı yazarın ayrı yayınları olabilir") }, skipWarned, " " + t("Uyarılı grupları atla")),
+      after: () => { after?.(); },
+    });
+  }
+
+  // l. ilişki önerileri (araştırmanın havuzuna dokunan): onaylanınca havuz güncellenir
+  const REL_KIND = { preprint: "Ön baskı → yayımlanmış sürümü", correction: "Makale → düzeltme bildirimi", retraction: "Makale → geri çekme bildirimi",
+                     concern: "Makale → endişe bildirimi", version: "Önceki sürüm → sonraki sürüm" };
+  function relationReview(after) {
+    const act = (action, ids, all = false) => api(`/api/research/${pid}/relations/actions`, { action, ids, all });
+    return reviewList({
+      title: "İlişki önerilerini incele ve onayla", empty: "Bu araştırmanın havuzunda bekleyen ilişki önerisi yok.",
+      help: "Başlık benzerliğiyle bulunan ve bu araştırmanın havuzundaki eserlere dokunan ilişki önerileri, eser başına (aynı iki eserin farklı kaynaklardaki kayıtları tek satır). Onaylanan ilişkiye göre geri çekilmiş yayınlar ve yayımlanmış sürümü olan ön baskılar havuzdan çıkarılır; reddedilen öneri bir daha önerilmez.",
+      load: (page) => api(`/api/research/${pid}/relations?status=suggested&page=${page}&page_size=10`),
+      key: (x) => x.id,
+      render: (x) => ({
+        body: el("div", {},
+          el("div", { class: "chips" }, el("span", { class: "chip turq", text: t(REL_KIND[x.kind] || x.kind) }),
+            x.score != null ? el("span", { class: "chip", text: t(`Başlık benzerliği %${Math.round(x.score * 100)}`) }) : null,
+            x.ids.length > 1 ? el("span", { class: "chip", title: t("Aynı iki eserin farklı kaynaklardaki kayıtları arasındaki ilişkiler birlikte işlenir"), text: t(`${nf.format(x.ids.length)} kayıt ilişkisi`) }) : null),
+          recLine(x.e_id ? { id: x.e_id, title: x.e_title, year: x.e_year, source: x.e_source } : null),
+          el("div", { class: "hint", text: "↓" }),
+          recLine(x.l_id ? { id: x.l_id, title: x.l_title, year: x.l_year, source: x.l_source } : null)),
+        actions: [["Onayla", "secondary", () => act("confirm", x.ids)], ["Reddet", "ghost", () => act("dismiss", x.ids)]],
+      }),
+      bulk: [["Seçilenleri onayla", "secondary", (xs) => act("confirm", xs.flatMap((x) => x.ids))],
+             ["Seçilenleri reddet", "ghost", (xs) => act("dismiss", xs.flatMap((x) => x.ids))]],
+      all: {
+        label: "Tümünü onayla",
+        message: (n) => t(`Bu araştırmanın ${nf.format(n)} ilişki önerisinin tümü onaylanacak; havuz onaylanan ilişkilere göre güncellenir. Yanlış olanları İlişkiler sayfasında Reddet ile kaldırabilirsiniz.`),
+        run: () => act("confirm", [], true),
+      },
+      after: (r) => { if (r?.changed != null) toast("ok", t(`${nf.format(r.changed)} ilişki güncellendi.`)); after?.(r); },
+    });
+  }
+
   // --- h. ön eleme, i. hafif tamamlama, k–m. ön işlem, o. son düzeltmeler ---
   const METRIC_LABELS = [
     ["works", "Havuzdaki eserler"], ["no_abstract", "Özeti olmayan eserler"], ["no_doi", "DOI'si olmayan eserler"],
@@ -890,24 +1049,33 @@
     // benzerlik bantlarına (%100, > %95, ≤ %95) göre kullanıcı onayıyla uygulanır
     dedup(s) {
       const f = prepForm(s, "dedup");
-      if (s.accessible) f.node.append(aiJudge("dup", { researchId: pid, onApplied: () => queueStats() }).node);
+      if (s.accessible) {
+        const rv = dupReview(() => { jd.load(); queueStats(); });
+        const jd = aiJudge("dup", { researchId: pid, onApplied: () => { rv.reload(); queueStats(); } });
+        f.node.append(rv.node, jd.node);
+      }
       return f;
     },
     // l. İlişkili kayıtlar — kesin ilişkiler otomatik onaylanır; kalan öneriler yapay zekâya sorulup kullanıcı
     // onayıyla uygulanır; onaylanan ilişkilere göre havuz (geri çekilmiş, yayımlanmış sürümü olan ön baskı) güncellenir
     relations(s) {
       const f = prepForm(s, "relations");
-      if (s.accessible) f.node.append(aiJudge("relation", { researchId: pid, onApplied: async () => {
-        try {
-          const r = await api(`/api/research/${pid}/relations/auto`, {});
-          if (r.excluded_after !== r.excluded_before) {
-            toast("ok", t(`Havuz güncellendi: ilişkiler nedeniyle dışlanan ${nf.format(r.excluded_after)} eser (önce ${nf.format(r.excluded_before)}).`)
-              + (r.stale?.length ? " " + t(`${r.stale.length} adım güncellenmeli.`) : ""));
-            if (r.stale?.length) render();
-          }
-        } catch (err) { toast("err", err.message); }
+      if (!s.accessible) return f;
+      // onaylanan ilişkilere göre havuz güncellenir (geri çekilmiş, yayımlanmış sürümü olan ön baskı)
+      const poolNote = (r) => {
+        if (r && r.excluded_after != null && r.excluded_after !== r.excluded_before) {
+          toast("ok", t(`Havuz güncellendi: ilişkiler nedeniyle dışlanan ${nf.format(r.excluded_after)} eser (önce ${nf.format(r.excluded_before)}).`)
+            + (r.stale?.length ? " " + t(`${r.stale.length} adım güncellenmeli.`) : ""));
+          if (r.stale?.length) render();
+        }
         queueStats();
-      } }).node);
+      };
+      const rv = relationReview((r) => { poolNote(r); jd.load(); });
+      const jd = aiJudge("relation", { researchId: pid, onApplied: async () => {
+        try { poolNote(await api(`/api/research/${pid}/relations/auto`, {})); } catch (err) { toast("err", err.message); }
+        rv.reload();
+      } });
+      f.node.append(rv.node, jd.node);
       return f;
     },
     edit(s) {
@@ -1889,8 +2057,24 @@
         try { const r = await api(`/api/research/${pid}/ai/screen/${stage}/apply`, { decision: dec.value, min_confidence: Number(conf.value) }); toast("ok", t(`${nf.format(r.changed)} esere karar yazıldı.`)); opts.onApplied?.(r); loadAI(); }
         catch (err) { toast("err", err.message); }
       });
+      // 4.1.9 öneriler tek tek: pencerede öneriye / güvene göre süzülür, seçilenlere uygulanır
+      const one = el("button", { type: "button", class: "link small", text: t("Önerileri tek tek incele ve seç") });
+      one.addEventListener("click", () => {
+        const decs = opts.decisions || [["exclude", "Hariç önerileri"], ["include", "Dahil önerileri"], ["maybe", "Belirsiz önerileri"]];
+        aiRecordsDialog(t("Yapay zekâ önerileri (karar bekleyenler)"), `/api/research/${pid}/ai/screen/${stage}/records`,
+          (x) => el("div", { class: "rs-ai-sug small" },
+            el("span", { class: "mini-tag " + ({ include: "ok", exclude: "err" }[x.judgment.decision] || "todo"), text: `${t("Yapay zekâ")}: ${t(DEC_TXT[x.judgment.decision] || x.judgment.decision)}` }),
+            x.judgment.confidence != null ? el("span", { class: "hint", text: ` %${Math.round(x.judgment.confidence * 100)}` }) : null,
+            x.judgment.rationale ? el("span", { class: "hint", text: ` · ${x.judgment.rationale}` }) : null),
+          { cat: stage === "topic" ? decs[0][0] : "", cats: [["", "Tüm öneriler"], ...decs] },   // j.'de Belirsiz uygulanmaz: uygulanabilir türle açılır
+          s.accessible && !running ? {
+            can: (x) => !(stage === "topic" && x.judgment.decision === "maybe"),
+            run: (keys) => api(`/api/research/${pid}/ai/screen/${stage}/apply`, { record_ids: keys.map(Number) }),
+            onDone: () => { opts.onApplied?.({}); loadAI(); },
+          } : null);
+      });
       if (st.suggested) items.push(el("h4", { class: "wiz-sub", text: t("Önerileri toplu uygula (karar bekleyenlerde)") }),
-        el("div", { class: "rs-gap-edit" }, dec, conf, cnt, app),
+        el("div", { class: "rs-gap-edit" }, dec, conf, cnt, app), el("p", {}, one),
         st.models.length ? el("p", { class: "hint", text: t(`Öneriyi üreten model(ler): ${st.models.join(", ")}`) }) : null);
       aiBox.replaceChildren(...items.filter(Boolean)); aiBox.open = open;
     };
@@ -2823,6 +3007,8 @@ ${parts.join("\n")}</svg>`;
       leak_sample: `${title(e.step)}: ` + t(`kaçak denetimi örneklemi çekildi (${e.data?.n || 0} / ${e.data?.candidates || 0} eleme adayı)`),
       ai_leak_terms: `${title(e.step)}: ` + t(`kaçan ${e.data?.records || 0} eserden yapay zekâ terim önerisi (${e.data?.terms || 0} terim; ${e.data?.model || ""})`),
       ai_suggest: `${title(e.step)}: ` + t(`yapay zekâ önerileri hazırlandı (${e.data?.n || 0} eser; ${e.data?.model || ""})`),
+      relations_confirm: `${title(e.step)}: ` + t(`${e.data?.n || 0} ilişki önerisi onaylandı`),
+      relations_dismiss: `${title(e.step)}: ` + t(`${e.data?.n || 0} ilişki önerisi reddedildi`),
       decision: `${title(e.step)}: ` + t(`${e.data?.n || 0} eser için elle karar (${({ include: "dahil", exclude: "dışla", reset: "otomatiğe dön" })[e.data?.decision] || ""})`),
     })[e.action] || e.action;
     return el("details", { class: "study-history" }, el("summary", { text: t("Karar geçmişi") }),

@@ -202,18 +202,20 @@ def scan(db, progress, cancelled, full: bool = False, research_id: int | None = 
         pairs = [] if not has_new else conn.execute(
             f"""WITH c AS ({cand})
                SELECT DISTINCT ON (p.work_id, q.work_id) p.id AS earlier, q.id AS later,
-                      similarity(p.norm_title, q.norm_title) AS sim,
+                      p.work_id AS ew, q.work_id AS lw, similarity(p.norm_title, q.norm_title) AS sim,
                       (p.first_author <> '' AND p.first_author = q.first_author) AS same_author
                FROM c JOIN records p ON p.id = c.pid JOIN records q ON q.id = c.qid
                WHERE p.work_id <> q.work_id AND similarity(p.norm_title, q.norm_title) >= %(min)s
                  AND (p.year IS NULL OR q.year IS NULL OR q.year BETWEEN p.year AND p.year + 3)
                ORDER BY p.work_id, q.work_id, sim DESC""", {**q, "min": PREPRINT_MIN}).fetchall()
+        pairs = one_direction(conn, pairs)
         for p in pairs:
             stats["preprints"] += 1
             if db.upsert_relation(conn, "preprint", p["earlier"], p["later"], None, "suggested", "title",
                                   score=round(p["sim"], 3),
                                   evidence={"similarity": round(p["sim"], 3), "same_author": p["same_author"]}) == "new":
                 stats["suggested_new"] += 1
+        stats["mutual_removed"] = collapse_mutual(conn)
         if research_id is None:   # kapsamlı tarama artımlı durumu değiştirmez
             db.set_state_conn(conn, "relations_scan", json.dumps(
                 {"at": datetime.datetime.now().isoformat(timespec="seconds"), **stats,
@@ -221,6 +223,82 @@ def scan(db, progress, cancelled, full: bool = False, research_id: int | None = 
         conn.execute("DROP TABLE IF EXISTS rel_titles")
     progress("Tamamlandı", 1, 1)
     return stats
+
+
+# --- 4.1.9: ön baskı önerileri iki eser arasında tek yönde ----------------------------------------------------------
+# Bir eserin hem ön baskı hem yayımlanmış kaydı olabilir (bioRxiv + dergi): o zaman A'nın ön baskısı → B'nin yayını ve
+# B'nin ön baskısı → A'nın yayını birlikte öneriliyordu (gerçek veride 158 çift; ağaçta kök kalmıyor, ikisini onaylamak
+# çelişkili). Yön: önce yalnızca ön baskı kayıtlarından oluşan eser ön baskı tarafıdır (karşısında ön baskı kaydı yoksa),
+# sonra yayın tarihi önce olan, sonra benzerlik. Ters yönde öneri ya da doğrulanmış ilişki (ön baskı / sürüm) varsa
+# yeni öneri yazılmaz; reddedilmiş ters yön engel değildir (kullanıcı o yönü yanlış buldu).
+DIRECTED = ("preprint", "version")
+
+
+def _work_info(conn, works: set[int]) -> dict[int, dict]:
+    if not works:
+        return {}
+    return {r["work_id"]: r for r in conn.execute(
+        """SELECT work_id, bool_and(is_preprint) AS pure, bool_or(is_preprint) AS any_pre,
+                  min(COALESCE(meta->>'published', year::text)) AS d
+           FROM records WHERE work_id = ANY(%s) GROUP BY work_id""", (sorted(works),))}
+
+
+def _direction_key(info: dict, ew: int, lw: int, sim: float, rid: int):
+    """Büyük olan yön seçilir: ön baskı tarafı yalnızca ön baskı + karşı tarafta ön baskı yok > erken tarih > benzerlik."""
+    a, b = info.get(ew) or {}, info.get(lw) or {}
+    clean = bool(a.get("pure")) and not b.get("any_pre")
+    da, db_ = a.get("d") or "9999", b.get("d") or "9999"
+    return (clean, da <= db_, sim or 0, -rid)
+
+
+def one_direction(conn, pairs: list) -> list:
+    """Aday ön baskı çiftlerinden her eser çifti için tek yön; ters yönü zaten bağlı (öneri / doğrulanmış) olanlar atlanır."""
+    if not pairs:
+        return pairs
+    works = {x for p in pairs for x in (p["ew"], p["lw"])}
+    info = _work_info(conn, works)
+    best: dict = {}
+    for p in pairs:
+        k = frozenset((p["ew"], p["lw"]))
+        key = _direction_key(info, p["ew"], p["lw"], p["sim"], p["earlier"])
+        if k not in best or key > best[k][0]:
+            best[k] = (key, p)
+    linked = {(r["ew"], r["lw"]) for r in conn.execute(
+        """SELECT e.work_id AS ew, l.work_id AS lw FROM relations rel
+           JOIN records e ON e.id = rel.earlier_id JOIN records l ON l.id = rel.later_id
+           WHERE rel.kind = ANY(%s) AND rel.status <> 'dismissed' AND (e.work_id = ANY(%s) OR l.work_id = ANY(%s))""",
+        (list(DIRECTED), sorted(works), sorted(works)))}
+    return [p for _, p in best.values() if (p["lw"], p["ew"]) not in linked]
+
+
+def collapse_mutual(conn) -> int:
+    """Var olan çift yönlü önerileri teke indirir: ters yönü doğrulanmış öneri silinir; iki yön de öneriyse
+    one_direction ile aynı kuralla kaybeden silinir. Yalnızca başlık benzerliği önerileri (origin title, durum
+    suggested) silinir; kaynak ilişkileri, onaylanan ve reddedilenler korunur. Dönüş: silinen öneri sayısı."""
+    rows = conn.execute(
+        """WITH w AS (SELECT rel.id, rel.status, rel.origin, rel.score, e.work_id AS ew, l.work_id AS lw
+                      FROM relations rel JOIN records e ON e.id = rel.earlier_id JOIN records l ON l.id = rel.later_id
+                      WHERE rel.kind = ANY(%s) AND rel.status <> 'dismissed' AND e.work_id <> l.work_id)
+           SELECT a.id, a.status, a.origin, a.score, a.ew, a.lw, b.id AS bid, b.status AS bstatus, b.origin AS borigin,
+                  b.score AS bscore
+           FROM w a JOIN w b ON a.ew = b.lw AND a.lw = b.ew
+           WHERE a.status = 'suggested' AND a.origin = 'title'""", (list(DIRECTED),)).fetchall()
+    if not rows:
+        return 0
+    info = _work_info(conn, {x for r in rows for x in (r["ew"], r["lw"])})
+    drop = set()
+    for r in rows:
+        if r["bstatus"] == "confirmed":
+            drop.add(r["id"])
+        elif r["bstatus"] == "suggested":
+            mine = _direction_key(info, r["ew"], r["lw"], r["score"], r["id"])
+            other = _direction_key(info, r["lw"], r["ew"], r["bscore"], r["bid"])
+            if r["borigin"] != "title" or other > mine:   # kaynak önerisi ya da öbür yön üstün: bu silinir
+                drop.add(r["id"])
+    # en üstün yön hiçbir karşılaştırmayı kaybetmez: her eser çiftinde en az bir öneri kalır
+    if drop:
+        conn.execute("DELETE FROM relations WHERE id = ANY(%s) AND status = 'suggested'", (sorted(drop),))
+    return len(drop)
 
 
 def _n(x: int) -> str:

@@ -1001,6 +1001,7 @@ button.bg-job.openable:hover { border-color: var(--turq-bright); background: var
 .rel-title:hover { color: var(--violet); text-decoration: underline; }
 .rel-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .8rem; color: var(--muted); margin-top: 3px; }
 .rel-edge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .8rem; margin: 2px 0 4px; }
+.rel-edge.is-busy { opacity: .5; }
 .rel-edge-label { font-weight: 700; color: var(--violet); }
 .rel-edge.k-retraction .rel-edge-label { color: var(--err); }
 .rel-edge.k-correction .rel-edge-label, .rel-edge.k-concern .rel-edge-label { color: var(--amber); }
@@ -2231,6 +2232,19 @@ dialog.ai-rec-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .ai-rec-list { overflow-y: auto; max-height: calc(100vh - 200px); margin: 10px 0; }
 .ai-rec-item { border-bottom: 1px solid var(--border); padding: 8px 0; overflow-wrap: anywhere; }
 .ai-rec-row a { font-weight: 500; }
+.ai-rec-item.selectable { display: flex; gap: 10px; align-items: flex-start; }
+.ai-rec-item.selectable .ai-rec-body { flex: 1; min-width: 0; }
+.ai-rec-pickbox { padding-top: 2px; }
+.ai-rec-sel { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+/* 4.1.9 araştırma adımlarında öneri listesi (k. mükerrer, l. ilişki) */
+.rs-review > summary { cursor: pointer; font-weight: 600; }
+.rs-review-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.rs-review-item { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid var(--border); padding: 8px 0; overflow-wrap: anywhere; }
+.rs-review-item.is-busy { opacity: .5; }
+.rs-review-body { flex: 1; min-width: 0; }
+.rs-review-body .rs-review-rec { margin: 2px 0; }
+.rs-review-body .rs-review-rec a { font-weight: 500; }
+.rs-review-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
 
 /* literatür taramasına kaynak ekleme (adım panelinin altında) */
 .madd-src { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }

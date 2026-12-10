@@ -356,6 +356,11 @@ CREATE INDEX IF NOT EXISTS records_container_trgm ON records USING gin (containe
 CREATE INDEX IF NOT EXISTS records_doi_trgm ON records USING gin (doi gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS records_pmid_trgm ON records USING gin ((meta->>'pmid') gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS relations_status_kind_idx ON relations (status, kind);
+-- 4.1.9: işaret kümeleri (RELATION_SETS: geri çekilmiş, bildirim, ön baskı) için kısmi dizinler; yoksa her sayımda
+-- tüm kayıtlar taranıyordu (2,6 milyon kayıtta İlişkiler özetinde ~4 sn, her onaydan sonra yeniden)
+CREATE INDEX IF NOT EXISTS records_retracted_idx ON records (work_id) WHERE retracted;
+CREATE INDEX IF NOT EXISTS records_notice_idx ON records (work_id) WHERE notice IS NOT NULL;
+CREATE INDEX IF NOT EXISTS records_preprint_idx ON records (work_id) WHERE is_preprint;
 
 -- Çöp kutusu (trash.py): silinen satırlar 30 gün saklanır ve geri yüklenebilir
 CREATE TABLE IF NOT EXISTS trash (
@@ -2453,6 +2458,59 @@ class Database:
                 "dismissed": out.get("dismissed", 0), "retracted": retracted,
                 "last_scan": json.loads(self.get_state("relations_scan") or "null")}
 
+    @staticmethod
+    def _relation_group_list(conn, status: str, q: str | None) -> list[dict]:
+        """İlişkileri bağlı gruplara ayırır (birleşim-bul); arama süzgeci ve sıra uygulanmış gruplar
+        ({"nodes", "edges"}). relation_groups (sayfa) ve relation_edge_ids (tümünü onayla) ortak kullanır."""
+        rels = conn.execute(
+            """SELECT rel.id, rel.kind, rel.status, rel.origin, rel.score, rel.evidence, rel.external,
+                      rel.earlier_id, rel.later_id, ea.work_id AS earlier_work, la.work_id AS later_work
+               FROM relations rel LEFT JOIN records ea ON ea.id = rel.earlier_id
+               LEFT JOIN records la ON la.id = rel.later_id
+               WHERE rel.status = %s ORDER BY rel.id""", (status,)).fetchall()
+        parent: dict = {}
+
+        def find(x):
+            parent.setdefault(x, x)
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        def node(r, side):
+            w = r[f"{side}_work"]
+            return ("w", w) if w else ("x", r["id"], side)
+        edges = []
+        for r in rels:
+            a, b = node(r, "earlier"), node(r, "later")
+            if a == b:
+                continue
+            parent[find(a)] = find(b)
+            edges.append((r, a, b))
+        groups: dict = {}
+        for r, a, b in edges:
+            g = groups.setdefault(find(a), {"nodes": set(), "edges": []})
+            g["nodes"].update((a, b))
+            g["edges"].append((r, a, b))
+        work_ids = sorted({n[1] for g in groups.values() for n in g["nodes"] if n[0] == "w"})
+        light = {r["work_id"]: r for r in conn.execute(
+            """SELECT DISTINCT ON (r.work_id) r.work_id, r.title, r.doi, r.year FROM records r
+               WHERE r.work_id = ANY(%s) ORDER BY r.work_id, r.id""", (work_ids,))}
+        ql = q.lower() if q else None
+        ordered = []
+        for g in groups.values():
+            ws = [light[n[1]] for n in g["nodes"] if n[0] == "w" and n[1] in light]
+            if ql and not any(ql in (x["title"] or "").lower() or ql in (x["doi"] or "") for x in ws):
+                continue
+            years = [x["year"] for x in ws if x["year"]]
+            ordered.append((min(years) if years else 0, min((n[1] for n in g["nodes"] if n[0] == "w"), default=0), g))
+        ordered.sort(key=lambda t: (t[0], t[1]), reverse=True)
+        return [t[2] for t in ordered]
+
+    def relation_edge_ids(self, status: str, q: str | None = None) -> list[int]:
+        """Listede görünen (aramaya uyan, iki tarafı ayrı eserde olan) ilişkilerin kimlikleri: "Tümünü onayla"."""
+        with self.connect() as conn:
+            return [r["id"] for g in self._relation_group_list(conn, status, q) for r, _a, _b in g["edges"]]
+
     def relation_groups(self, status: str, limit: int, offset: int, q: str | None = None) -> dict:
         """İlişkili eserleri bağlı gruplar hâlinde döndürür (A→B, B→C tek grup). Her grupta düğümler
         (eserler, tarihe göre) ve kenarlar (ilişkiler). status: confirmed | suggested | dismissed.
@@ -2460,49 +2518,8 @@ class Database:
         işaretler (meta JSONB, relation_flags) yalnızca istenen sayfanın grupları için okunur (eskiden tüm eserler
         için okunuyordu: 22 bin doğrulanmış ilişkide ~8 sn). Gruplar en eski düğümün yılına göre (yeniden eskiye)."""
         with self.connect() as conn:
-            rels = conn.execute(
-                """SELECT rel.id, rel.kind, rel.status, rel.origin, rel.score, rel.evidence, rel.external,
-                          rel.earlier_id, rel.later_id, ea.work_id AS earlier_work, la.work_id AS later_work
-                   FROM relations rel LEFT JOIN records ea ON ea.id = rel.earlier_id
-                   LEFT JOIN records la ON la.id = rel.later_id
-                   WHERE rel.status = %s ORDER BY rel.id""", (status,)).fetchall()
-            parent: dict = {}
-
-            def find(x):
-                parent.setdefault(x, x)
-                while parent[x] != x:
-                    parent[x] = parent[parent[x]]
-                    x = parent[x]
-                return x
-            def node(r, side):
-                w = r[f"{side}_work"]
-                return ("w", w) if w else ("x", r["id"], side)
-            edges = []
-            for r in rels:
-                a, b = node(r, "earlier"), node(r, "later")
-                if a == b:
-                    continue
-                parent[find(a)] = find(b)
-                edges.append((r, a, b))
-            groups: dict = {}
-            for r, a, b in edges:
-                g = groups.setdefault(find(a), {"nodes": set(), "edges": []})
-                g["nodes"].update((a, b))
-                g["edges"].append((r, a, b))
-            work_ids = sorted({n[1] for g in groups.values() for n in g["nodes"] if n[0] == "w"})
-            light = {r["work_id"]: r for r in conn.execute(
-                """SELECT DISTINCT ON (r.work_id) r.work_id, r.title, r.doi, r.year FROM records r
-                   WHERE r.work_id = ANY(%s) ORDER BY r.work_id, r.id""", (work_ids,))}
-            ql = q.lower() if q else None
-            ordered = []
-            for g in groups.values():
-                ws = [light[n[1]] for n in g["nodes"] if n[0] == "w" and n[1] in light]
-                if ql and not any(ql in (x["title"] or "").lower() or ql in (x["doi"] or "") for x in ws):
-                    continue
-                years = [x["year"] for x in ws if x["year"]]
-                ordered.append((min(years) if years else 0, min((n[1] for n in g["nodes"] if n[0] == "w"), default=0), g))
-            ordered.sort(key=lambda t: (t[0], t[1]), reverse=True)
-            page = [t[2] for t in ordered[offset: offset + limit]]
+            ordered = self._relation_group_list(conn, status, q)
+            page = ordered[offset: offset + limit]
             page_works = sorted({n[1] for g in page for n in g["nodes"] if n[0] == "w"})
             info = {r["work_id"]: r for r in conn.execute(
                 """SELECT DISTINCT ON (r.work_id) r.work_id, r.id, r.title, r.authors, r.year, r.container,

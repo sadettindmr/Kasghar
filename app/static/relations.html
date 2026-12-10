@@ -44,6 +44,7 @@
     <label class="chk"><input type="checkbox" id="relPageAll"> Sayfadakileri seç</label>
     <button type="button" class="secondary small" id="relSelConfirm" disabled>Seçilenleri onayla</button>
     <button type="button" class="ghost small" id="relSelDismiss" disabled>Seçilenleri reddet</button>
+    <button type="button" class="secondary small" id="relAllConfirm" title="Listedeki bütün önerileri (arama yazılıysa yalnızca aramaya uyanları) onaylar">Tümünü onayla</button>
   </div>
   </section>
   <div id="relList" aria-live="polite"></div>
@@ -71,7 +72,7 @@
   const ORIGIN = { crossref: "Crossref", pubmed: "PubMed", europepmc: "Europe PMC", openalex: "OpenAlex",
                    import: "İçe aktarma", manual: "Elle", title: "Başlık benzerliği", "retraction-watch": "Retraction Watch" };
   let status = ["confirmed", "suggested", "dismissed"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "confirmed";
-  let page = 1, timer = null;
+  let page = 1, timer = null, sugCount = 0;
 
   // tarama artımlıdır (son taramadan sonra eklenen / değişen kayıtlar); kutu işaretlenirse tüm kayıtlar
   const relFull = el("input", { type: "checkbox" });
@@ -103,6 +104,8 @@
     try {
       const s = await api("/api/relations/summary");
       for (const k of ["confirmed", "suggested", "dismissed"]) $(`n-${k}`).textContent = s[k] ? nf.format(s[k]) : "";
+      sugCount = s.suggested || 0;
+      syncAll();
       scan.setLast(s);
     } catch {}
   }
@@ -140,9 +143,11 @@
     const btn = (label, action, cls) => {
       const b = el("button", { type: "button", class: `${cls} small`, text: label });
       b.addEventListener("click", async () => {
-        b.disabled = true;
+        const row = b.closest(".rel-edge");
+        row?.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        row?.classList.add("is-busy");
         try { await api(`/api/relations/${e.id}`, { action }); toast("ok", t("Güncellendi.")); loadCounts(); load(); }
-        catch (err) { toast("err", err.message); b.disabled = false; }
+        catch (err) { toast("err", err.message); row?.classList.remove("is-busy"); row?.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
       });
       return b;
     };
@@ -191,20 +196,54 @@
     });
   }
 
+  // 4.1.9 Tümünü onayla: listedeki bütün öneriler (arama yazılıysa aramaya uyanlar), onay penceresiyle
+  function syncAll() {
+    const q = $("relQuery").value.trim();
+    $("relAllConfirm").disabled = !sugCount;
+    $("relAllConfirm").textContent = q ? t("Aramaya uyanların tümünü onayla") : sugCount ? t(`Tümünü onayla (${nf.format(sugCount)})`) : t("Tümünü onayla");
+  }
+  $("relAllConfirm").addEventListener("click", async () => {
+    const q = $("relQuery").value.trim();
+    const ok = await confirmDialog({ title: t("Tüm önerileri onayla"), confirmText: t("Tümünü onayla"),
+      message: q ? t(`"${q}" aramasına uyan bütün öneriler onaylanıp İlişkiler sekmesine geçecek.`)
+        : t(`${nf.format(sugCount)} önerinin tümü onaylanıp İlişkiler sekmesine geçecek. Yanlış olanları sonra İlişkiler sekmesinde 'Reddet' ile kaldırabilirsiniz.`) });
+    if (!ok) return;
+    const b = $("relAllConfirm"); b.disabled = true;
+    try {
+      const r = await api("/api/relation-actions", { action: "confirm", all_suggested: true, q: q || null });
+      toast("ok", t(`${nf.format(r.changed)} ilişki onaylandı.`));
+      page = 1; loadCounts(); load();
+    } catch (err) { toast("err", err.message); b.disabled = false; }
+  });
+
+  // ters yönde gösterilen kenar (alt düğüm üstün ön baskısı / düzeltilen yayını…): iki yönlü önerilerde
+  const PARENT = { preprint: "Ön baskısı", correction: "Düzeltilen yayın", retraction: "Geri çekilen yayın",
+                   concern: "Endişe bildirilen yayın", version: "Önceki sürümü" };
   function tree(g) {
     const byKey = Object.fromEntries(g.nodes.map((n) => [n.key, n]));
     const order = Object.fromEntries(g.nodes.map((n, i) => [n.key, i]));
+    // 4.1.9: üst düğüm önce tarihçe önceki düğümlerden (en yeni önceki) seçilir; kalan düğümlere ters yönlü kenar
+    // ancak döngü kurmuyorsa bağlanır. Eskiden A→B ve B→A birlikteyken kök kalmıyor, grup boş kart görünüyordu.
     const parent = {};
     for (const e of g.edges) {
-      if (!(e.to in parent) || order[e.from] > order[parent[e.to].from]) parent[e.to] = e;
+      if (order[e.from] < order[e.to] && (!(e.to in parent) || order[e.from] > order[parent[e.to].from])) parent[e.to] = e;
     }
+    const ancestor = (k, of) => { for (let x = k, i = 0; x && i < g.nodes.length; x = parent[x]?.from, i++) if (x === of) return true; return false; };
+    for (const e of g.edges) {
+      if (!(e.to in parent) && !ancestor(e.from, e.to)) parent[e.to] = e;
+    }
+    // aynı iki düğüm arasındaki bütün kenarlar (her iki yön) üst–alt satırında, her biri kendi düğmeleriyle
+    const pairKey = (a, b) => [a, b].sort().join("|");
+    const pairs = {};
+    for (const e of g.edges) (pairs[pairKey(e.from, e.to)] ||= []).push(e);
     const kids = {};
     for (const [k, e] of Object.entries(parent)) (kids[e.from] ||= []).push(k);
+    const edgeRow = (edge, child) => el("div", { class: `rel-edge k-${edge.kind}` },
+      el("span", { class: "rel-edge-label", text: edge.to === child ? "↳ " + t(CHILD[edge.kind]) : "↰ " + t(PARENT[edge.kind]) }),
+      el("span", { class: "rel-origin", text: t(ORIGIN[edge.origin] || edge.origin) + (edge.score ? ` · %${Math.round(edge.score * 100)}` : "") }),
+      el("span", { class: "rel-actions" }, ...edgeActions(edge), status === "suggested" ? pickBox(edge.id) : null));
     const render = (key, edge) => el("li", {},
-      edge ? el("div", { class: `rel-edge k-${edge.kind}` },
-        el("span", { class: "rel-edge-label", text: "↳ " + t(CHILD[edge.kind]) }),
-        el("span", { class: "rel-origin", text: t(ORIGIN[edge.origin] || edge.origin) + (edge.score ? ` · %${Math.round(edge.score * 100)}` : "") }),
-        el("span", { class: "rel-actions" }, ...edgeActions(edge), status === "suggested" ? pickBox(edge.id) : null)) : null,
+      ...(edge ? pairs[pairKey(edge.from, key)].map((x) => edgeRow(x, key)) : []),
       nodeCard(byKey[key]),
       kids[key] ? el("ul", {}, ...kids[key].sort((a, b) => order[a] - order[b]).map((k) => render(k, parent[k]))) : null);
     const roots = g.nodes.filter((n) => !(n.key in parent)).map((n) => n.key);
@@ -236,7 +275,7 @@
   for (const b of document.querySelectorAll("#tabs [data-status]")) {
     b.addEventListener("click", () => { status = b.dataset.status; page = 1; history.replaceState(null, "", `#${status}`); load(); });
   }
-  $("relQuery").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
+  $("relQuery").addEventListener("input", () => { syncAll(); clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
   $("prev").addEventListener("click", () => { page--; load(); });
   $("next").addEventListener("click", () => { page++; load(); });
   loadCounts(); load();

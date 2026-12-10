@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
@@ -187,7 +187,7 @@ def _topic_open(conn, pid: int) -> tuple[dict, list[tuple[int, int]]]:
 
 def _topic_suggestions(conn, pid: int) -> dict[int, dict]:
     return {r["work_id"]: dict(r) for r in conn.execute(
-        """SELECT DISTINCT ON (sx.work_id) sx.work_id, s.decision, s.reason, s.confidence, s.model
+        """SELECT DISTINCT ON (sx.work_id) sx.work_id, s.decision, s.reason, s.confidence, s.model, s.rationale
            FROM research_ai_suggestions s JOIN records sx ON sx.id = s.record_id
            WHERE s.project_id = %s AND s.stage = 'topic' ORDER BY sx.work_id, s.created_at DESC""", (pid,))}
 
@@ -480,6 +480,56 @@ def _task_ai_screen(params, progress, cancelled, state):
     return {"summary": f"{done} / {total} esere yapay zekâ önerisi hazırlandı." + (f" {stop}" if stop else ""),
             "done": done, "total": total, "stopped": stop, "duration_s": round(time.time() - t0, 1),
             "cancelled": cancelled(), "kappa": kappa, "pairs": len(pairs)}
+
+
+@router.get("/api/research/{pid}/ai/screen/{stage}/records")
+def ai_screen_records(pid: int, stage: str, cat: str | None = Query(None, pattern="^(include|maybe|exclude)$"),
+                      conf: str | None = Query(None, pattern="^(high|low)$"),
+                      page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100)):
+    """4.1.9 Karar bekleyen eserlerin yapay zekâ önerileri tek tek (öneriye ve güvene göre): kullanıcı inceleyip
+    seçtiklerini uygular (apply, record_ids). Anahtar: eserin temsilci kaydı."""
+    if stage not in AI_STAGES or stage == "leak":
+        raise HTTPException(404, "Bu aşamada yapay zekâ önerisi yok.")
+
+    def run():
+        with db.connect() as conn:
+            _load(conn, pid)
+            db.apply_tuning(conn)
+            sig = _sig(conn, pid, stage)
+            hit = _rec_cache.get((pid, stage))
+            rows = hit[1] if hit and hit[0] == sig else _open_rows(conn, pid, stage)
+            _rec_cache[(pid, stage)] = (sig, rows)
+            sel = [r for r in rows if (not cat or r["decision"] == cat)
+                   and (not conf or ((r["confidence"] or 0) >= 0.9) == (conf == "high"))]
+            sel.sort(key=lambda r: (-(r["confidence"] or 0), r["rid"]))
+            chunk = sel[(page - 1) * page_size: page * page_size]
+            info = {r["id"]: dict(r) for r in conn.execute(
+                "SELECT id, title, year, source, container FROM records WHERE id = ANY(%s)", ([r["rid"] for r in chunk],))}
+        return {"total": len(sel), "items": [
+            {"key": r["rid"], "records": [info.get(r["rid"])],
+             "judgment": {"decision": r["decision"], "confidence": r["confidence"], "rationale": r.get("rationale"),
+                          "model": r["model"], "reason": r.get("reason")}} for r in chunk]}
+    return _db_call(run)
+
+
+# öneri satırları imzayla önbellekte (j.'de anahtar kelime taraması pahalı: her sayfa / süzgeç için yeniden yapılmasın)
+_rec_cache: dict[tuple, tuple] = {}
+
+
+def _open_rows(conn, pid: int, stage: str) -> list[dict]:
+    """Karar bekleyen eserlerin son yapay zekâ önerileri [{rid, decision, reason, confidence, model, rationale}]."""
+    if stage == "topic":
+        _, part = _topic_open(conn, pid)
+        sug = _topic_suggestions(conn, pid)
+        rows = [{"rid": rid, **sug[w]} for w, rid in part if w in sug]
+    else:
+        rows = [dict(r) for r in conn.execute(f"""WITH {_rep_cte(stage)},
+            s AS (SELECT DISTINCT ON (sx.work_id) sx.work_id, s.decision, s.reason, s.confidence, s.model, s.rationale
+                  FROM research_ai_suggestions s JOIN records sx ON sx.id = s.record_id
+                  WHERE s.project_id = %s AND s.stage = '{stage}' ORDER BY sx.work_id, s.created_at DESC)
+            SELECT cand.rid, s.decision, s.reason, s.confidence, s.model, s.rationale FROM {_stage_join(stage)}
+            JOIN s ON s.work_id = cand.work_id WHERE ds.work_id IS NULL""", [pid, pid, pid])]
+    return rows
 
 
 class ApplyIn(BaseModel):

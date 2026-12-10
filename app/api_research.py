@@ -1205,22 +1205,33 @@ def _relation_counts(conn, pid: int) -> dict:
 def research_relations(pid: int, status: str = "suggested", page: int = Query(1, ge=1),
                        page_size: int = Query(20, ge=1, le=100)):
     """Araştırmanın eserlerine dokunan yayın ilişkileri (ön baskı ↔ yayımlanmış, geri çekme / düzeltme bildirimi…);
-    iki tarafı aynı esere bağlanmış olanlar sayılmaz."""
+    iki tarafı aynı esere bağlanmış olanlar sayılmaz. 4.1.9: eser başına (aynı iki eser ve tür tek satır; ids o çiftin
+    bütün kayıt ilişkileri: bir bildirimin PubMed, OpenAlex, Europe PMC kayıtları ayrı satır olmasın)."""
     if status not in ("suggested", "confirmed", "dismissed"):
         raise HTTPException(422, "Bilinmeyen durum.")
 
     def run():
         with db.connect() as conn:
             _load(conn, pid)
-            counts = _relation_counts(conn, pid)
-            items = [dict(r) for r in conn.execute(REL_IN_RESEARCH.format(
-                cols="""rel.id, rel.kind, rel.status, rel.score, rel.origin, rel.external,
-                        ea.id AS e_id, ea.title AS e_title, ea.year AS e_year, ea.source AS e_source, ea.doi AS e_doi,
-                        ea.is_preprint AS e_preprint, la.id AS l_id, la.title AS l_title, la.year AS l_year,
-                        la.source AS l_source, la.doi AS l_doi, la.notice AS l_notice""",
-                extra="AND rel.status = %s ORDER BY rel.kind, rel.score DESC NULLS LAST, rel.id LIMIT %s OFFSET %s"),
+            grouped = REL_IN_RESEARCH.format(
+                cols="""rel.kind, COALESCE(ea.work_id, -rel.id) AS ew, COALESCE(la.work_id, -rel.id) AS lw,
+                        array_agg(rel.id ORDER BY rel.id) AS ids, max(rel.score) AS score, min(rel.id) AS id,
+                        min(rel.origin) AS origin, min(ea.id) AS e_id, min(la.id) AS l_id""",
+                extra="AND rel.status = %s GROUP BY 1, 2, 3")
+            items = [dict(r) for r in conn.execute(
+                f"""SELECT g.*, count(*) OVER () AS total_n, e.title AS e_title, e.year AS e_year, e.source AS e_source, e.doi AS e_doi,
+                           e.is_preprint AS e_preprint, l.title AS l_title, l.year AS l_year, l.source AS l_source,
+                           l.doi AS l_doi, l.notice AS l_notice
+                    FROM ({grouped}) g LEFT JOIN records e ON e.id = g.e_id LEFT JOIN records l ON l.id = g.l_id
+                    ORDER BY g.kind, g.score DESC NULLS LAST, g.id LIMIT %s OFFSET %s""",
                 (pid, status, page_size, (page - 1) * page_size))]
-        return {"counts": counts, "total": counts.get(status, 0), "items": items, "page": page, "page_size": page_size}
+        total = items[0]["total_n"] if items else 0
+        if not items and page > 1:   # sayfa sonun ötesinde: toplam yine de doğru dönsün
+            with db.connect() as conn:
+                total = conn.execute(f"SELECT count(*) AS n FROM ({grouped}) g", (pid, status)).fetchone()["n"]
+        for x in items:
+            x.pop("ew"), x.pop("lw"), x.pop("total_n")
+        return {"total": total, "items": items, "page": page, "page_size": page_size}
     return _db_call(run)
 
 
@@ -1249,6 +1260,39 @@ def research_relations_auto(pid: int):
                 conn.execute("UPDATE research_projects SET updated_at = now() WHERE id = %s", (pid,))
         return {**result, "excluded_before": before, "excluded_after": after, "stale": stale}
     return _db_call(run)
+
+
+class RelationActionsIn(BaseModel):
+    action: str = Field(pattern="^(confirm|dismiss)$")
+    ids: list[int] = Field(default_factory=list, max_length=5000)
+    all: bool = False   # araştırmanın bütün ilişki önerileri (ids yok sayılır)
+
+
+@router.post("/api/research/{pid}/relations/actions")
+def research_relation_actions(pid: int, body: RelationActionsIn):
+    """4.1.9 l. adımındaki öneri listesi: seçilen ya da araştırmanın bütün ilişki önerilerini onaylar / reddeder.
+    Yalnızca bu araştırmanın havuzuna dokunan ve hâlâ öneri olan ilişkiler değişir; ardından havuz onaylanan
+    ilişkilere göre güncellenir (research_relations_auto: geri çekilmiş, yayımlanmış sürümü olan ön baskı)."""
+    if not body.all and not body.ids:
+        raise HTTPException(422, "İlişki seçilmedi.")
+    status = {"confirm": "confirmed", "dismiss": "dismissed"}[body.action]
+
+    def run():
+        with db.connect() as conn:
+            _load(conn, pid)
+            scope = [r["id"] for r in conn.execute(REL_IN_RESEARCH.format(cols="rel.id", extra="AND rel.status = 'suggested'"),
+                                                   (pid,))]
+            want = scope if body.all else sorted(set(scope) & set(body.ids))
+            n = conn.execute("UPDATE relations SET status = %s, updated_at = now() WHERE id = ANY(%s) AND status = 'suggested'",
+                             (status, want)).rowcount if want else 0
+            if n:
+                _event(conn, pid, "relations", f"relations_{body.action}", {"n": n, "all": body.all, "ids": want[:50]})
+        return n
+    changed = _db_call(run)
+    log_event("events", f"relations_research_{body.action}",
+              f"Araştırma #{pid}: {changed} ilişki önerisi {'onaylandı' if body.action == 'confirm' else 'reddedildi'}",
+              {"research_id": pid, "count": changed, "all": body.all})
+    return {"changed": changed, **(research_relations_auto(pid) if changed else {})}
 
 
 # --- h. ön eleme (B2, kontrol noktası) -----------------------------------------------------------------------------

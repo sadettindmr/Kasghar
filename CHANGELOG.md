@@ -1,5 +1,15 @@
 # Changelog / Sürüm notları
 
+## 4.1.10 — 2026-12-10
+
+- **Relation scan / İlişki taraması:** each pair of works is suggested in one direction only (preprint → published, otherwise the earlier one first); existing two-way title suggestions are reduced to one on the next scan. Confirmed, dismissed and source relations are kept. / Her eser çifti için tek yön önerilir (ön baskı → yayımlanmış, değilse önce yayımlanan); var olan iki yönlü başlık önerileri sonraki taramada teke indirilir. Onaylanan, reddedilen ve kaynak ilişkileri korunur.
+- **Research wizard / Araştırma sihirbazı:** *k. Duplicate records* and *l. Related records* have review lists for the suggestions in the research pool: act on each one, on selected ones or on all of them (with a confirmation). / *k. Mükerrer kayıtlar* ve *l. İlişkili kayıtlar* adımlarında araştırma havuzundaki öneriler için inceleme listesi: öneriler tek tek, seçilerek ya da hepsi birden (onay penceresiyle) işlenir.
+- **AI suggestions / YZ önerileri:** in the AI panels, suggestions can be selected and applied one by one; *j. Keyword screening* and *p. Title and abstract screening* have a window to review suggestions filtered by decision and confidence. Nothing is applied without the user's confirmation. / YZ panellerinde öneriler seçilip tek tek uygulanabilir; *j. Anahtar kelime taraması* ve *p. Başlık ve özet taraması*nda önerileri karara ve güvene göre süzülmüş incelemek için pencere. Kullanıcı onaylamadan hiçbir şey uygulanmaz.
+
+## 4.1.9 — 2026-12-10
+
+- **Relations page / İlişkiler sayfası:** confirming or dismissing a suggestion is much faster; new **Confirm all** button (respects the search box). Two-way suggestions between the same works no longer show as empty groups. / Öneri onaylama / reddetme çok hızlandı; yeni **Tümünü onayla** düğmesi (arama kutusuna uyar). Aynı eserler arasındaki iki yönlü öneriler artık boş grup olarak görünmüyor.
+
 ## 4.1.8 — 2026-12-07
 
 - **License / Lisans:** Kasghar is now open source under the MIT License (previously PolyForm Noncommercial 1.0.0); commercial use is allowed. / Kasghar artık MIT Lisansı ile açık kaynak (önce PolyForm Noncommercial 1.0.0); ticari kullanım serbest.

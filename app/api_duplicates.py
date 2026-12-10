@@ -291,19 +291,28 @@ class RelationAction(BaseModel):
 
 
 class RelationBulk(BaseModel):
-    ids: list[int] = Field(min_length=1, max_length=5000)
+    ids: list[int] = Field(default_factory=list, max_length=5000)
     action: Literal["confirm", "dismiss"]
+    # 4.1.9 "Tümünü onayla / reddet": ids yerine listede görünen bütün öneriler (q verilirse yalnızca aramaya uyanlar)
+    all_suggested: bool = False
+    q: str | None = Field(None, max_length=200)
 
 
 @router.post("/api/relation-actions")
 def relation_bulk(req: RelationBulk):
-    """Seçilen ilişki önerilerini toplu onaylar veya reddeder."""
+    """Seçilen (ya da all_suggested ile listedeki bütün) ilişki önerilerini toplu onaylar veya reddeder."""
     status = {"confirm": "confirmed", "dismiss": "dismissed"}[req.action]
+    ids = _db_call(db.relation_edge_ids, "suggested", (req.q or "").strip() or None) if req.all_suggested else req.ids
+    if not ids:
+        if req.all_suggested:
+            return {"changed": 0}
+        raise HTTPException(422, "İlişki seçilmedi.")
     with db.connect() as conn:
-        n = conn.execute("UPDATE relations SET status = %s, updated_at = now() WHERE id = ANY(%s)",
-                         (status, req.ids)).rowcount
+        # yalnızca hâlâ öneri olanlar değişir (başka sekmede / işte değişmiş olanlara dokunulmaz)
+        n = conn.execute("UPDATE relations SET status = %s, updated_at = now() WHERE id = ANY(%s) AND status = 'suggested'",
+                         (status, ids)).rowcount
     log_event("events", f"relations_bulk_{req.action}", f"{n} ilişki toplu {'onaylandı' if req.action == 'confirm' else 'reddedildi'}",
-              {"ids": req.ids[:200], "count": n})
+              {"ids": ids[:200], "count": n, "all": req.all_suggested})
     return {"changed": n}
 
 

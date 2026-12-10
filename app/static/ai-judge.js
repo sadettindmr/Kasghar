@@ -114,7 +114,7 @@ function aiJudge(kind, opts = {}) {
       // bant penceresinde öneriye ve güvene göre süzme; sayılar (parantez içi: güven ≥ %90) ayrı ayrı tıklanır
       const openBand = (cat = "", conf = null) => aiRecordsDialog(t(`Mükerrer önerileri · benzerlik ${BANDS[key]}`),
         `/api/ai/judge/dup/records?band=${key}${rid ? `&research_id=${rid}` : ""}`, (x) => tag(x.judgment),
-        { conf, cat, cats: [["", "Tüm çiftler"], ["same", WORD.same], ["different", WORD.different], ["unsure", WORD.unsure], ["pending", "Önerisi yok"]] });
+        { conf, cat, cats: [["", "Tüm çiftler"], ["same", WORD.same], ["different", WORD.different], ["unsure", WORD.unsure], ["pending", "Önerisi yok"]] }, pickApply);
       lbl.addEventListener("click", () => openBand());
       const numTd = (v, cat) => el("td", { class: "num" }, ...aiCount(v, (c) => openBand(cat, c)));
       return el("tr", {}, el("td", {}, lbl),
@@ -187,8 +187,14 @@ function aiJudge(kind, opts = {}) {
     const p = new URLSearchParams({ cat: c });
     if (b) p.set("basis", b);
     if (rid) p.set("research_id", rid);
-    aiRecordsDialog(catLabel(c) + (b ? ` · ${t(BASIS[b])}` : ""), `/api/ai/judge/${kind}/records?${p}`, (x) => tag(x.judgment), { conf });
+    aiRecordsDialog(catLabel(c) + (b ? ` · ${t(BASIS[b])}` : ""), `/api/ai/judge/${kind}/records?${p}`, (x) => tag(x.judgment), { conf }, pickApply);
   }
+  // 4.1.9 pencerede tek tek seçip uygulama (yalnızca uygulanabilir öneriler: kararsız / belirlenemeyen / "karar sizin" hariç)
+  const pickApply = {
+    can: (x) => x.judgment && !["unsure", "und", "undecided", "review"].includes(x.judgment.decision),
+    run: (keys) => api(`/api/ai/judge/${kind}/apply`, { keys: keys.map(String), research_id: rid }),
+    onDone: () => { load(); opts.onApplied?.(); },
+  };
   // açık bir açılır liste / kutu varken (kullanıcı seçim yaparken) yoklamayla yeniden çizilmez; odak çıkınca çizilir
   let pending = null;
   box.addEventListener("focusout", () => setTimeout(() => {
@@ -384,8 +390,34 @@ function langExclusions(opts = {}) {
 // sayıların / açıklamaların arkasındaki kayıtlar — açılır pencerede, sayfalı; başlık Kütüphane'de (araştırma
 // ekranında yan bölmede) açılır. render(item) satırın altındaki öneri / kural bilgisini çizer.
 // f.conf (high / low / null) ve f.cats ([[değer, etiket]], f.cat) verilirse pencerede güven ve öneri süzgeci
-function aiRecordsDialog(title, url, render, f = null) {
+// sel (4.1.9): { can(x), run(keys) → {changed}, onDone } verilirse uygulanabilir önerilerin yanında kutu, üstte
+// "Sayfadakileri seç" ve "Seçilenlere öneriyi uygula": öneriler tek tek ya da bir kısmı onaylanır
+function aiRecordsDialog(title, url, render, f = null, sel = null) {
   const SIZE = 25;
+  const picked = new Set();
+  const selBar = el("div", { class: "ai-rec-sel" });
+  const pageAll = el("input", { type: "checkbox" });
+  const applyBtn = el("button", { type: "button", class: "secondary small", disabled: true });
+  const syncSel = () => {
+    applyBtn.disabled = !picked.size;
+    applyBtn.textContent = picked.size ? t(`Seçilenlere öneriyi uygula (${nf.format(picked.size)})`) : t("Seçilenlere öneriyi uygula");
+    const boxes = [...list.querySelectorAll(".ai-rec-pick")];
+    pageAll.checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  };
+  if (sel) {
+    selBar.append(el("label", { class: "chk" }, pageAll, " " + t("Sayfadakileri seç")), applyBtn);
+    pageAll.addEventListener("change", () => {
+      for (const b of list.querySelectorAll(".ai-rec-pick")) { b.checked = pageAll.checked; b.checked ? picked.add(b.dataset.key) : picked.delete(b.dataset.key); }
+      syncSel();
+    });
+    applyBtn.addEventListener("click", async () => {
+      if (!(await confirmDialog({ title: t("Seçilen önerileri uygula"), confirmText: t("Uygula"),
+        message: t(`Seçtiğiniz ${nf.format(picked.size)} öğeye yapay zekânın önerisi sizin kararınız olarak uygulanacak.`) }))) return;
+      applyBtn.disabled = true;
+      try { const r = await sel.run([...picked]); toast("ok", t(`${nf.format(r.changed ?? 0)} öğeye uygulandı.`)); picked.clear(); sel.onDone?.(); load(1); }
+      catch (err) { toast("err", err.message); syncSel(); }
+    });
+  }
   let conf = f?.conf || "", cat = f?.cat || "";
   const filters = el("div", { class: "ai-rec-filters" });
   if (f) {
@@ -404,7 +436,7 @@ function aiRecordsDialog(title, url, render, f = null) {
   const pager = el("div", { class: "pager plain" });
   const close = el("button", { type: "button", class: "ghost small", text: t("Kapat") });
   const dlg = el("dialog", { class: "ai-rec-dialog", "aria-label": title },
-    el("div", { class: "ai-rec-head" }, el("h3", { text: title }), close), f ? filters : null, list, pager);
+    el("div", { class: "ai-rec-head" }, el("h3", { text: title }), close), f ? filters : null, sel ? selBar : null, list, pager);
   close.addEventListener("click", () => { dlg.close(); dlg.remove(); });
   dlg.addEventListener("close", () => dlg.remove());
   const recLine = (r) => r ? el("div", { class: "ai-rec-row" },
@@ -417,8 +449,16 @@ function aiRecordsDialog(title, url, render, f = null) {
     const extra = (conf ? `&conf=${conf}` : "") + (cat ? `&cat=${encodeURIComponent(cat)}` : "");
     try { d = await api(`${url}${url.includes("?") ? "&" : "?"}page=${page}&page_size=${SIZE}${extra}`); }
     catch (err) { list.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
-    list.replaceChildren(...(d.items.length ? d.items.map((x) => el("div", { class: "ai-rec-item" },
-      ...(x.records || []).map(recLine), render ? render(x) : null)) : [el("p", { class: "hint", text: t("Kayıt yok.") })]));
+    const pick = (x) => {
+      if (!sel || !sel.can(x)) return null;
+      const cb = el("input", { type: "checkbox", class: "ai-rec-pick", "data-key": String(x.key), "aria-label": t("Seç") });
+      cb.checked = picked.has(String(x.key));
+      cb.addEventListener("change", () => { cb.checked ? picked.add(String(x.key)) : picked.delete(String(x.key)); syncSel(); });
+      return el("label", { class: "ai-rec-pickbox", title: t("Öneriyi uygulamak için seç") }, cb);
+    };
+    list.replaceChildren(...(d.items.length ? d.items.map((x) => el("div", { class: "ai-rec-item" + (sel ? " selectable" : "") },
+      pick(x), el("div", { class: "ai-rec-body" }, ...(x.records || []).map(recLine), render ? render(x) : null))) : [el("p", { class: "hint", text: t("Kayıt yok.") })]));
+    if (sel) syncSel();
     const pages = Math.max(1, Math.ceil(d.total / SIZE));
     const nav = (label, p, dis) => { const b = el("button", { type: "button", class: "secondary small", text: label, disabled: dis }); b.addEventListener("click", () => load(p)); return b; };
     pager.replaceChildren(nav("‹", page - 1, page <= 1), el("span", { class: "hint", text: t(`Sayfa ${nf.format(page)} / ${nf.format(pages)} · ${nf.format(d.total)} kayıt`) }), nav("›", page + 1, page >= pages));
