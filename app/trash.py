@@ -29,6 +29,7 @@ RECORD_TABLES = [
     ("research_decisions", ("record_id",)),
     ("research_ai_suggestions", ("record_id",)),
     ("ai_judgments", ("record_id",)),
+    ("lang_votes", ("record_id",)),
     ("research_collection_records", ("record_id",)),
     ("record_annotations", ("record_id",)),
 ]
@@ -60,6 +61,7 @@ RESTORE_ORDER = [
     ("research_ai_suggestions", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                                 "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
     ("ai_judgments", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id)"),
+    ("lang_votes", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id)"),
     ("research_collection_records", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                                     "AND EXISTS (SELECT 1 FROM research_collections c WHERE c.id = d.collection_id)"),
     ("record_annotations", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id)"),

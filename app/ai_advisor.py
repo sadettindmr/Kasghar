@@ -25,6 +25,7 @@ PROFILES = {
     "ft_screen": ("large", 32768),
     "charms": ("large", 32768),
     "lang": ("small", 4096),
+    "lang_filter": ("medium", 4096),
     "relations": ("small", 4096),
     "duplicates": ("medium", 4096),
     "prisma_report": ("large", 8192),

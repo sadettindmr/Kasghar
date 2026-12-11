@@ -1799,8 +1799,24 @@ button.pt-stat.pt-click:hover:not(:disabled) { background: var(--card); border-c
 .lang-table table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .lang-table th, .lang-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
 .lang-table .pt-title { min-width: 260px; }
-.lang-table .pt-acts { white-space: nowrap; }
-.lang-table .pt-acts button { margin-right: 6px; }
+/* 4.1.11 araçların karşılaştırması, süzgeç, toplu karar */
+.lang-table .lang-scroll { overflow-x: auto; max-width: 100%; }
+.lang-table td.lang-cell { white-space: nowrap; text-align: center; }
+.lang-table th { white-space: nowrap; }
+.lang-filter { margin: 12px 0; }
+.lang-filter h3 { margin: 0 0 6px; }
+.lang-nl { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.lang-nl textarea { flex: 1 1 320px; min-width: 0; max-width: 100%; }
+.lang-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.lang-chip { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+.lang-cond { flex-wrap: wrap; }
+.lang-cond [hidden] { display: none !important; }
+.lang-multi { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+.lang-code { width: 7em; }
+.lang-num { width: 5.5em; }
+.lang-bulk { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lang-votes .rs-gap-edit { flex-wrap: wrap; }
+.ai-model-row { flex-wrap: wrap; align-items: center; }
 #ptPager { display: flex; align-items: center; gap: 10px; justify-content: center; margin: 10px 0; }
 
 /* Araştırma sihirbazı (/research, 2.4.0) */
@@ -2189,7 +2205,6 @@ input.rs-ai-batch { width: 4.5em; }
 /* yapay zekâ karar önerileri (dil, ilişki, mükerrer) */
 .ai-judge { margin: 8px 0; }
 .dup-ai { display: grid; gap: 4px; margin-top: 6px; }
-.lang-table td.pt-ai { min-width: 0; max-width: 320px; overflow-wrap: anywhere; font-size: .9em; }
 .rel-actions .rs-ai-tag { flex-wrap: wrap; max-width: 100%; }
 /* yapay zekâ sonuç tablosu */
 .ai-matrix-wrap { max-width: 100%; overflow-x: auto; }

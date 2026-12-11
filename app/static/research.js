@@ -1584,7 +1584,7 @@
       const saveDraft = () => api(`/api/research/${pid}/steps/topic_screen`, { data: { ...d, criteria: criteria(), note: note.value }, complete: false }, "PUT")
         .then(() => { dirtyCrit = false; });
       const aiP = aiSuggestPanel(aiBox, "topic", s, { alive: () => node.isConnected, onApplied: () => preview(), onDone: () => {},
-        intro: "Yapay zekâ bandındaki eserler yapay zekâya sorulur: kısmi eşleşmeler (bazı zorunlu kavramlar terimlerle bulundu, en az biri bulunamadı; çoğunun özeti yok) ve sıralama açıksa konuya en benzer Bilgisiz eserler. Soru: eksik kavram başlıkta / özette başka sözcüklerle geçiyor mu? Hariç önerisi ancak kavramın olmadığını gösteren birebir alıntıyla verilir, alıntı doğrulanmazsa Belirsiz olur. Uyguladığınız Hariç önerileri “Anahtar kelime ölçütünü karşılamıyor (YZ destekli)” nedeniyle dışlanır; uygulanmayan ve Belirsiz öneriler havuzda kalır (başlık-özet taramasında değerlendirilir). Öneriler kaydedilen kavram gruplarıyla istenir (başlatınca taslak kaydedilir).",
+        intro: "Yapay zekâ bandındaki eserler yapay zekâya sorulur: kısmi eşleşmeler (bazı zorunlu kavramlar terimlerle bulundu, en az biri bulunamadı; çoğunun özeti yok) ve sıralama açıksa konuya en benzer Bilgisiz eserler. Soru: eksik kavram başlıkta / özette başka sözcüklerle geçiyor mu? Hariç önerisi ancak kavramın olmadığını gösteren birebir alıntıyla verilir, alıntı doğrulanmazsa Belirsiz olur. Uyguladığınız Hariç önerileri “Konu uygun değil” nedeniyle dışlanır; uygulanmayan ve Belirsiz öneriler havuzda kalır (başlık-özet taramasında değerlendirilir). Öneriler kaydedilen kavram gruplarıyla istenir (başlatınca taslak kaydedilir).",
         decisions: [["exclude", "Hariç önerileri"], ["include", "Dahil önerileri"]], pendingLabel: "Önerisi olmayan yapay zekâ bandı eseri",
         before: () => saveDraft() });
       const preview = async () => {
@@ -2506,7 +2506,7 @@
     // arama kümesi işlemleri; geri çekilmiş, otomatik eleme, konu taraması ve başlık-özet dışlamaları Tarama aşamasında
     // taramadan önce çıkarılanlar kalem kalem (kullanıcının kuralları): mükerrer, geri çekilmiş, dil, ön baskı,
     // tarih, çalışma türü, yayın türü (üst veriyle / otomatik araçla)
-    const REM_EN = { duplicates: "Duplicate records", retracted: "Retracted publications",
+    const REM_EN = { duplicates: "Duplicate records", retracted: "Retracted / correction / concern notices",
       language: "Language (not English)",
       preprints: "Preprints (published version available / preprint only)", date: "Outside the publication date range",
       format: "Publication type ineligible",
@@ -2526,13 +2526,19 @@
     const AUTO_EN = { year: "Outside the publication year range", language: "Language (confirmed)", format: "Publication type (reliable)",
       preprint: "Preprint only", notice: "Correction / retraction / concern notice", kw_include: "Keyword filter: inclusion terms absent",
       kw_exclude: "Keyword filter: exclusion terms present", retracted: "Retracted", types: "Publication type", citations: "Citation count",
-      topic_nomatch: "Topic query: no match", topic_sparse: "Topic query: no match (title only)", topic_exclude: "Topic query: exclusion terms present",
-      topic_review: "Review article (topic screening)" };
+    };
     const exLines = [["Records excluded", "h"], [n(p.screening_excluded ?? p.screen_excluded, "screenEx"), "c"]];
-    exLines.push(["Topic-specific screening (secondary search, reviews)", "l", `(n = ${nr(p.topic_excluded, "screen")})`]);
-    Object.entries(p.topic_reasons || {}).sort((a, b) => b[1] - a[1]).forEach(([k, v]) =>
-      exLines.push([`   • ${AUTO_EN[k] || reasonLabelEn("ta", k)}`, "s", `(n = ${nf.format(v)})`]));
-    if (p.sim_excluded) exLines.push(["Topic similarity below threshold (AI embeddings, confirmed)", "l", `(n = ${nf.format(p.sim_excluded)})`]);
+    exLines.push(["Topic-specific screening (secondary search)", "l", `(n = ${nr(p.topic_excluded, "screen")})`]);
+    // 4.1.12: konu sorgusunun bütün nedenleri (eşleşmeyen, yalnızca başlıklı, hariç terimli, yapay zekâ kararı) tek satır
+    const TOPIC_QUERY = new Set(["topic_nomatch", "topic_sparse", "topic_exclude", "topic_ai"]);
+    const topicLines = {};
+    Object.entries(p.topic_reasons || {}).forEach(([k, v]) => {
+      const label = TOPIC_QUERY.has(k) ? "Topic query (title + abstract)" : (AUTO_EN[k] || reasonLabelEn("ta", k));
+      topicLines[label] = (topicLines[label] || 0) + v;
+    });
+    Object.entries(topicLines).sort((a, b) => b[1] - a[1]).forEach(([label, v]) =>
+      exLines.push([`   • ${label}`, "s", `(n = ${nf.format(v)})`]));
+    if (p.sim_excluded) exLines.push(["Topic similarity below threshold (confirmed)", "l", `(n = ${nf.format(p.sim_excluded)})`]);
     exLines.push(["Excluded on title and abstract", "l", `(n = ${nr(p.screen_excluded, "screenEx")})`]);
     Object.entries(p.screen_reasons || {}).slice(0, 5).forEach(([k, v]) =>
       exLines.push([`   • ${reasonLabelEn("ta", k)}`, "s", `(n = ${nf.format(v)})`]));

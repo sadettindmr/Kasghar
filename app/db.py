@@ -854,6 +854,34 @@ CREATE TRIGGER records_deleted_stamp AFTER DELETE ON records FOR EACH STATEMENT 
 -- 3.x'te yalnızca havuzdaki eserlerin satırı vardı: durum sütunu eklenince araştırmalar günlükten bir kez kurulur
 -- (şema değişince çalışır; satırları güncel olan araştırmada değişiklik yazılmaz)
 SELECT pool_refresh(id, NULL) FROM research_projects;
+-- 4.1.11 dil tespitinde araç başına eser sonucu (lang_detectors.py; yapay zekâ modelleri detector = 'ai:<model>').
+-- record_id: eserin temsilci kaydı. value: eserin tek sonucu (istatistiksel araçta özetin dili, yoksa başlığın; yapay
+-- zekâda başlık ya da özetten İngilizce olmayan dil, yoksa İngilizce); 'und' belirlenemedi. confidence: olasılık
+-- (istatistiksel) ya da modelin beyanı (yapay zekâ). data: yapay zekâda sınıf, eylem, dayanak, gerekçe, kademe.
+CREATE TABLE IF NOT EXISTS lang_votes (
+    record_id   BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    detector    TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    confidence  REAL,
+    title       TEXT,
+    title_p     REAL,
+    abstract    TEXT,
+    abstract_p  REAL,
+    version     TEXT,
+    data        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (record_id, detector)
+);
+CREATE INDEX IF NOT EXISTS lang_votes_detector_idx ON lang_votes (detector, version);
+-- eski tek modelli yapay zekâ dil önerileri (ai_judgments kind 'lang') model başına sonuçlara taşınır (bir kez)
+INSERT INTO lang_votes (record_id, detector, value, confidence, title, abstract, version, data, created_at)
+SELECT record_id, 'ai:' || COALESCE(NULLIF(model, ''), 'model'), COALESCE(NULLIF(value, ''), 'und'), confidence,
+       data->>'ai_title', data->>'ai_abs', prompt_version,
+       data || jsonb_build_object('decision', decision, 'rationale', COALESCE(rationale, ''), 'provider', provider),
+       created_at
+  FROM ai_judgments WHERE kind = 'lang'
+ON CONFLICT (record_id, detector) DO NOTHING;
+DELETE FROM ai_judgments WHERE kind = 'lang';
 """
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"
@@ -2951,72 +2979,44 @@ class Database:
                                  "record_annotations x WHERE x.record_id = r.id AND x.kind = 'lang_excluded')",
                   "excluded": "EXISTS (SELECT 1 FROM record_annotations x WHERE x.record_id = r.id AND x.kind = 'lang_excluded')"}
 
-    def lang_list(self, kind: str, q: str | None, page: int, page_size: int, ai_cat: str | None = None,
-                  ai_basis: str | None = None) -> dict:
-        """Rapor listesi (kayıt düzeyinde): başlık, kaynak, kaynak dili, tespit edilen dil, olasılık, kaydın dili.
-        kind "ai": yapay zekâ önerisi olan kayıtlar, sınıfa (fastText / kaynakla karşılaştırma) ve karar
-        dayanağına göre."""
-        params: list = []
-        if kind == "ai":
-            sub, sp = "SELECT j.record_id FROM ai_judgments j WHERE j.kind = 'lang'", []
-            if ai_cat:
-                sub += " AND j.data->>'cat' = %s"
-                sp.append(ai_cat)
-            if ai_basis:
-                sub += " AND j.data->>'basis' = %s"
-                sp.append(ai_basis)
-            cond = f"a.label NOT IN ('agree', 'manual') AND (a.data->>'declared') IS NULL AND r.id IN ({sub})"   # 2.6.11
-            params += sp
-        else:
-            cond = self.LANG_LISTS[kind]
-        if q:
-            cond += " AND r.title ILIKE %s"
-            params.append(f"%{q}%")
-        with self.connect() as conn:
-            self.apply_tuning(conn)
-            total = conn.execute(f"""SELECT count(*) AS n FROM records r JOIN record_annotations a
-                                     ON a.record_id = r.id AND a.kind = 'lang' WHERE {cond}""", params).fetchone()["n"]
-            items = conn.execute(
-                f"""SELECT r.id, r.work_id, r.title, r.year, r.source, r.language, COALESCE(a.data->>'auto_value', a.value) AS detected, a.label AS status,
-                           a.data->>'declared' AS declared, (a.data->>'confidence')::float AS confidence,
-                           a.data->>'auto_status' AS auto_status, r.meta->>'abstract' IS NOT NULL AS has_abstract,
-                           a.data->'mixed' AS mixed
-                    FROM records r JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang'
-                    WHERE {cond} ORDER BY r.id LIMIT %s OFFSET %s""",
-                params + [page_size, (page - 1) * page_size]).fetchall()
-        return {"total": total, "items": items}
-
-    def set_language(self, record_ids: list[int], choice: str, code: str | None = None) -> int:
+    def set_language(self, record_ids: list[int], choice: str, code: str | None = None, note: dict | None = None,
+                     conn=None) -> int:
         """Elle karar (Ön işlem > Dil tespiti): choice = source (kaynağın dili) | detected (tespit edilen) | code
         (verilen kod) | reset (otomatik sonuca dön). Sonuç 'manual' olarak saklanır ve kaydın dili olur; kaynaktan
-        güncelleme, yeniden üretim ve dil tespiti onu değiştirmez. Değişen kayıt sayısı."""
+        güncelleme, yeniden üretim ve dil tespiti onu değiştirmez. note: elle kararın verisine eklenir (4.1.11: by = kararın
+        alındığı araç, batch = toplu işlem). conn verilirse aynı işlemde. Değişen kayıt sayısı."""
+        if conn is None:
+            with self.connect() as c:
+                return self.set_language(record_ids, choice, code, note, c)
         import lang as _lang
         changed = 0
-        with self.connect() as conn:
-            rows = conn.execute("""SELECT a.record_id, a.value, a.label, a.data, r.meta FROM record_annotations a
-                                   JOIN records r ON r.id = a.record_id
-                                   WHERE a.kind = 'lang' AND a.record_id = ANY(%s)""", (record_ids,)).fetchall()
-            for r in rows:
-                data = dict(r["data"] or {})
-                auto_status = data.get("auto_status") or r["label"]
-                auto_value = data.get("auto_value") or r["value"]
-                if choice == "reset":
-                    label, value = auto_status, auto_value
-                    data.pop("auto_status", None), data.pop("auto_value", None)
-                else:
-                    value = {"source": data.get("declared"), "detected": auto_value}.get(choice, code)
-                    value = _lang.normalize(value)
-                    if not value:
-                        continue
-                    label = "manual"
-                    data.update(auto_status=auto_status, auto_value=auto_value)
-                conn.execute("DELETE FROM record_annotations WHERE record_id = %s AND kind = 'lang'", (r["record_id"],))
-                conn.execute("""INSERT INTO record_annotations (record_id, kind, value, label, data, origin)
-                                VALUES (%s, 'lang', %s, %s, %s, %s)""",
-                             (r["record_id"], value, label, Jsonb(data), "manual" if label == "manual" else data.get("model") or "auto"))
-                lang_now = value if label in _lang.APPLIED else _lang.record_language(r["meta"])
-                changed += conn.execute("UPDATE records SET language = %s WHERE id = %s AND language IS DISTINCT FROM %s",
-                                        (lang_now, r["record_id"], lang_now)).rowcount
+        rows = conn.execute("""SELECT a.record_id, a.value, a.label, a.data, r.meta FROM record_annotations a
+                               JOIN records r ON r.id = a.record_id
+                               WHERE a.kind = 'lang' AND a.record_id = ANY(%s)""", (record_ids,)).fetchall()
+        for r in rows:
+            data = dict(r["data"] or {})
+            auto_status = data.get("auto_status") or r["label"]
+            auto_value = data.get("auto_value") or r["value"]
+            if choice == "reset":
+                label, value = auto_status, auto_value
+                for k in ("auto_status", "auto_value", "by", "batch"):
+                    data.pop(k, None)
+            else:
+                value = {"source": data.get("declared"), "detected": auto_value}.get(choice, code)
+                value = _lang.normalize(value)
+                if not value:
+                    continue
+                label = "manual"
+                for k in ("by", "batch"):   # önceki toplu kararın izi kalmasın
+                    data.pop(k, None)
+                data.update(auto_status=auto_status, auto_value=auto_value, **(note or {}))
+            conn.execute("DELETE FROM record_annotations WHERE record_id = %s AND kind = 'lang'", (r["record_id"],))
+            conn.execute("""INSERT INTO record_annotations (record_id, kind, value, label, data, origin)
+                            VALUES (%s, 'lang', %s, %s, %s, %s)""",
+                         (r["record_id"], value, label, Jsonb(data), "manual" if label == "manual" else data.get("model") or "auto"))
+            lang_now = value if label in _lang.APPLIED else _lang.record_language(r["meta"])
+            changed += conn.execute("UPDATE records SET language = %s WHERE id = %s AND language IS DISTINCT FROM %s",
+                                    (lang_now, r["record_id"], lang_now)).rowcount
         return changed
 
     def work_annotations(self, conn, work_id: int) -> list[dict]:

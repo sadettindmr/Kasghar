@@ -29,7 +29,7 @@ def test_prisma_snapshot_one_line_per_filter():
     rem = snap["boxes"]["removed"]
     assert rem["total"] == 9 and [x["key"] for x in rem["lines"]] == ["language", "date"]   # dil satırı birleşik: 2 + 4
     assert rem["lines"][0]["n"] == 6
-    assert snap["boxes"]["screening"]["lines"] == [{"key": "topic_ai", "label": "Konu uygun değil (YZ destekli)", "n": 5}]
+    assert snap["boxes"]["screening"]["lines"] == [{"key": "topic_ai", "label": "Konu uygun değil", "n": 5}]
     assert snap["in_pool"] == 10 and snap["excluded"] == 14 and list(snap["boxes"]) == ["removed", "screening"]
 
 

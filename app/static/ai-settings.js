@@ -220,15 +220,19 @@ function aiPanel(nav = {}) {
   }
 
   function routingCard() {
-    const opts = (sel, allowDefault) => [
+    // dil satırında (4.1.11) yerleşik dil modelleri de seçilebilir: üç sütun dil kararının Model 1, 2, 3'üdür
+    const opts = (sel, allowDefault, task = null) => [
       allowDefault ? el("option", { value: "", text: t("Varsayılan sağlayıcı"), selected: !sel }) : el("option", { value: "", text: t("Yok"), selected: !sel }),
-      ...view.providers.map((p) => el("option", { value: p.id, text: `${p.name}${p.model ? ` · ${p.model}` : ""}`, selected: sel === p.id }))];
+      ...view.providers.map((p) => el("option", { value: p.id, text: `${p.name}${p.model ? ` · ${p.model}` : ""}`, selected: sel === p.id })),
+      ...(task && task === view.lang_task && (view.lang_builtins || []).length
+        ? [el("optgroup", { label: t("Yerleşik dil modelleri") }, ...view.lang_builtins.map((b) =>
+            el("option", { value: b.id, text: `${b.name} (${t("yerleşik")})`, selected: sel === b.id })))] : [])];
     const def = el("select", { id: "aiDefault" }, ...opts(view.default, false));
-    const sels = Object.fromEntries(Object.keys(view.tasks).map((k) => [k, el("select", { id: `aiTask-${k}`, "aria-label": t(view.tasks[k]) }, ...opts(view.routing[k], true))]));
+    const sels = Object.fromEntries(Object.keys(view.tasks).map((k) => [k, el("select", { id: `aiTask-${k}`, "aria-label": t(view.tasks[k]) }, ...opts(view.routing[k], true, k))]));
     // 4.1.1 ortak katman: belirsiz kalan öğeler üst kademeye (daha büyük model) ve ikinci hakeme (başka model)
     const layered = new Set(view.layered || []);
     const extra = (key) => Object.fromEntries([...layered].map((k) => [k, el("select", { id: `aiTask-${key}-${k}`, "aria-label": t(`${view.tasks[k]}: ${key === "upper" ? "üst kademe" : "ikinci hakem"}`) },
-      ...opts((view[key] || {})[k], false))]));
+      ...opts((view[key] || {})[k], false, k))]));
     const uppers = extra("upper"), seconds = extra("second");
     const pick = (m) => Object.fromEntries(Object.entries(m).map(([k, s]) => [k, s.value || null]));
     const ready = new Set(view.ready || []);
@@ -245,7 +249,7 @@ function aiPanel(nav = {}) {
     const recCells = Object.fromEntries(Object.keys(view.tasks).map((k) => [k, el("td", { class: "ai-rec" })]));
     loadAdvice(hwBox, recCells);
     return el("section", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "Görev yönlendirme" }),
-      el("p", { text: "Her görev hangi sağlayıcıyla çalışsın? Seçilmeyen görevler varsayılan sağlayıcıyı kullanır. “Çalışıyor” işaretli görevler araştırma sihirbazında kullanılabilir, diğerleri sırayla gelecek. “Önerilen yerel model” sütunu her görev için bu bilgisayara uygun Ollama modelini gösterir. Aynı modeli farklı bağlam penceresiyle kullanmak için aynı sağlayıcıyı ikinci kez ekleyip görevlere ayrı ayrı yönlendirebilirsiniz." })),
+      el("p", { text: "Her görev hangi sağlayıcıyla çalışsın? Seçilmeyen görevler varsayılan sağlayıcıyı kullanır. “Çalışıyor” işaretli görevler araştırma sihirbazında kullanılabilir, diğerleri sırayla gelecek. “Önerilen yerel model” sütunu her görev için bu bilgisayara uygun Ollama modelini gösterir. Aynı modeli farklı bağlam penceresiyle kullanmak için aynı sağlayıcıyı ikinci kez ekleyip görevlere ayrı ayrı yönlendirebilirsiniz. Dil kararı satırında üç sütun dil kararının üç modelidir (Sağlayıcı · model = Model 1, Üst kademe = Model 2, İkinci hakem = Model 3); burada yerleşik MillID ve Lingua da seçilebilir. Dil tespiti sayfasında bunlardan biri seçilip çalıştırılır, sonuçlar model başına ayrı tutulup yan yana karşılaştırılır." })),
       hwBox,
       el("div", { class: "field" }, el("label", { for: "aiDefault", text: t("Varsayılan sağlayıcı") }), def),
       el("div", { class: "rs-scroll" }, el("table", { class: "about-table ai-routing" },

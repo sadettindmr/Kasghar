@@ -54,7 +54,7 @@ def test_screen_work_rules():
     assert research.screen_work({**ok, "year": 2010}, {**crit, "years": False}, proto) is None
     # sıralı basamaklar (şelale) ve elle karar gerektirenler
     steps = research.waterfall(10, {"year": 3, "preprint": 2}, crit, proto)
-    assert [x["reason"] for x in steps] == ["retracted", "notice", "year", "language", "format", "preprint"]
+    assert [x["reason"] for x in steps] == ["retracted", "notice", "year", "language", "preprint", "format"]
     assert [(x["reason"], x["removed"], x["remaining"]) for x in steps][2:4] == [("year", 3, 7), ("language", 0, 7)]
     assert steps[-1]["remaining"] == 5
     assert research.review_flag({**ok, "year": None}, crit, proto) == "review_year"

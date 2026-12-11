@@ -256,14 +256,17 @@ def test_lang_ai_asks_once_per_work_and_applies_to_all(client, db, fake):
     from psycopg.types.json import Jsonb
     a, b = _lang_work(client, db, fake)
     lang_detect.run(db, None, RecordFilter(), lambda *x: None, lambda: False, {})
+    client.post("/api/ai/providers", json={"values": {"preset": "ollama", "model": "m"}})
+    det = api_ai_judge.det_key(api_ai_judge._provider("lang"))
     with db.connect() as conn:
-        assert api_ai_judge.candidates(conn, "lang") == [str(b)]          # eser başına tek: özeti olan kayıt
-        # eski (kayıt başına) öneri temsilci olur
-        conn.execute("""INSERT INTO ai_judgments (kind, key, record_id, decision, value, confidence, rationale, provider,
-                        model, prompt_version, data) VALUES ('lang', %s, %s, 'keep', 'en', 0.95, 't', 'p', 'm', %s, %s)""",
-                     (str(a), a, ai_judge.prompt_version("lang"),
-                      Jsonb({"cat": "keep_ft_und", "action": "keep", "basis": "title_only", "rule_v": ai_judge.RULE_VERSION})))
-        assert api_ai_judge.candidates(conn, "lang") == [str(a)]
+        assert api_ai_judge.candidates(conn, "lang", det=det) == [str(b)]          # eser başına tek: özeti olan kayıt
+        # seçili modelin sonucu olan kayıt temsilci olur (4.1.11: model başına lang_votes)
+        conn.execute("""INSERT INTO lang_votes (record_id, detector, value, confidence, title, version, data)
+                        VALUES (%s, %s, 'en', 0.95, 'en', %s, %s)""",
+                     (a, det, ai_judge.prompt_version("lang"),
+                      Jsonb({"cat": "keep_ft_und", "action": "keep", "decision": "keep", "basis": "title_only",
+                             "rationale": "t", "rule_v": ai_judge.RULE_VERSION})))
+        assert api_ai_judge.candidates(conn, "lang", det=det) == [str(a)]
     st = client.get("/api/ai/judge/lang/status").json()
     assert st["candidates"] == 1 and st["suggested"] == 1 and st["pending"] == 0
     r = client.post("/api/ai/judge/lang/apply", json={"decision": "keep_ft_und"}).json()
@@ -272,4 +275,4 @@ def test_lang_ai_asks_once_per_work_and_applies_to_all(client, db, fake):
         labels = {x["record_id"]: x["label"] for x in conn.execute(
             "SELECT record_id, label FROM record_annotations WHERE kind = 'lang'")}
         assert labels == {a: "manual", b: "manual"}                       # eserin iki kaydına da
-        assert api_ai_judge.candidates(conn, "lang") == []
+        assert api_ai_judge.candidates(conn, "lang", det=det) == []

@@ -1324,6 +1324,45 @@ def _screen_cached(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = Fal
         return out
 
 
+PREPRINT_FIX_KEY = "fix:preprint_reason"   # app_state: 4.1.12 bakımı bir kez yapıldı
+
+
+def relabel_preprint_reasons() -> int:
+    """4.1.12 bir kez (açılışta, arka planda): ön elemede ön baskı ölçütü yayın türünden sonra denendiği için yalnızca ön
+    baskısı olan eserler "yayın türü" nedeniyle dışlanmıştı (PRISMA'da ön baskı satırı neredeyse boş). Ön baskı ölçütü açık
+    araştırmalarda bu otomatik dışlamaların nedeni "preprint" olur; kararın kendisi ve havuz değişmez, kullanıcı kararları
+    (by_user) dokunulmaz. Dönüş: nedeni değişen karar sayısı."""
+    n = 0
+    with db.connect() as conn:
+        if conn.execute("SELECT 1 FROM app_state WHERE key = %s", (PREPRINT_FIX_KEY,)).fetchone():
+            return 0
+        for pid in [r["id"] for r in conn.execute("SELECT id FROM research_projects")]:
+            _, rows = _load(conn, pid)
+            d = (rows.get("filter") or {}).get("data") or {}
+            crit = research.screen_criteria(d.get("criteria") if isinstance(d.get("criteria"), dict) else d)
+            try:
+                proto = research.effective_protocol((rows.get("question") or {}).get("data"), crit.get("overrides"))
+            except research.StepError:
+                continue
+            if "preprint" not in research.active_criteria(crit, proto):
+                continue
+            n += conn.execute(
+                """WITH pw AS (SELECT DISTINCT work_id FROM records WHERE is_preprint),
+                        only_pp AS (SELECT work_id FROM pw WHERE NOT EXISTS (
+                                      SELECT 1 FROM records x WHERE x.work_id = pw.work_id AND NOT x.is_preprint))
+                   UPDATE research_decisions d SET reason = 'preprint' FROM records r JOIN only_pp USING (work_id)
+                   WHERE d.record_id = r.id AND d.project_id = %s AND d.stage = 'auto' AND d.decision = 'exclude'
+                     AND d.reason = 'format' AND NOT d.by_user""", (pid,)).rowcount
+        conn.execute("INSERT INTO app_state (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                     (PREPRINT_FIX_KEY, json.dumps({"changed": n})))
+    if n:   # karar sayısı / zamanı değişmediği için imzalı önbellekler kendiliğinden yenilenmez
+        for c in (_counts_cache, _metrics_cache, _screen_cache, _stats_cache):
+            c.clear()
+        log_event("events", "research_preprint_relabel",
+                  f"Ön eleme: yalnızca ön baskısı olan {n} kaydın dışlama nedeni yayın türünden ön baskıya düzeltildi", {"changed": n})
+    return n
+
+
 def _screen(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = False) -> dict:
     """Ön eleme: eser başına neden (research.screen_work, tek kural) ve kullanıcının kararları (by_user) ile sayılar.
     keep_gold: altın setteki eserler elenecek olsa da havuzda tutulur (tamamlarken kullanıcı kararı olarak yazılır).
@@ -1558,7 +1597,11 @@ def ai_usage(conn, pid: int) -> list[dict]:
            UNION ALL
            SELECT j.kind, j.model, j.prompt_version, count(*) FROM ai_judgments j
            WHERE EXISTS (SELECT 1 FROM research_records rr WHERE rr.project_id = %s AND rr.record_id = j.record_id)
-           GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC""", (pid, pid)).fetchall()
+           GROUP BY 1, 2, 3
+           UNION ALL
+           SELECT 'lang', substr(v.detector, 4), v.version, count(*) FROM lang_votes v
+           WHERE v.detector LIKE 'ai:%%' AND EXISTS (SELECT 1 FROM research_records rr WHERE rr.project_id = %s AND rr.record_id = v.record_id)
+           GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC""", (pid, pid, pid)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2883,6 +2926,7 @@ def _flow_counts(conn, pid: int) -> dict:
                       max(dec.decision) FILTER (WHERE dec.stage = 'auto') AS a,
                       max(dec.decision) FILTER (WHERE dec.stage = 'lang') AS lg,
                       max(dec.decision) FILTER (WHERE dec.stage = 'topic') AS tp,
+                      max(dec.reason) FILTER (WHERE dec.stage = 'topic') AS tpr,
                       max(dec.decision) FILTER (WHERE dec.stage = 'sim') AS sm,
                       max(dec.decision) FILTER (WHERE dec.stage = 'ta') AS ta, max(dec.reason) FILTER (WHERE dec.stage = 'ta') AS tar,
                       max(dec.decision) FILTER (WHERE dec.stage = 'retrieval') AS rt,
@@ -2898,34 +2942,48 @@ def _flow_counts(conn, pid: int) -> dict:
                       in_sim AND sm IS DISTINCT FROM 'exclude' AND ta IS DISTINCT FROM 'exclude' AS in_rt,
                       in_sim AND sm IS DISTINCT FROM 'exclude' AND ta IS DISTINCT FROM 'exclude'
                         AND rt IS DISTINCT FROM 'exclude' AS in_ft
-               FROM s2)"""
+               FROM s2),
+        -- 4.1.13 ön eleme ölçütüyle aynı türden sonraki dışlamalar (research.CRITERION_MOVE): o ölçütün "taramadan önce
+        -- çıkarılan" satırında sayılır, sonraki kutulara girmez (x.mv)
+        x AS (SELECT st.*, CASE {{moves}} END AS mv FROM st)"""
+    conds = {"topic": "in_topic AND tp = 'exclude' AND tpr", "ta": "in_ta AND ta = 'exclude' AND tar",
+             "ft": "in_ft AND ft = 'exclude' AND ftr"}
+    base = base.replace("{moves}", " ".join(f"WHEN {conds[st]} = '{r}' THEN '{k}'"
+                                            for (st, r), k in research.CRITERION_MOVE.items()))
     c = dict(conn.execute(base + """
         SELECT count(*) AS works, count(*) FILTER (WHERE in_auto AND a = 'exclude') AS auto_excluded,
-               count(*) FILTER (WHERE in_topic) AS topic_pool,
+               count(*) FILTER (WHERE in_topic AND mv IS NULL) AS topic_pool,
                count(*) FILTER (WHERE in_lang AND lg = 'exclude') AS lang_excluded,
-               count(*) FILTER (WHERE in_topic AND tp = 'exclude') AS topic_excluded,
-               count(*) FILTER (WHERE in_sim AND sm = 'exclude') AS sim_excluded,
+               count(*) FILTER (WHERE in_topic AND tp = 'exclude' AND mv IS NULL) AS topic_excluded,
+               count(*) FILTER (WHERE in_sim AND sm = 'exclude' AND mv IS NULL) AS sim_excluded,
                count(*) FILTER (WHERE rl = 'exclude' AND rlr = 'retracted') AS rel_retracted,
                count(*) FILTER (WHERE rl = 'exclude' AND rlr = 'preprint_published') AS rel_preprint,
-               count(*) FILTER (WHERE in_ta) AS screened, count(*) FILTER (WHERE in_ta AND ta = 'exclude') AS screen_excluded,
-               count(*) FILTER (WHERE in_ta AND ta = 'maybe') AS screen_maybe,
-               count(*) FILTER (WHERE in_ta AND ta = 'include') AS screen_included,
-               count(*) FILTER (WHERE in_ta AND ta IS NULL) AS screen_undecided,
-               count(*) FILTER (WHERE in_rt) AS sought, count(*) FILTER (WHERE in_rt AND rt = 'exclude') AS not_retrieved,
-               count(*) FILTER (WHERE in_rt AND hasft) AS with_fulltext,
-               count(*) FILTER (WHERE in_ft) AS assessed, count(*) FILTER (WHERE in_ft AND ft = 'exclude') AS ft_excluded,
+               count(*) FILTER (WHERE in_ta AND mv IS NULL) AS screened,
+               count(*) FILTER (WHERE in_ta AND ta = 'exclude' AND mv IS NULL) AS screen_excluded,
+               count(*) FILTER (WHERE in_ta AND ta = 'maybe' AND mv IS NULL) AS screen_maybe,
+               count(*) FILTER (WHERE in_ta AND ta = 'include' AND mv IS NULL) AS screen_included,
+               count(*) FILTER (WHERE in_ta AND ta IS NULL AND mv IS NULL) AS screen_undecided,
+               count(*) FILTER (WHERE in_rt AND mv IS NULL) AS sought,
+               count(*) FILTER (WHERE in_rt AND rt = 'exclude' AND mv IS NULL) AS not_retrieved,
+               count(*) FILTER (WHERE in_rt AND hasft AND mv IS NULL) AS with_fulltext,
+               count(*) FILTER (WHERE in_ft AND mv IS NULL) AS assessed,
+               count(*) FILTER (WHERE in_ft AND ft = 'exclude' AND mv IS NULL) AS ft_excluded,
                count(*) FILTER (WHERE in_ft AND ft = 'include') AS included,
                count(*) FILTER (WHERE in_ft AND ft IS NULL) AS ft_undecided,
                count(*) FILTER (WHERE in_ft AND ft IS DISTINCT FROM 'exclude') AS remaining
-        FROM st""", (pid, pid)).fetchone())
-    reasons = {"ta": {}, "ft": {}}
+        FROM x""", (pid, pid)).fetchone())
+    reasons = {"ta": {}, "ft": {}, "mv": {}}
     for r in conn.execute(base + """
-            SELECT 'ta' AS st, COALESCE(tar, 'other') AS reason, count(*) AS n FROM st WHERE in_ta AND ta = 'exclude' GROUP BY 2
+            SELECT 'ta' AS st, COALESCE(tar, 'other') AS reason, count(*) AS n FROM x
+            WHERE in_ta AND ta = 'exclude' AND mv IS NULL GROUP BY 2
             UNION ALL
-            SELECT 'ft', COALESCE(ftr, 'other'), count(*) FROM st WHERE in_ft AND ft = 'exclude' GROUP BY 2""", (pid, pid)):
+            SELECT 'ft', COALESCE(ftr, 'other'), count(*) FROM x WHERE in_ft AND ft = 'exclude' AND mv IS NULL GROUP BY 2
+            UNION ALL
+            SELECT 'mv', mv, count(*) FROM x WHERE mv IS NOT NULL GROUP BY 2""", (pid, pid)):
         reasons[r["st"]][r["reason"]] = r["n"]
     c["screen_reasons"] = dict(sorted(reasons["ta"].items(), key=lambda x: -x[1]))
     c["ft_reasons"] = dict(sorted(reasons["ft"].items(), key=lambda x: -x[1]))
+    c["moved"] = reasons["mv"]
     return c
 
 
@@ -2955,14 +3013,18 @@ def _prisma(conn, pid: int, rows: dict) -> dict:
     # dahil), ön baskı (yayımlanmış sürümü olan + yalnızca ön baskı), tarih, çalışma türü, yayın türü (l); Tarama = m.
     # konu özelinde tarama (derlemeler dahil) + p. başlık-özet; Uygunluk = r / s.
     ar = dict(reasons_auto)
-    dup = int(g.get("duplicates_removed") or 0) + merged_later
+    mv = c["moved"]
+    for (st, r), _k in research.CRITERION_MOVE.items():   # anahtar kelime taramasının derlemeleri yayın türü satırında
+        if st == "topic":
+            reasons_topic.pop(r, None)
+    dup = int(g.get("duplicates_removed") or 0) + merged_later + mv.get("duplicates", 0)
     sets = int(g.get("removed_by_intersect") or 0) + int(g.get("removed_by_exclude") or 0)
     # dil: m. Dil tespiti aşaması (lang) + 2.6.9 öncesi otomatik elemenin dil nedeni
     # 4.1.2 h. ön eleme geri çekilmiş yayınları ve bildirimleri de dışlar (aşama auto)
     removed = {"duplicates": dup, "retracted": c["rel_retracted"] + ar.pop("retracted", 0) + ar.pop("notice", 0),
-               "language": ar.pop("language", 0) + c["lang_excluded"],
+               "language": ar.pop("language", 0) + c["lang_excluded"] + mv.get("language", 0),
                "preprints": c["rel_preprint"] + ar.pop("preprint", 0), "date": ar.pop("year", 0),
-               "format": ar.pop("format", 0), "search_sets": sets}
+               "format": ar.pop("format", 0) + mv.get("format", 0), "search_sets": sets}
     removed["other"] = sum(ar.values())
     removed_total = sum(removed.values())
     return {
@@ -3007,7 +3069,7 @@ def _stats_sig(conn, pid: int) -> tuple:
                   (SELECT max(updated_at) FROM research_steps WHERE project_id = %s) AS st,
                   (SELECT count(*) FROM fulltexts) AS f, (SELECT count(*) FROM works) AS w,
                   (SELECT max(id) FROM records) AS m""", (pid,) * 5).fetchone()
-    return tuple(r.values())
+    return (*r.values(), research.PRISMA_RULE)
 
 
 @router.get("/api/research/{pid}/pool")
@@ -3105,24 +3167,33 @@ def research_prisma(pid: int):
     def run():
         with db.connect() as conn:
             _, rows = _load(conn, pid)
-            pr = _prisma(conn, pid, rows)
-            cte = _rep_cte("ft")
-            inc = f"""WITH {cte}, inc AS (SELECT cand.* FROM cand JOIN dec ON dec.work_id = cand.work_id
-                      AND dec.stage = 'ft' AND dec.decision = 'include')"""
-            by_year = [dict(r) for r in conn.execute(f"""{inc} SELECT r.year AS value, count(*) AS n FROM inc
-                        JOIN records r ON r.id = inc.rid WHERE r.year IS NOT NULL GROUP BY 1 ORDER BY 1""", (pid, pid))]
-            by_journal = [dict(r) for r in conn.execute(f"""{inc} SELECT r.container AS value, count(*) AS n FROM inc
-                          JOIN records r ON r.id = inc.rid WHERE COALESCE(r.container, '') <> '' GROUP BY 1
-                          ORDER BY 2 DESC, 1 LIMIT 10""", (pid, pid))]
-            by_type = [dict(r) for r in conn.execute(f"""{inc} SELECT COALESCE(r.type_label, '—') AS value, count(*) AS n
-                       FROM inc JOIN records r ON r.id = inc.rid GROUP BY 1 ORDER BY 2 DESC""", (pid, pid))]
-            by_source = [dict(r) for r in conn.execute(f"""{inc} SELECT y.source AS value, count(DISTINCT inc.work_id) AS n
-                         FROM inc JOIN records y ON y.work_id = inc.work_id GROUP BY 1 ORDER BY 2 DESC""", (pid, pid))]
-        return {"prisma": pr, "by_year": by_year, "by_journal": by_journal, "by_type": by_type, "by_source": by_source}
+            sig = _stats_sig(conn, pid)
+
+            def compute():   # sağ bölmeyle aynı kalıcı önbellek (4.1.13; büyük araştırmada istek başına ~1 dk)
+                db.apply_tuning(conn)
+                return _prisma(conn, pid, rows) if rows.get("merge") else None
+            pr = _saved(f"research_stats:{pid}", sig, compute) or _prisma(conn, pid, rows)
+
+            def analyses():   # dahil edilen eserlerin özetleri (aynı imzayla kalıcı önbellek)
+                cte = _rep_cte("ft")
+                inc = f"""WITH {cte}, inc AS (SELECT cand.* FROM cand JOIN dec ON dec.work_id = cand.work_id
+                          AND dec.stage = 'ft' AND dec.decision = 'include')"""
+                by_year = [dict(r) for r in conn.execute(f"""{inc} SELECT r.year AS value, count(*) AS n FROM inc
+                            JOIN records r ON r.id = inc.rid WHERE r.year IS NOT NULL GROUP BY 1 ORDER BY 1""", (pid, pid))]
+                by_journal = [dict(r) for r in conn.execute(f"""{inc} SELECT r.container AS value, count(*) AS n FROM inc
+                              JOIN records r ON r.id = inc.rid WHERE COALESCE(r.container, '') <> '' GROUP BY 1
+                              ORDER BY 2 DESC, 1 LIMIT 10""", (pid, pid))]
+                by_type = [dict(r) for r in conn.execute(f"""{inc} SELECT COALESCE(r.type_label, '—') AS value, count(*) AS n
+                           FROM inc JOIN records r ON r.id = inc.rid GROUP BY 1 ORDER BY 2 DESC""", (pid, pid))]
+                by_source = [dict(r) for r in conn.execute(f"""{inc} SELECT y.source AS value, count(DISTINCT inc.work_id) AS n
+                             FROM inc JOIN records y ON y.work_id = inc.work_id GROUP BY 1 ORDER BY 2 DESC""", (pid, pid))]
+                return {"by_year": by_year, "by_journal": by_journal, "by_type": by_type, "by_source": by_source}
+            an = _saved(f"research_prisma_inc:{pid}", sig, analyses)
+        return {"prisma": pr, **an}
     return _db_call(run)
 
 
-REMOVED_TR = {"duplicates": "Mükerrer kayıtlar", "retracted": "Geri çekilmiş yayınlar", "language": "Dil (İngilizce dışı)",
+REMOVED_TR = {"duplicates": "Mükerrer kayıtlar", "retracted": "Geri çekilmiş yayınlar / düzeltme ve itiraz bildirimleri", "language": "Dil (İngilizce dışı)",
               "preprints": "Ön baskılar (yayımlanmış sürümü olan / yalnızca ön baskı)", "date": "Yayın yılı aralığı dışında",
               "format": "Yayın türü uygun değil",
               "search_sets": "Arama kümesi işlemleri (kesişim / fark)", "other": "Diğer nedenler"}
@@ -3151,7 +3222,7 @@ def research_prisma_csv(pid: int):
         rows += [("Tanımlama (bilgi)", reasons.get(k, k), n) for k, n in info["uncertain"].items()]
     rows += [("Tarama", "Taranan kayıtlar", d["records_screened"]),
              ("Tarama", "Dışlanan kayıtlar (toplam)", d["screening_excluded"]),
-             ("Tarama", "Anahtar kelime taramasında dışlanan (derlemeler dahil)", d["topic_excluded"]),
+             ("Tarama", "Anahtar kelime taramasında dışlanan", d["topic_excluded"]),
              ("Tarama", "Konu benzerliğinde dışlanan (yapay zekâ, onaylı)", d.get("sim_excluded", 0))]
     rows += [("Tarama", f"Anahtar kelime taraması nedeni: {reasons.get(k, k)}", n) for k, n in d["topic_reasons"].items()]
     rows += [("Tarama", "Başlık ve özet taramasında dışlanan", d["screen_excluded"])]

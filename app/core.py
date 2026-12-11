@@ -883,7 +883,7 @@ class ScanJob:
               "maintenance": "Tablo bakımı",
               "multi_search": "Literatür taraması", "retraction_watch": "Retraction Watch güncelleme",
               "enrich_ids": "Kimlik ve kurum bilgilerini tamamlama",
-              "lang_detect": "Dil tespiti ve doğrulaması", "research_prep": "Araştırmanın ön işlemi",
+              "lang_detect": "Dil tespiti ve doğrulaması", "lang_votes": "Dil tespiti: hızlı modeller", "research_prep": "Araştırmanın ön işlemi",
               "search_index": "Arama dizini (anahtar kelime taraması)", "research_files": "Tam metin dosyalarını eşleştirme",
               "ai_screen": "Yapay zekâ tarama önerileri", "ai_judge": "Yapay zekâ karar önerileri",
               "topic_sim": "Konu benzerliği (yapay zekâ)", "kw_rank": "Bilgisiz eserlerin sıralaması (anahtar kelime taraması)", "backup": "Yedek alma", "restore": "Yedekten geri yükleme"}
@@ -891,7 +891,7 @@ class ScanJob:
              "link_all": "/duplicates#merged", "citations": "/citations", "citation_import": "/citations",
              "refresh_searches": "/library", "maintenance": "/admin#settings/maintenance",
              "multi_search": "/", "retraction_watch": "/relations",
-             "enrich_ids": "/library", "lang_detect": "/language",
+             "enrich_ids": "/library", "lang_detect": "/language", "lang_votes": "/language",
              "research_prep": "/research", "search_index": "/research",
              "research_files": "/research", "ai_screen": "/research", "topic_sim": "/research", "kw_rank": "/research", "backup": "/admin#backup", "restore": "/admin#backup",
              "ai_judge": "/research"}

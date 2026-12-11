@@ -40,6 +40,7 @@ import api_research
 import api_research_ai
 import api_topic_sim
 import api_ai_judge
+import api_languages
 import catalog
 from api_fulltext import _start_enrich_job, _start_fetch_job
 from core import (
@@ -249,6 +250,14 @@ def _lang_indexes():
         print(f"Kaynak dili dizinleri kurulamadı: {e}", flush=True)
 
 
+def _preprint_relabel():
+    """4.1.12 bir kez: yalnızca ön baskısı olan eserlerin ön eleme nedeni (api_research.relabel_preprint_reasons)."""
+    try:
+        api_research.relabel_preprint_reasons()
+    except Exception as e:
+        print(f"Ön baskı nedenleri düzeltilemedi: {e}", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(_app):
     if db.configured:
@@ -256,6 +265,7 @@ async def lifespan(_app):
         threading.Thread(target=resume_interrupted_jobs, daemon=True).start()
         threading.Thread(target=_warm_facets, daemon=True).start()
         threading.Thread(target=_lang_indexes, daemon=True).start()
+        threading.Thread(target=_preprint_relabel, daemon=True).start()
     try:
         fulltext_store.ensure_layout()
     except OSError as e:
@@ -270,7 +280,7 @@ async def lifespan(_app):
 app = FastAPI(title="Kasghar", version=__version__, lifespan=lifespan)
 # Sıra önemlidir: sabit yollar (ör. /api/jobs/active) değişkenli yollardan (/api/jobs/{job_id}) önce
 for _module in (api_search, api_records, api_admin, api_import, api_fulltext, api_duplicates, api_citations, api_multi,
-                api_analysis, api_research, api_research_ai, api_topic_sim, api_ai_judge, api_ai):
+                api_analysis, api_research, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
     app.include_router(_module.router)
 
 

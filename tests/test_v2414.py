@@ -114,7 +114,9 @@ def test_topic_reviews_and_candidate_index(client, db, fake):
     r = complete_topic(client, pid, q, exclude_reviews=True)
     assert _steps(r)["topic_screen"]["data"]["counts"]["reasons"] == {"topic_review": 2} and r["current"] == "edit"
     p = client.get(f"/api/research/{pid}/prisma").json()["prisma"]
-    assert p["removed_before"].get("date") == 1 and p["topic_reasons"] == {"topic_review": 2} and p["automation_excluded"] == 3   # 2.6.8
+    # 4.1.13: derlemeler PRISMA'da yayın türü satırında (taramadan önce çıkarılan), konu taramasında değil
+    assert p["removed_before"].get("date") == 1 and p["removed_before"].get("format") == 2 and p["topic_reasons"] == {}
+    assert p["topic_excluded"] == 0 and p["automation_excluded"] == 1
 
 
 def _to_access(client, db, fake, items):

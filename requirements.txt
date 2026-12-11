@@ -3,6 +3,10 @@ uvicorn==0.34.0
 psycopg[binary]==3.2.3
 langdetect==1.0.9
 fasttext-predict==0.9.2.4
+# 4.1.11 kısa metinde dil tespiti: MillID (ONNX; millid paketi Dockerfile'da --no-deps) ve Lingua
+numpy==2.5.5
+onnxruntime==1.32.0
+lingua-language-detector==2.2.0
 python-multipart==0.0.20
 pypdf==5.1.0
 cryptography==44.0.0

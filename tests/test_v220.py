@@ -94,11 +94,12 @@ def test_language_report_and_manual_choice(client, db, fake, wait):
     r = client.get("/api/languages/report").json()
     assert r["differs_works"] == 1 and r["corrected"] == 1 and r["filled"] == 1 and r["unknown"] == 1
     assert r["unchecked"] == 0 and r["agree"] == 1
-    lst = client.get("/api/languages/list", params={"kind": "differs"}).json()
-    assert lst["total"] == 1 and lst["items"][0]["declared"] == "en" and lst["items"][0]["detected"] == "de"
-    rid = lst["items"][0]["id"]
+    lst = client.post("/api/languages/compare", json={"kind": "differs"}).json()   # 4.1.11 eser başına karşılaştırma
+    x = lst["items"][0]
+    assert lst["total"] == 1 and x["cells"]["source"]["list"] == ["en"] and x["cells"]["fasttext"]["v"] == "de"
+    rid = x["rid"]
     # elle kaynağın dilini seç: kalıcı (yeniden arama ve yeni dil tespiti değiştirmez)
-    assert client.post("/api/languages/set", json={"record_ids": [rid], "choice": "source"}).json()["changed"] == 1
+    assert client.post("/api/languages/decide", json={"rids": [rid], "source": "source"}).json()["changed"] == 1
     assert _languages(db)["es"] == "en"
     fake.reset(items)
     run_search(client)
@@ -108,10 +109,10 @@ def test_language_report_and_manual_choice(client, db, fake, wait):
     assert r["manual"] == 1 and r["corrected"] == 0 and r["differs_works"] == 1
     assert client.get("/api/records", params={"lang_check": "manual"}).json()["total"] == 1
     # otomatik sonuca dön
-    client.post("/api/languages/set", json={"record_ids": [rid], "choice": "reset"})
+    client.post("/api/languages/decide", json={"rids": [rid], "source": "reset"})
     assert _languages(db)["es"] == "de"
-    assert client.post("/api/languages/set", json={"record_ids": [rid], "choice": "code", "code": "??"}).status_code == 422
-    client.post("/api/languages/set", json={"record_ids": [rid], "choice": "code", "code": "fra"})
+    assert client.post("/api/languages/decide", json={"rids": [rid], "source": "code", "code": "??"}).status_code == 422
+    client.post("/api/languages/decide", json={"rids": [rid], "source": "code", "code": "fra"})
     assert _languages(db)["es"] == "fr"
 
 

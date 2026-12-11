@@ -262,34 +262,6 @@ def lang_report():
     return {**_db_call(db.lang_report), "model": lang.model_name()}
 
 
-@router.get("/api/languages/list")
-def lang_list(kind: Literal["differs", "open", "unknown", "corrected", "manual", "filled", "mixed", "ai", "unsupported",
-                            "excluded"] = "open",
-              q: str | None = Query(None, max_length=200), page: int = Query(1, ge=1),
-              page_size: int = Query(50, ge=1, le=200), ai_cat: str | None = Query(None, max_length=40),
-              ai_basis: str | None = Query(None, pattern="^(title_only|title_abstract)$")):
-    return _db_call(lambda: db.lang_list(kind, (q or "").strip() or None, page, page_size, ai_cat, ai_basis))
-
-
-class LangSet(BaseModel):
-    record_ids: list[int] = Field(..., min_length=1, max_length=MAX_SELECT_IDS)
-    choice: Literal["source", "detected", "code", "reset"]
-    code: str | None = Field(None, max_length=8)
-
-
-@router.post("/api/languages/set")
-def lang_set(req: LangSet):
-    """Elle dil kararı: kaynağın dili, tespit edilen dil ya da verilen kod; reset otomatik sonuca döner."""
-    import lang
-    if req.choice == "code" and not lang.normalize(req.code):
-        raise HTTPException(422, "Geçerli bir dil kodu yazın (ör. en, tr, de).")
-    n = _db_call(lambda: db.set_language(req.record_ids, req.choice, req.code))
-    log_event("events", "language_set", f"Dil elle düzeltildi: {len(req.record_ids)} kayıt ({req.choice}"
-              + (f": {req.code}" if req.code else "") + f"), {n} kaydın dili değişti",
-              {"records": req.record_ids[:200], "choice": req.choice, "code": req.code})
-    return {"changed": n}
-
-
 def _enrich_job(job_id: str) -> EnrichJob:
     job = enrich_jobs.get(job_id)
     if not job:

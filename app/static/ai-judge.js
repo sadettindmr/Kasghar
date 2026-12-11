@@ -28,7 +28,11 @@ function aiCount(v, open) {
 }
 function aiJudge(kind, opts = {}) {
   const rid = opts.researchId || null;
-  const q = rid ? `?research_id=${rid}` : "";
+  // 4.1.11 dilde seçili model: Görev yönlendirme'deki dil satırının üç modelinden biri ya da yerleşik model (MillID,
+  // Lingua: builtin, yapay zekâ değil; seçilince onunla tarama alanı gösterilir)
+  let sel = null, builtin = false;
+  const aiSel = () => (builtin ? null : sel);
+  const qs = (extra = {}) => { const p = new URLSearchParams(); if (rid) p.set("research_id", rid); if (aiSel() && kind === "lang") p.set("provider", aiSel()); for (const [k, v] of Object.entries(extra)) if (v != null && v !== "") p.set(k, v); const s = String(p); return s ? `?${s}` : ""; };
   const WORD = { confirm: "Onayla", dismiss: "Reddet", same: "Aynı eser", different: "Mükerrer değil", unsure: "Kararsız", und: "Belirlenemedi", undecided: "Belirlenemedi" };
   const CLS = { confirm: "ok", same: "ok", dismiss: "err", different: "err" };
   const BASIS = { title_only: "Yalnızca başlıktan", title_abstract: "Başlık ve özetten" };
@@ -62,10 +66,10 @@ function aiJudge(kind, opts = {}) {
   }
   async function tags(keys) {
     if (!keys.length) return {};
-    try { return (await api(`/api/ai/judge/${kind}/items?keys=${encodeURIComponent(keys.join(","))}`)).items; } catch { return {}; }
+    try { return (await api(`/api/ai/judge/${kind}/items${qs({ keys: keys.join(",") })}`)).items; } catch { return {}; }
   }
   async function applyOne(key, action) {
-    try { const r = await api(`/api/ai/judge/${kind}/apply`, { keys: [String(key)], research_id: rid, action: action || null }); toast("ok", t(`Öneri uygulandı (${nf.format(r.changed)}).`)); load(); opts.onApplied?.(); }
+    try { const r = await api(`/api/ai/judge/${kind}/apply`, { keys: [String(key)], research_id: rid, action: action || null, provider: aiSel() }); toast("ok", t(`Öneri uygulandı (${nf.format(r.changed)}).`)); load(); opts.onApplied?.(); }
     catch (err) { toast("err", err.message); }
   }
   // sınıf × dayanak sayıları (güven ≥ %90 olanlar parantezde); dilde hücre tıklanınca liste o kayıtlara geçer
@@ -154,7 +158,7 @@ function aiJudge(kind, opts = {}) {
         if (!(await confirmDialog({ title: t("Yapay zekâ önerilerini uygula"), confirmText: verb, danger: act.value === "exclude",
           message: t(`“${catLabel(c)}” sınıfındaki (${conf.selectedOptions[0].textContent}) ${nf.format(num())} kayda “${act.selectedOptions[0].textContent}” uygulanacak. Dışla desteklenmeyen dil olarak işaretler (geri alınabilir); Tut kaydın dilini İngilizce olarak kaydeder. Önce bir örneği listeden denetleyin.`) }))) return;
         app.disabled = true;
-        try { const r = await api("/api/ai/judge/lang/apply", { decision: c, action: act.value, ...aiConfBody(conf.value), research_id: rid }); toast("ok", t(`${nf.format(r.changed)} kayda uygulandı.`)); load(); opts.onApplied?.(); }
+        try { const r = await api("/api/ai/judge/lang/apply", { decision: c, action: act.value, ...aiConfBody(conf.value), research_id: rid, provider: aiSel() }); toast("ok", t(`${nf.format(r.changed)} kayda uygulandı.`)); load(); opts.onApplied?.(); }
         catch (err) { toast("err", err.message); app.disabled = false; }
       });
       const lbl = el("button", { type: "button", class: "link small ai-cat-link", text: catLabel(c) });
@@ -167,7 +171,7 @@ function aiJudge(kind, opts = {}) {
       el("thead", {}, el("tr", {}, el("th", { text: t("Yapay zekâ önerisi") }), el("th", { text: t("Yalnızca başlıktan") }),
         el("th", { text: t("Başlık ve özetten") }), el("th", { text: t("Toplam") }), el("th", { text: t("Sınıf için karar") }))),
       el("tbody", {}, ...rows)),
-      el("p", { class: "hint", text: t("Parantezde güveni %90 ve üstü olanlar (tıklayınca yalnızca onlar listelenir; pencerede güveni %90'ın altında kalanları da süzebilirsiniz). Her sınıf için önerilen eylem seçili gelir; değiştirebilirsiniz. Sınıfın adına ya da sayısına tıklayınca kayıtlar listelenir; listede her kaydı tek tek de tutabilir ya da dışlayabilirsiniz (Dil tespiti).") }));
+      el("p", { class: "hint", text: t("Parantezde güveni %90 ve üstü olanlar (tıklayınca yalnızca onlar listelenir; pencerede güveni %90'ın altında kalanları da süzebilirsiniz). Her sınıf için önerilen eylem seçili gelir; değiştirebilirsiniz. Sınıfın adına ya da sayısına tıklayınca kayıtlar bir pencerede listelenir; orada önerileri tek tek seçebilirsiniz.") }));
   }
   // ilişki önerilerinde yapay zekânın ölçütleri (istem: ai_judge.py > system("relation") ve REL_CHECKS)
   function relCriteria() {
@@ -187,12 +191,13 @@ function aiJudge(kind, opts = {}) {
     const p = new URLSearchParams({ cat: c });
     if (b) p.set("basis", b);
     if (rid) p.set("research_id", rid);
+    if (aiSel() && kind === "lang") p.set("provider", aiSel());
     aiRecordsDialog(catLabel(c) + (b ? ` · ${t(BASIS[b])}` : ""), `/api/ai/judge/${kind}/records?${p}`, (x) => tag(x.judgment), { conf }, pickApply);
   }
   // 4.1.9 pencerede tek tek seçip uygulama (yalnızca uygulanabilir öneriler: kararsız / belirlenemeyen / "karar sizin" hariç)
   const pickApply = {
     can: (x) => x.judgment && !["unsure", "und", "undecided", "review"].includes(x.judgment.decision),
-    run: (keys) => api(`/api/ai/judge/${kind}/apply`, { keys: keys.map(String), research_id: rid }),
+    run: (keys) => api(`/api/ai/judge/${kind}/apply`, { keys: keys.map(String), research_id: rid, provider: aiSel() }),
     onDone: () => { load(); opts.onApplied?.(); },
   };
   // açık bir açılır liste / kutu varken (kullanıcı seçim yaparken) yoklamayla yeniden çizilmez; odak çıkınca çizilir
@@ -200,9 +205,70 @@ function aiJudge(kind, opts = {}) {
   box.addEventListener("focusout", () => setTimeout(() => {
     if (pending && !box.contains(document.activeElement)) { const x = pending; pending = null; draw(x); }
   }, 0));
+  // dilde model seçimi: Görev yönlendirme'deki dil kararı satırının (en çok) üç modeli; seçilen modelle bu kapsamda
+  // (araştırma / kütüphane) yapılmış son tarama
+  const choiceText = (m) => (m.slot ? `${t(`Model ${m.slot}`)}: ` : "") + m.model
+    + (m.builtin ? ` (${t("yerleşik")})` : m.cloud ? ` (${t("bulut")})` : "");
+  function modelRow(st) {
+    if (!st.model_choices.some((x) => x.id === sel)) sel = st.selected || st.model_choices[0]?.id || null;
+    const s = el("select", { id: "aiLangModel", "aria-label": t("Model") }, ...st.model_choices.map((m) =>
+      el("option", { value: m.id, text: choiceText(m), selected: m.id === sel })));
+    s.disabled = running;
+    s.addEventListener("change", () => { sel = s.value; builtin = !!st.model_choices.find((x) => x.id === sel)?.builtin; opts.onModel?.(sel); load(); });
+    const m = st.model_choices.find((x) => x.id === sel) || st.model_choices[0];
+    const when = m?.last_scan ? new Date(m.last_scan).toLocaleString(LANG) : null;
+    const scope = rid ? "Bu araştırmada bu modelle son tarama" : "Kütüphanede bu modelle son tarama";
+    return el("div", { class: "rs-gap-edit ai-model-row" }, el("label", { for: "aiLangModel", text: t("Model") }), s,
+      el("span", { class: "hint", text: when ? `${t(scope)}: ${when}` : t("Önceden taranmadı") }),
+      el("a", { class: "hint", href: "/admin#settings/ai", text: t("Modelleri değiştir") }));
+  }
+  // yerleşik model (MillID, Lingua) seçiliyse: bu kapsamdaki (araştırmanın havuzu / karar bekleyenler) taranmamış eserler
+  // ve tarama düğmesi; sonuçlar Karşılaştırma tablosunda modelin sütununda
+  function builtinPanel(m) {
+    const wrap = el("div", {}, el("p", { class: "hint", text: t("Yükleniyor…") }));
+    const body = { kind: rid ? "all" : "pending", research_id: rid, detectors: [m.id] };
+    (async () => {
+      let s;
+      try { s = await api("/api/languages/votes/status", body); } catch (err) { wrap.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      const go = el("button", { type: "button", class: "small", text: t(`${m.name} ile tara (${nf.format(s.missing)} eser)`), disabled: !s.missing });
+      const prog = el("div", { class: "msg task-progress", hidden: true });
+      // 4.2.0 görev bitince panel yeniden çizilir (sayılar güncellenir); sürerken yoklama paneli silmez (draw)
+      const follow = async (job) => { go.disabled = true; await followTaskBox(job, prog); delete box.dataset.builtin; await load(); opts.onApplied?.(); };
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        prog.hidden = false;
+        prog.replaceChildren(el("span", { class: "hint", text: t("Görev başlatılıyor…") }));
+        try { const r = await api("/api/languages/votes/run", body); follow(r.task); }
+        catch (err) { toast("err", err.message); go.disabled = false; prog.hidden = true; }
+      });
+      wrap.replaceChildren(el("p", { class: "hint", text: rid
+        ? t(`Bu araştırmanın havuzundaki ${nf.format(s.works)} eserden ${nf.format(s.missing)} eser ${m.name} ile taranmadı.`)
+        : t(`Karar bekleyen ${nf.format(s.works)} eserden ${nf.format(s.missing)} eser ${m.name} ile taranmadı.`) }),
+        el("div", { class: "rs-gap-edit" }, go), prog);
+      if (s.task) follow(s.task);
+    })();
+    return wrap;
+  }
   function draw(st) {
     const ae = document.activeElement;
     if (box.contains(ae) && /^(SELECT|INPUT|TEXTAREA)$/.test(ae.tagName)) { pending = st; return; }
+    if (kind === "lang" && st.model_choices?.length) {
+      if (!st.model_choices.some((x) => x.id === sel)) sel = st.selected || st.model_choices[0].id;
+      const m = st.model_choices.find((x) => x.id === sel);
+      builtin = !!m?.builtin;
+      if (builtin) {
+        // aynı yerleşik modelin paneli zaten çiziliyse yeniden çizme: düğme ve ilerleme çubuğu silinmesin
+        if (box.dataset.builtin === m.id) return;
+        box.dataset.builtin = m.id;
+        const open = box.open;
+        box.replaceChildren(el("summary", { text: t("Yapay zekâ önerileri") }),
+          el("p", { class: "hint", text: t("Yerleşik model bu bilgisayarda çalışır, internete bağlanmaz. Başlığın ve özetin dilini olasılıkla verir; sonuç aşağıdaki Karşılaştırma ve toplu karar tablosunda kendi sütununda görünür, geçerli dili oradan toplu kaydedersiniz.") }),
+          modelRow(st), builtinPanel(m));
+        box.open = open;
+        return;
+      }
+    }
+    delete box.dataset.builtin;
     cats = st.cats || {};
     const open = box.open || st.task?.state === "running";
     const p = st.provider;
@@ -214,6 +280,7 @@ function aiJudge(kind, opts = {}) {
     }
     items.push(el("p", { class: "hint", text: [t(`Sağlayıcı: ${p.name} · ${p.model}`), p.cloud ? t("bulut") : t("yerel (veri bilgisayardan çıkmaz)"),
       p.rpd != null ? t(`bugün ${nf.format(p.used_today)} / ${nf.format(p.rpd)} istek`) : t(`bugün ${nf.format(p.used_today)} istek`)].join(" · ") }));
+    if (kind === "lang" && st.model_choices?.length) items.push(modelRow(st));
     const task = st.task;
     running = task?.state === "running";
     const spi = st.speed?.sec || 0;
@@ -263,7 +330,7 @@ function aiJudge(kind, opts = {}) {
         if (!(await confirmDialog({ title: t("Yapay zekâ önerilerini hazırla"), confirmText: t("Başlat"),
           message: t(`${nf.format(n)} öğe sorulacak (${p.name} · ${p.model}). Tahmini süre: ~${aiDuration(n * spi)} (öğe başına ~${spi.toFixed(1)} sn, ${st.speed?.measured ? "bu bilgisayarda ölçülen" : "varsayılan; ilk istekten sonra ölçülür"}). Görev arka planda çalışır ve kaldığı yerden sürer: istediğiniz zaman durdurup sonra devam edebilirsiniz; uygulama ya da bilgisayar yeniden başlarsa görev yarıda kalır, “Kaldığı yerden devam et” ile sürdürülür.`) }))) return;
         go.disabled = true;
-        try { const r = await api(`/api/ai/judge/${kind}`, { limit: lim.value ? Number(lim.value) : null, batch: Number(batch.value) || null, research_id: rid }); draw({ ...st, task: r.task }); watch(); }
+        try { const r = await api(`/api/ai/judge/${kind}`, { limit: lim.value ? Number(lim.value) : null, batch: Number(batch.value) || null, research_id: rid, provider: aiSel() }); draw({ ...st, task: r.task }); watch(); }
         catch (err) { toast("err", err.message); go.disabled = false; }
       });
       if (st.skipped) items.push(el("p", { class: "hint", text: t(`Yapay zekâya gönderilmeyenler: kaynağın bildirdiği dil İngilizce ${nf.format(st.skipped.src_en)} · kaynağın bildirdiği dil İngilizce dışı ${nf.format(st.skipped.src_other)} · elle seçilen ${nf.format(st.skipped.manual)} · desteklenmeyen dil olarak dışlanan ${nf.format(st.skipped.excluded)} eser.`) }));
@@ -309,9 +376,24 @@ function aiJudge(kind, opts = {}) {
     }
     box.replaceChildren(...items.filter(Boolean)); box.open = open;
   }
+  let shown = false;   // 4.1.13 dilde model menüsü ağır sayımı beklemeden (hafif uç) bir kez önce çizilir
   async function load() {
     let st;
-    try { st = await api(`/api/ai/judge/${kind}/status${q}`); } catch (err) { box.replaceChildren(el("summary", { text: t("Yapay zekâ önerileri") }), el("p", { class: "msg err", text: err.message })); return null; }
+    // 4.2.0 yerleşik model seçiliyse yapay zekâ öneri sayımı (ağır durum ucu) hiç istenmez: panel hafif uçla çizilir
+    if (kind === "lang" && (!shown || builtin)) {
+      const first = !shown;
+      shown = true;
+      try {
+        const m = await api(`/api/ai/judge/lang/models${qs()}`);
+        if (m.model_choices?.length) {
+          if (!m.model_choices.some((x) => x.id === sel)) sel = m.selected || m.model_choices[0].id;
+          if (m.model_choices.find((x) => x.id === sel)?.builtin) { draw(m); return m; }
+          if (first) box.replaceChildren(el("summary", { text: t("Yapay zekâ önerileri") }), el("p", { class: "hint", text: t(HELP) }), aiCheckNote(),
+            modelRow(m), el("p", { class: "hint", text: t("Öneriler sayılıyor…") }));
+        }
+      } catch { /* durum isteği hatayı gösterir */ }
+    }
+    try { st = await api(`/api/ai/judge/${kind}/status${qs()}`); } catch (err) { box.replaceChildren(el("summary", { text: t("Yapay zekâ önerileri") }), el("p", { class: "msg err", text: err.message })); return null; }
     draw(st);
     return st;
   }
@@ -326,7 +408,7 @@ function aiJudge(kind, opts = {}) {
     }, 3000);
   }
   load().then((st) => { if (st?.task?.state === "running") watch(); });
-  return { node: box, load, tags, tag, applyOne };
+  return { node: box, load, tags, tag, applyOne, model: () => aiSel() };
 }
 
 // Desteklenmeyen dil (yalnızca İngilizce). Kaynağın bildirdiği dili İngilizce olmayan kayıtlar tek

@@ -60,17 +60,21 @@ def test_english_only_flow(client, db, fake):
     # l: fastText yalnızca kaynakta dili olmayan eserlerde (3 ve 4); İngilizce (1) ve elenen (2) taranmaz
     client.post(f"/api/research/{pid}/prep/lang")
     _wait(client, pid)
+    client.post("/api/ai/providers", json={"values": {"preset": "ollama", "model": "m"}})
+    det = api_ai_judge.det_key(api_ai_judge._provider("lang"))
     with db.connect() as conn:
         checked = {r["record_id"] for r in conn.execute("SELECT record_id FROM record_annotations WHERE kind = 'lang'")}
         assert checked == {ids[2], ids[3]}
         assert sorted(int(k) for k in api_ai_judge.candidates(conn, "lang", pid)) == [ids[2], ids[3]]
-        # yapay zekâ önerileri (model yerine doğrudan): 3 başlık İngilizce değil → dışla, 4 İngilizce → tut
+        # yapay zekâ önerileri (model yerine doğrudan; 4.1.11 model başına lang_votes): 3 başlık İngilizce değil → dışla,
+        # 4 İngilizce → tut
         for rid, cat, val, t, a in ((ids[2], "ex_title", "es", "es", None), (ids[3], "keep_ft_und", "en", "en", "en")):
-            conn.execute("""INSERT INTO ai_judgments (kind, key, record_id, decision, value, confidence, rationale, provider,
-                            model, prompt_version, data) VALUES ('lang', %s, %s, %s, %s, 0.95, 't', 'p', 'm', %s, %s)""",
-                         (str(rid), rid, ai_judge.LANG_ACTION[cat], val, ai_judge.prompt_version("lang"),
-                          Jsonb({"cat": cat, "action": ai_judge.LANG_ACTION[cat], "basis": "title_only", "ft": None,
-                                 "src": None, "ai_title": t, "ai_abs": a, "rule_v": ai_judge.RULE_VERSION})))
+            conn.execute("""INSERT INTO lang_votes (record_id, detector, value, confidence, title, abstract, version, data)
+                            VALUES (%s, %s, %s, 0.95, %s, %s, %s, %s)""",
+                         (rid, det, val, t, a, ai_judge.prompt_version("lang"),
+                          Jsonb({"cat": cat, "action": ai_judge.LANG_ACTION[cat], "decision": ai_judge.LANG_ACTION[cat],
+                                 "basis": "title_only", "ft": None, "src": None, "ai_title": t, "ai_abs": a,
+                                 "rationale": "t", "rule_v": ai_judge.RULE_VERSION})))
     lp = client.get(f"/api/research/{pid}/language/preview").json()
     assert (lp["pool"], lp["src_ok"], lp["uncertain"], lp["excluded"]) == (3, 1, 2, 0)
     st = client.get("/api/ai/judge/lang/status", params={"research_id": pid}).json()
@@ -109,7 +113,7 @@ def test_unsupported_list_uses_source_language(client, db, fake):
                         (%s, 'lang', 'tr', 'agree', '{"declared": "tr"}', 'detect')""", (ids[0], ids[1]))
     ex = client.get("/api/languages/exclusions").json()
     assert ex["src_other"] == {"n": 1, "by_lang": {"tr": 1}}                   # Türkçe de desteklenmiyor
-    assert [x["id"] for x in client.get("/api/languages/list", params={"kind": "unsupported"}).json()["items"]] == [ids[1]]
+    assert [x["rid"] for x in client.post("/api/languages/compare", json={"kind": "unsupported"}).json()["items"]] == [ids[1]]
     assert client.get("/api/ai/judge/lang/status").json()["candidates"] == 0   # kaynağın dili olan kayıt sorulmaz
 
 

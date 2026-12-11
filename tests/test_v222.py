@@ -84,7 +84,7 @@ def test_old_rule_results_are_rechecked(client, db, fake, wait):
     assert _lang_row(db, "10.1/mix")["language"] == "de"
     rep = client.get("/api/languages/report").json()
     assert rep["outdated"] == 0 and rep["mixed"] == 1
-    lst = client.get("/api/languages/list", params={"kind": "mixed"}).json()
+    lst = client.post("/api/languages/compare", json={"kind": "mixed"}).json()
     assert lst["total"] == 1 and set(lst["items"][0]["mixed"]) == {"en", "de"}
     assert detect()["result"]["records"] == 0
 

@@ -1,5 +1,26 @@
 # Changelog / Sürüm notları
 
+## 4.2.0 — 2026-12-11
+
+- **4.2 line / 4.2 hattı:** includes all 4.1.x changes. / Bütün 4.1.x değişikliklerini içerir.
+- **Built-in language models / Yerleşik dil modelleri:** scanning with MillID or Lingua now shows a progress bar; the scan button no longer flickers. / MillID ya da Lingua ile taramada ilerleme çubuğu görünür; tarama düğmesi artık belirip kaybolmuyor.
+
+## 4.1.13 — 2026-12-11
+
+- **PRISMA by criterion / PRISMA ölçüte göre:** each exclusion criterion is a single line in the diagram; later-stage exclusions for the same criterion (publication type, language, duplicates) are added to that line and leave the later boxes. / Her eleme ölçütü şemada tek satır; sonraki aşamalarda aynı ölçütle yapılan dışlamalar (yayın türü, dil, mükerrer) o satıra eklenir ve sonraki kutulara girmez.
+- **Faster / Daha hızlı:** the language detection page and the PRISMA diagram open much faster; PRISMA counts are refreshed when the counting rule changes. / Dil tespiti sayfası ve PRISMA şeması çok daha hızlı açılır; sayım kuralı değişince PRISMA sayıları yenilenir.
+
+## 4.1.12 — 2026-12-11
+
+- **Language models / Dil modelleri (Admin > Settings > AI > Task routing):** the three columns of the language decision row are Model 1, 2, 3; built-in MillID and Lingua can also be chosen there and run from the language detection page. / Dil kararı satırının üç sütunu Model 1, 2, 3'tür; yerleşik MillID ve Lingua da burada seçilebilir ve Dil tespiti sayfasından çalıştırılabilir.
+- **PRISMA:** works with only preprint records are counted on the preprint line (not publication type); the topic query lines are merged into "Topic query (title + abstract)". / Yalnızca ön baskı kaydı olan eserler ön baskı satırında sayılır (yayın türünde değil); konu sorgusu satırları "Topic query (title + abstract)" satırında birleşti.
+
+## 4.1.11 — 2026-12-11
+
+- **Language detection / Dil tespiti:** source language, fastText, MillID, Lingua and up to three AI models side by side per work, each with its own score (probability or model statement). / Kaynaktan gelen dil, fastText, MillID, Lingua ve en çok üç yapay zekâ modeli eser başına yan yana, her biri kendi yüzdesiyle (olasılık ya da model beyanı).
+- **New offline models / Yeni çevrimdışı modeller:** MillID and Lingua are included in the image (no internet needed); the image is about 250 MB larger. / MillID ve Lingua imaja eklendi (internet gerekmez); imaj ~250 MB büyüdü.
+- **Filter and bulk decision / Süzgeç ve toplu karar:** a fixed-schema filter (plain text can be turned into it by AI, selection only), select all matching, save as the valid language for all records of the work, undo the last bulk action. In a research, works saved with a non-English language leave the pool and appear on the PRISMA language line. / Sabit şemalı süzgeç (düz metin yapay zekâyla buna çevrilir, yalnızca seçim), süzgece uyan tümünü seçme, eserin bütün kayıtlarına geçerli dil olarak kaydetme, son toplu işlemi geri alma. Araştırmada İngilizce dışı kaydedilen eserler havuzdan çıkar, PRISMA'da dil satırına eklenir.
+
 ## 4.1.10 — 2026-12-10
 
 - **Relation scan / İlişki taraması:** each pair of works is suggested in one direction only (preprint → published, otherwise the earlier one first); existing two-way title suggestions are reduced to one on the next scan. Confirmed, dismissed and source relations are kept. / Her eser çifti için tek yön önerilir (ön baskı → yayımlanmış, değilse önce yayımlanan); var olan iki yönlü başlık önerileri sonraki taramada teke indirilir. Onaylanan, reddedilen ve kaynak ilişkileri korunur.

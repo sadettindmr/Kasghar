@@ -501,7 +501,7 @@ SCREEN_REASONS = {
     "year": "Yıl aralığı dışında", "language": "Kaynağın bildirdiği dil İngilizce değil",
     "format": "Yayın türü (güvenilir)", "preprint": "Ön baskı (yayımlanmış sürümü yok)",
 }
-SCREEN_ORDER = ["retracted", "notice", "year", "language", "format", "preprint"]
+SCREEN_ORDER = ["retracted", "notice", "year", "language", "preprint", "format"]
 # Dahil kalan ama bilgisi kesin olmayan eserler (kontrol noktasında gösterilir; o. adımında elle karar)
 REVIEW_REASONS = {"review_year": "Yılı bilinmiyor", "review_format": "Yayın türü güvenilir değil",
                   "review_year_spread": "Kayıtların yılları birbirinden 1 yıldan çok farklı"}
@@ -641,11 +641,12 @@ def screen_work(info: dict, crit: dict, proto: dict, active: frozenset | None = 
     lang, _ = work_language(info.get("langs_certain") or [])
     if "language" in on and lang and lang not in SUPPORTED_LANGS:
         return "language"
+    # 4.1.12: ön baskı yayın türünden önce (yalnızca ön baskısı olan eser "yayın türü" değil "ön baskı" nedeniyle sayılır)
+    if "preprint" in on and info.get("preprint"):
+        return "preprint"
     fmts = {pubtypes.format_key(x) for x in info.get("formats") or [] if x} - {None}
     if "format" in on and _axis_out(fmts, proto.get("formats_include"), proto.get("formats_exclude")):
         return "format"
-    if "preprint" in on and info.get("preprint"):
-        return "preprint"
     return None
 
 
@@ -693,7 +694,7 @@ KW_FIELDS = ["title", "keywords", "abstract"]          # hariç tutma sorgusunun
 TOPIC_REASONS = {"topic_nomatch": "Anahtar kelime ölçütünü karşılamıyor",
                  "topic_sparse": "Anahtar kelime ölçütünü karşılamıyor (yalnızca başlığı var)",
                  "topic_exclude": "Konu dışı terim içeriyor", "topic_review": "Derleme (anahtar kelime taramasında dışlandı)",
-                 "topic_ai": "Anahtar kelime ölçütünü karşılamıyor (YZ destekli)",
+                 "topic_ai": "Konu uygun değil",
                  "review_topic": "Yalnızca başlığı var (havuzda kaldı)",
                  "review_partial": "Kısmi eşleşme (havuzda kaldı)",
                  "review_sparse": "Bilgisiz, konuya en benzer dilimde (havuzda kaldı)"}
@@ -929,14 +930,16 @@ PRISMA_STAGES = [
     # kullanıcının kuralları — üst veriyle kesin ya da otomatik çıkarılanlar taramadan önce (kalem kalem)
     ("identification", "Tanımlama", "Belirlenen arama stratejisiyle veri tabanlarından ve ek kaynaklardan bütün olası "
      "yayınlar toplanır. Taramadan önce kalem kalem çıkarılanlar: mükerrer kayıtlar, geri çekilmiş yayınlar, dil, ön "
-     "baskılar, tarih, çalışma türü ve yayın türü (üst veriyle, otomatik araçla).",
+     "baskılar, tarih, çalışma türü ve yayın türü (üst veriyle, otomatik araçla). Şemada her ölçüt tek satırdır: "
+     "sonraki aşamalarda aynı ölçütle yapılan dışlamalar (anahtar kelime taramasındaki ve başlık-özet / tam metindeki "
+     "yayın türü ve derlemeler, tam metindeki dil ve aynı çalışmanın başka yayını) da o satırda sayılır.",
      ["f. Aramalar", "g. Aramaların birleştirilmesi (ilk kesin mükerrerler, kesişim / fark kümeleri)",
       "h. Ön eleme: geri çekilmiş yayınlar ve bildirimler, tarih (eserin yılı), kaynağın bildirdiği dil, yayın türü (güvenilir üst veriyle), yalnızca ön baskı",
       "i. Hafif tamamlama: kimlikle birleşen eserler", "j. Anahtar kelime taraması (kavram grupları, kaçak denetimi, derlemeler; kontrol noktası A)",
       "k. Mükerrer kayıtlar", "l. Yayımlanmış sürümü olan ön baskılar, geri çekilmiş yayınlar",
       "m. Dil (kaynakta dili olmayanlar; fastText ve yapay zekâ önerisiyle)"]),
     ("screening", "Tarama", "Taramadan önceki çıkarmalardan sonra kalan çalışmaların başlık ve özeti incelenir; "
-     "konu ayrıntısı (ikincil arama), derlemeler ve araştırma sorusuyla ilgisi olmayanlar elenir.",
+     "konu ayrıntısı (ikincil arama) ve araştırma sorusuyla ilgisi olmayanlar elenir.",
      ["n. Konu benzerliği (yapay zekâ: araştırma sorusuna benzerliği eşiğin altında kalanlar, onayınızla)",
       "p. Başlık ve özet taraması"]),
     ("eligibility", "Uygunluk", "Taramayı geçen makalelerin tam metinleri temin edilir ve okunur; yöntem, örneklem, "
@@ -983,8 +986,7 @@ PRISMA_BOXES = {"removed": "Taramadan önce çıkarılan", "screening": "Tarama:
 PRISMA_LINES = {
     "duplicate": "Mükerrer kayıt", "date": "Tarih aralığı dışında", "language": "Dil uygun değil",
     "pubtype": "Yayın türü uygun değil", "preprint": "Yalnızca ön baskı", "retracted": "Geri çekilmiş / düzeltme / itiraz",
-    "keyword": "Anahtar kelime ölçütünü karşılamıyor", "keyword_ai": "Anahtar kelime ölçütünü karşılamıyor (YZ destekli)",
-    "topic_ai": "Konu uygun değil (YZ destekli)", "design_ai": "Çalışma tipi uygun değil (YZ destekli)",
+    "keyword": "Anahtar kelime ölçütünü karşılamıyor", "topic_ai": "Konu uygun değil",
     "not_retrieved": "Tam metne erişilemedi", "other": "Diğer",
 }
 # (aşama, neden) → (kutu, satır); "*" aşamanın diğer nedenleri. ta / ft satırları neden başına (TA_REASONS / FT_REASONS).
@@ -994,15 +996,27 @@ PRISMA_MAP = {
     ("auto", "format"): ("removed", "pubtype"), ("auto", "preprint"): ("removed", "preprint"),
     ("auto", "retracted"): ("removed", "retracted"), ("auto", "notice"): ("removed", "retracted"),
     ("lang", "*"): ("removed", "language"),
-    ("topic", "topic_review"): ("removed", "pubtype"), ("topic", "topic_ai"): ("removed", "keyword_ai"),
+    ("topic", "topic_review"): ("removed", "pubtype"), ("topic", "topic_ai"): ("removed", "keyword"),
     ("topic", "*"): ("removed", "keyword"),
     ("sim", "*"): ("screening", "topic_ai"),
     ("retrieval", "*"): ("retrieval", "not_retrieved"),
 }
 
 
+PRISMA_RULE = "4.1.13"   # PRISMA sayım kuralının sürümü: değişince önbellekteki sayılar (_stats_sig) yeniden hesaplanır
+# 4.1.13 PRISMA ölçüte göre (kullanıcı): sonraki aşamalarda ön eleme ölçütleriyle aynı türden yapılan dışlamalar o
+# ölçütün "taramadan önce çıkarılan" satırında sayılır (her ölçüt şemada tek satır); akış toplamları buna göre.
+# (aşama, neden) → _prisma removed anahtarı.
+CRITERION_MOVE = {("topic", "topic_review"): "format", ("ta", "publication"): "format",
+                  ("ft", "review_article"): "format", ("ft", "language"): "language", ("ft", "duplicate"): "duplicates"}
+_MOVE_LINE = {"format": "pubtype", "language": "language", "duplicates": "duplicate"}
+
+
 def prisma_line(stage: str, reason: str | None) -> tuple[str, str, str]:
     """(kutu, satır anahtarı, satır adı). ta / ft: neden başına satır (anahtar "ta:<neden>" / "ft:<neden>")."""
+    moved = CRITERION_MOVE.get((stage, reason))
+    if moved:
+        return "removed", _MOVE_LINE[moved], PRISMA_LINES[_MOVE_LINE[moved]]
     if stage in ("ta", "ft"):
         names = TA_REASONS if stage == "ta" else FT_REASONS
         key = reason if reason in names else "other"

@@ -103,7 +103,7 @@ def test_language_relation_duplicate_suggestions(client, db, fake, fake_ai):
     assert tg[str(ids[0])]["decision"] == "exclude" and tg[str(ids[0])]["value"] == "es"
     ex = client.get("/api/languages/exclusions").json()
     assert ex["src_other"]["n"] == 1 and ex["src_other"]["by_lang"] == {"es": 1} and set(ex) == {"src_other", "excluded"}
-    assert [x["id"] for x in client.get("/api/languages/list", params={"kind": "unsupported"}).json()["items"]] == [ids[3]]
+    assert [x["rid"] for x in client.post("/api/languages/compare", json={"kind": "unsupported"}).json()["items"]] == [ids[3]]
     assert client.post("/api/languages/exclusions/apply", json={"rule": "src_other"}).json()["changed"] == 1
     assert client.post("/api/languages/exclusions/apply", json={"rule": "src_other"}).status_code == 404
     assert client.post("/api/languages/exclusions/apply", json={"rule": "ai_keep"}).status_code == 422

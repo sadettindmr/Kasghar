@@ -8,6 +8,7 @@ import json
 import ai_judge
 import ai_layer
 import ai_tasks
+import api_ai_judge
 import research
 from fake_source import article
 from helpers import run_search
@@ -32,18 +33,21 @@ def test_screen_design_classification():
 def test_records_lists_for_classes_and_rules(client, db, fake):
     fake.reset([article(i) for i in range(1, 4)])
     run_search(client)
+    client.post("/api/ai/providers", json={"values": {"preset": "ollama", "model": "m"}})
+    det = api_ai_judge.det_key(api_ai_judge._provider("lang"))
     with db.connect() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM records ORDER BY id DESC LIMIT 3")][::-1]
         conn.execute("DELETE FROM record_annotations WHERE kind IN ('lang', 'lang_excluded') AND record_id = ANY(%s)", (ids,))
-        conn.execute("DELETE FROM ai_judgments WHERE key = ANY(%s)", ([str(i) for i in ids],))
+        conn.execute("DELETE FROM lang_votes WHERE record_id = ANY(%s)", (ids,))
         conn.execute("""INSERT INTO record_annotations (record_id, kind, value, label, data, origin) VALUES
                         (%s, 'lang', 'und', 'unknown', '{}', 'detect'), (%s, 'lang', 'fr', 'agree', '{"declared": "fr"}', 'detect')""",
                      (ids[0], ids[1]))
         data = {"cat": "ex_title", "action": "exclude", "basis": "title_only", "ft": "und", "src": None,
                 "ai_title": "es", "ai_abs": None, "rule_v": ai_judge.RULE_VERSION}
-        conn.execute("""INSERT INTO ai_judgments (kind, key, record_id, decision, value, confidence, model, prompt_version, data)
-                        VALUES ('lang', %s, %s, 'exclude', 'es', 0.9, 'm', %s, %s)""",
-                     (str(ids[0]), ids[0], ai_judge.prompt_version("lang"), json.dumps(data)))
+        # 4.1.11: dil önerileri model başına lang_votes'ta (araç = seçili modelin anahtarı)
+        conn.execute("""INSERT INTO lang_votes (record_id, detector, value, confidence, title, version, data)
+                        VALUES (%s, %s, 'es', 0.9, 'es', %s, %s)""",
+                     (ids[0], det, ai_judge.prompt_version("lang"), json.dumps({**data, "decision": "exclude"})))
     try:
         r = client.get("/api/ai/judge/lang/records", params={"cat": "ex_title"}).json()
         assert r["total"] == 1 and r["items"][0]["records"][0]["id"] == ids[0] and r["items"][0]["judgment"]["data"]["ai_title"] == "es"
@@ -53,7 +57,7 @@ def test_records_lists_for_classes_and_rules(client, db, fake):
         assert client.get("/api/languages/exclusions/records", params={"rule": "excluded"}).json()["total"] >= 0
     finally:
         with db.connect() as conn:
-            conn.execute("DELETE FROM ai_judgments WHERE key = ANY(%s)", ([str(i) for i in ids],))
+            conn.execute("DELETE FROM lang_votes WHERE record_id = ANY(%s)", (ids,))
 
 
 def test_static_ui(client):

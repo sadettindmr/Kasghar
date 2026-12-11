@@ -35,7 +35,7 @@ TABLE_ORDER = ["searches", "works", "records", "search_records", "record_identif
                "research_projects", "research_steps", "research_events", "research_records", "research_removed", "research_decisions", "research_collections",
                "research_collection_records", "work_search", "research_files",
                "research_ai_suggestions", "ai_judgments", "research_pool",
-               "work_embeddings", "research_similarity", "research_kw_scores", "ai_cache"]
+               "work_embeddings", "research_similarity", "research_kw_scores", "ai_cache", "lang_votes"]
 # Türetilmiş tablolar yedeğe girmez (geri yüklemede boşaltılır, gerektiğinde yeniden üretilir)
 # dup_scope: mükerrer taramanın geçici tablosu (3.1.6); work_search (eser başına arama dizini) ve research_pool
 # (araştırma havuzu; 4.1.0: kararlar ve kayıtlar yüklenirken tetikleyicilerle yeniden oluşur); ai_cache (4.1.1 yapay

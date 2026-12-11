@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 import ai
 import ai_advisor
+import lang_detectors
 from core import _db_call, log_event, settings_store
 from db import db
 
@@ -43,7 +44,9 @@ gateway = ai.Gateway(lambda k: _db_call(db.get_state, k), lambda k, v: _db_call(
 def provider(pid: str | None = None, task: str | None = None) -> dict:
     """Kayıtlı sağlayıcı: kimliğiyle, ya da görevin yönlendirildiği / varsayılan sağlayıcı (diğer modüller için)."""
     c = _cfg()
-    pid = pid or (c["tasks"].get(task) if task else None) or c["default"]
+    ids = {x["id"] for x in c["providers"]}
+    routed = c["tasks"].get(task) if task else None
+    pid = pid or (routed if routed in ids else None) or c["default"]   # dilde yerleşik model seçiliyse varsayılan
     p = next((x for x in c["providers"] if x["id"] == pid), None)
     if not p:
         raise HTTPException(409, "Yapay zekâ sağlayıcısı seçilmemiş (Admin > Ayarlar > Yapay zekâ).")
@@ -54,12 +57,51 @@ def provider(pid: str | None = None, task: str | None = None) -> dict:
 LAYERED = ("lang", "relations", "duplicates", "ta_screen")
 
 
+# Dil kararının üç modeli (4.1.11): Görev yönlendirme'deki dil satırının üç sütunu (Sağlayıcı · model = Model 1,
+# Üst kademe = Model 2, İkinci hakem = Model 3). Bu satırda yerleşik dil modelleri (MillID, Lingua) de seçilebilir;
+# dil görevinde üst kademe / ikinci hakem zinciri yoktur, Dil tespiti sayfasında modellerden biri seçilip çalıştırılır.
+LANG_TASK = "lang"
+LANG_SLOTS = ("tasks", "upper", "second")
+
+
+def lang_builtins() -> list[dict]:
+    """Dil satırında seçilebilen yerleşik modeller (kurulumda olanlar)."""
+    return [{"id": k, "name": d.name, "model": d.name, "builtin": True, "note": d.note}
+            for k, d in ((k, lang_detectors.DETECTORS[k]) for k in lang_detectors.EXTRA) if d.available()]
+
+
+def lang_models() -> list[dict]:
+    """Dil kararının modelleri, sütun sırasıyla (slot 1–3): sağlayıcı (modeli seçilmiş ve açık) ya da yerleşik model
+    ({builtin: True}). Model 1 seçilmemişse varsayılan sağlayıcı. Aynı model bir kez."""
+    c = _cfg()
+    builtins = {b["id"]: b for b in lang_builtins()}
+    out, seen = [], set()
+    for i, key in enumerate(LANG_SLOTS, 1):
+        v = c[key].get(LANG_TASK) or (c["default"] if key == "tasks" else None)
+        m = builtins.get(v) or next((x for x in c["providers"] if x["id"] == v), None)
+        if not m or (not m.get("builtin") and not (m.get("model") and m.get("enabled", True))):
+            continue
+        ident = m["id"] if m.get("builtin") else m["model"]
+        if ident in seen:
+            continue
+        seen.add(ident)
+        out.append({**m, "slot": i})
+    return out
+
+
+def lang_ai_models() -> list[dict]:
+    """Dil kararının yapay zekâ modelleri (yerleşikler hariç)."""
+    return [m for m in lang_models() if not m.get("builtin")]
+
+
 def chain_ids(task: str) -> dict:
     """Görevin sağlayıcı zinciri (kimlikler): ana, üst kademe, ikinci hakem; görev başlarken params'a yazılır."""
     c = _cfg()
     main = provider(task=task)["id"]
     ids = {x["id"] for x in c["providers"]}
     pick = lambda k: (lambda v: v if v in ids and v != main else None)(c[k].get(task))
+    if task == LANG_TASK:   # dilde üst kademe / ikinci hakem sütunları Model 2 / 3'tür, zincir değil
+        return {"main": main, "upper": None, "second": None}
     return {"main": main, "upper": pick("upper"), "second": pick("second")}
 
 
@@ -236,7 +278,7 @@ def _view() -> dict:
     presets = {k: {x: v for x, v in p.items() if x != "limits"} | {"limits": [list(x) for x in p.get("limits", [])]}
                for k, p in ai.PRESETS.items()}
     return {"presets": presets, "kinds": ai.KINDS, "tasks": ai.TASKS, "ready": sorted(ai.READY), "default": c["default"], "routing": c["tasks"],
-            "layered": list(LAYERED), "upper": c["upper"], "second": c["second"],
+            "layered": list(LAYERED), "upper": c["upper"], "second": c["second"], "lang_task": LANG_TASK, "lang_builtins": lang_builtins(),
             "providers": [{**ai.public(p), "used_today": used[p["id"]]} for p in c["providers"]]}
 
 
@@ -348,10 +390,13 @@ def save_routing(body: RoutingIn):
         if body.default and body.default not in ids:
             raise HTTPException(422, "Bilinmeyen sağlayıcı.")
         c["default"] = body.default
-        c["tasks"] = {k: v for k, v in body.tasks.items() if k in ai.TASKS and v in ids}
+        lang_ids = ids | {b["id"] for b in lang_builtins()}   # dil satırında yerleşik modeller de
+        ok = lambda k, v: v in (lang_ids if k == LANG_TASK else ids)
+        c["tasks"] = {k: v for k, v in body.tasks.items() if k in ai.TASKS and ok(k, v)}
         for key in ("upper", "second"):
             if getattr(body, key) is not None:
-                c[key] = {k: v for k, v in getattr(body, key).items() if k in LAYERED and v in ids}
+                c[key] = {k: v for k, v in getattr(body, key).items() if k in LAYERED and ok(k, v)}
+        c.pop("multi", None)   # 4.1.11'in ayrı Model 2 / 3 seçimi kaldırıldı (dilde üç sütun)
         _save(c)
     return _view()
 

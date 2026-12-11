@@ -1,7 +1,9 @@
 """Kütüphane ön işleminde yapay zekâ karar önerileri: Ön işlem > Dil tespiti (kaynakta dili olmayan
 kayıtlar), İlişkiler (öneriler) ve Mükerrer kayıtlar (kesin olmayan öneriler). İstemler ai_judge.py'de;
-sağlayıcı Admin > Ayarlar > Yapay zekâ > Görev yönlendirme (lang / relations / duplicates). Öneriler ai_judgments'ta;
-uygulama kullanıcının işlemiyle aynıdır (dil: elle dil kararı, ilişki: onay / ret, mükerrer: bağla / mükerrer değil)."""
+sağlayıcı Admin > Ayarlar > Yapay zekâ > Görev yönlendirme (lang / relations / duplicates). İlişki / mükerrer önerileri
+ai_judgments'ta; dil önerileri 4.1.11'den model başına lang_votes'ta (detector = "ai:<model>"; dil kararının üç
+modeli api_ai.lang_models(): Görev yönlendirme'deki dil satırının üç sütunu, sayfada biri seçilir). Uygulama kullanıcının işlemiyle aynıdır (dil: elle dil kararı,
+ilişki: onay / ret, mükerrer: bağla / mükerrer değil)."""
 
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import ai
 import ai_judge
 import ai_layer
 import api_ai
+import lang_detectors
 from core import GRAPH_LOCK, _db_call, _start_task, log_event, scan_jobs, task
 from db import db
 
@@ -52,22 +55,27 @@ def _lang_scope(alias: str) -> str:
 # 3.1.10 eser başına: yapay zekâya eser başına tek kayıt (temsilci) sorulur. Temsilci önce önerisi olan kayıt (eski,
 # kayıt başına öneriler korunur), sonra özeti olan, en küçük numaralı kayıt; öneri uygulanınca eserin bütün aday
 # kayıtlarına yazılır (_lang_work_records).
-LANG_REP_ORDER = "r.work_id, (j.key IS NOT NULL) DESC, r.has_abstract DESC, r.id"
+LANG_REP_ORDER = "r.work_id, (j.record_id IS NOT NULL) DESC, r.has_abstract DESC, r.id"
+
+
+def det_key(p: dict) -> str:
+    """Yapay zekâ modelinin dil sonuçlarındaki araç anahtarı (lang_votes.detector)."""
+    return f"ai:{p['model']}"
 
 
 def _lang_reps_sql(scope: str) -> str:
-    """Eser başına temsilci aday (c: work_id, id, label, conf, j.*). Parametreler: istem sürümü + scope'unkiler."""
+    """Eser başına temsilci aday (c: work_id, id, label, conf, j.*). Parametreler: araç, istem sürümü + scope'unkiler."""
     return f"""SELECT DISTINCT ON (r.work_id) r.work_id, r.id, a.label,
-                      COALESCE((a.data->>'confidence')::float, 0) AS conf, j.key AS jkey, j.data AS jdata,
-                      j.confidence AS jconf, j.model AS jmodel
+                      COALESCE((a.data->>'confidence')::float, 0) AS conf, j.record_id AS jkey, j.data AS jdata,
+                      j.confidence AS jconf, j.detector AS jmodel
                FROM records r JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang'
-               LEFT JOIN ai_judgments j ON j.kind = 'lang' AND j.record_id = r.id AND j.prompt_version = %s
+               LEFT JOIN lang_votes j ON j.record_id = r.id AND j.detector = %s AND j.version = %s
                WHERE {LANG_CAND.format(r="r.id")}{scope} ORDER BY {LANG_REP_ORDER}"""
 
 
-def _lang_rows(conn, research_id: int | None = None) -> list[tuple[str, str]]:
+def _lang_rows(conn, research_id: int | None, det: str) -> list[tuple[str, str]]:
     """Dil adayları eser başına (temsilci kayıt, fastText sonucu): önce tespit edilemeyenler, düşük olasılıklılar."""
-    scope, params = "", [ai_judge.prompt_version("lang")]
+    scope, params = "", [det, ai_judge.prompt_version("lang")]
     if research_id:
         scope = " AND " + _lang_scope("r")
         params.append(research_id)
@@ -153,11 +161,12 @@ def _dup_bandof(conn, research_id: int | None) -> dict[str, str]:
     return {f"{p['record_a']}-{p['record_b']}": _dup_band(p["similarity"]) for p in _dup_pairs(conn, research_id)}
 
 
-def candidates(conn, kind: str, research_id: int | None = None) -> list:
-    """Öneri bekleyen ya da önerisi olan, henüz kullanıcının karar vermediği öğelerin anahtarları (sıralı)."""
+def candidates(conn, kind: str, research_id: int | None = None, det: str | None = None) -> list:
+    """Öneri bekleyen ya da önerisi olan, henüz kullanıcının karar vermediği öğelerin anahtarları (sıralı). det: dilde
+    seçili modelin araç anahtarı (temsilci kayıt önce o modelin sonucu olan kayıttır)."""
     if kind == "lang":
         # fastText ile kaynağın uyuştuğu (doğru kabul edilen) ve kullanıcının elle seçtiği kayıtlar dışındakiler
-        return [k for k, _ in _lang_rows(conn, research_id)]
+        return [k for k, _ in _lang_rows(conn, research_id, det or "")]
     if kind == "relation":
         cond, params = "rel.status = 'suggested' AND rel.earlier_id IS NOT NULL AND rel.later_id IS NOT NULL", []
         if research_id:   # araştırmada yalnızca otomatik elemeden (i) geçen havuzun eserlerine dokunan öneriler
@@ -171,7 +180,23 @@ def candidates(conn, kind: str, research_id: int | None = None) -> list:
     return [f"{p['record_a']}-{p['record_b']}" for p in _dup_pairs(conn, research_id)]
 
 
-def _judgments(conn, kind: str, keys: list[str] | None = None) -> dict[str, dict]:
+def _lang_votes(conn, det: str, keys: list[str] | None = None) -> dict[str, dict]:
+    """Seçili modelin dil sonuçları öneri biçiminde (anahtar = temsilci kayıt; karar data.decision)."""
+    q, params = ("SELECT record_id, value, confidence, detector, data, version, created_at FROM lang_votes "
+                 "WHERE detector = %s", [det])
+    if keys is not None:
+        q += " AND record_id = ANY(%s)"
+        params.append([int(k) for k in keys if str(k).isdigit()])
+    return {str(r["record_id"]): {"key": str(r["record_id"]), "decision": (r["data"] or {}).get("decision") or "review",
+                                  "value": None if r["value"] == "und" else r["value"], "confidence": r["confidence"],
+                                  "rationale": (r["data"] or {}).get("rationale") or "", "model": r["detector"][3:],
+                                  "data": r["data"] or {}, "prompt_version": r["version"], "created_at": r["created_at"]}
+            for r in conn.execute(q, params)}
+
+
+def _judgments(conn, kind: str, keys: list[str] | None = None, det: str | None = None) -> dict[str, dict]:
+    if kind == "lang":
+        return _lang_votes(conn, det or "", keys)
     q, params = ("SELECT key, decision, value, confidence, rationale, model, data, prompt_version, created_at "
                  "FROM ai_judgments WHERE kind = %s", [kind])
     if keys is not None:
@@ -221,21 +246,81 @@ def _params(j) -> dict:
     return (j.persist or {}).get("params") or {}
 
 
-def _provider(kind: str) -> dict:
+def _provider(kind: str, pid: str | None = None) -> dict:
+    """Görevin sağlayıcısı; dilde seçilen model (dil görevinin karşılaştırmalı modellerinden biri, varsayılan model 1)."""
+    if kind == "lang":
+        ms = api_ai.lang_ai_models()
+        p = next((x for x in ms if x["id"] == pid), None) if pid else (ms[0] if ms else None)
+        if pid and not p:
+            raise HTTPException(422, "Seçilen model dil kararının modelleri arasında değil (Admin > Ayarlar > Yapay zekâ > Görev yönlendirme).")
+        if p:
+            return p
     p = api_ai.provider(task=ROUTE[kind])
     if not p.get("model"):
         raise HTTPException(409, f"“{p['name']}” sağlayıcısında model seçilmemiş (Admin > Ayarlar > Yapay zekâ).")
     return p
 
 
+SCAN_KEY = "lang_scan:{rid}:{model}"   # app_state: araştırmada (0: kütüphane) bu modelle son dil taraması
+
+
+def scan_name(m: dict) -> str:
+    """Son tarama anahtarındaki ad: yapay zekâda model adı, yerleşik modelde araç anahtarı (millid, lingua)."""
+    return m["id"] if m.get("builtin") else m["model"]
+
+
+def _last_scans(rid: int | None, models: list[str]) -> dict[str, str | None]:
+    """Model başına son tarama: kayıtlı zaman (SCAN_KEY), yoksa o aracın bu kapsamdaki (araştırmanın havuzu / kütüphane)
+    en yeni sonucunun zamanı (ör. 4.1.11 öncesi ai_judgments'tan taşınan sonuçlar)."""
+    def run():
+        out = {}
+        with db.connect() as conn:
+            for m in models:
+                v = db.get_state(SCAN_KEY.format(rid=rid or 0, model=m))
+                if not v:
+                    det = m if m in lang_detectors.DETECTORS else f"ai:{m}"
+                    q = "SELECT max(lv.created_at) AS t FROM lang_votes lv"
+                    if rid:
+                        q += (" JOIN records r ON r.id = lv.record_id JOIN research_pool p ON p.work_id = r.work_id"
+                              " AND p.project_id = %(rid)s")
+                    t = conn.execute(q + " WHERE lv.detector = %(det)s", {"rid": rid, "det": det}).fetchone()["t"]
+                    v = t.isoformat(timespec="seconds") if t else None
+                out[m] = v
+        return out
+    return _db_call(run)
+
+
 _sum_cache: dict[tuple, tuple] = {}
+_lang_cache: dict[tuple, tuple] = {}   # 4.1.13 dil durumu / dışlama özeti: anahtar → (imza, sonuç)
+
+
+def _lang_sig(conn, rid: int | None) -> tuple:
+    """Dil sayımlarının imzası (~0,2 sn; sayım gerçek veride 5–15 sn): dil işaretleri (eklenen / silinen), araç sonuçları,
+    araştırmanın kararları ve havuzu. Değişmedikçe sonuç önbellekten."""
+    r = conn.execute(
+        """SELECT (SELECT max(created_at) FROM record_annotations) AS a, (SELECT count(*) FROM record_annotations) AS an,
+                  (SELECT count(*) FROM lang_votes) AS v, (SELECT max(created_at) FROM lang_votes) AS vt,
+                  (SELECT max(decided_at) FROM research_decisions WHERE project_id = %(r)s) AS dt,
+                  (SELECT count(*) FROM research_pool WHERE project_id = %(r)s AND state = 'in') AS p""",
+        {"r": rid}).fetchone()
+    return tuple(r.values())
+
+
+def _lang_cached(conn, key: tuple, fn):
+    sig = _lang_sig(conn, key[1])
+    hit = _lang_cache.get(key)
+    if hit and hit[0] == sig:
+        return hit[1]
+    out = fn()
+    _lang_cache[key] = (sig, out)
+    return out
 
 
 def _reclassify_lang(conn) -> int:
     """Sınıflama kuralı değiştiyse (ai_judge.RULE_VERSION) güncel sürümdeki dil önerilerinin sınıfı kayıtlı alanlardan
     yeniden hesaplanır (model yeniden sorulmaz)."""
     ver = ai_judge.prompt_version("lang")
-    rows = conn.execute("""SELECT key, value, data FROM ai_judgments WHERE kind = 'lang' AND prompt_version = %s
+    rows = conn.execute("""SELECT record_id, detector, value, data FROM lang_votes WHERE detector LIKE 'ai:%%' AND version = %s
                            AND COALESCE(data->>'rule_v', '') <> %s LIMIT 50000""", (ver, ai_judge.RULE_VERSION)).fetchall()
     out = []
     for r in rows:
@@ -243,9 +328,9 @@ def _reclassify_lang(conn) -> int:
         if "ai_title" not in d and "ai_abs" not in d:
             continue
         dec, nd = ai_judge.reclassify(d, r["value"])
-        out.append((dec, Jsonb(nd), r["key"]))
+        out.append((Jsonb({**nd, "decision": dec}), r["record_id"], r["detector"]))
     with conn.cursor() as cur:
-        cur.executemany("UPDATE ai_judgments SET decision = %s, data = %s WHERE kind = 'lang' AND key = %s", out)
+        cur.executemany("UPDATE lang_votes SET data = %s WHERE record_id = %s AND detector = %s", out)
     return len(out)
 
 
@@ -274,9 +359,9 @@ def _backfill(conn, kind: str) -> int:
     return len(out)
 
 
-def _lang_status(conn, research_id: int | None) -> dict:
+def _lang_status(conn, research_id: int | None, det: str) -> dict:
     """Dil durumu veritabanında (300 bin adayda Python'da sayım ~2 dk sürüyordu): sıra gruplarına göre aday /
-    önerisi olan, sınıf × dayanak."""
+    önerisi olan, sınıf × dayanak (seçili modelin sonuçları)."""
     params = [research_id] if research_id else []
     out = {"candidates": 0, "suggested": 0, "pending": 0, "matrix": {}, "models": set(),
            "groups": {g: 0 for g in LANG_GROUPS}}
@@ -284,7 +369,7 @@ def _lang_status(conn, research_id: int | None) -> dict:
     # 3.1.10 eser başına: aday / önerisi olan eserler (temsilci kayıt; _lang_reps_sql)
     rscope = f" AND r.id IN (SELECT rx.id FROM records rx WHERE {_lang_scope('rx')})" if research_id else ""
     conn.execute("DROP TABLE IF EXISTS _lang_c")
-    conn.execute(f"CREATE TEMP TABLE _lang_c ON COMMIT DROP AS {_lang_reps_sql(rscope)}", [ver] + params)
+    conn.execute(f"CREATE TEMP TABLE _lang_c ON COMMIT DROP AS {_lang_reps_sql(rscope)}", [det, ver] + params)
     for r in conn.execute("SELECT label, count(*) AS n, count(jkey) AS judged FROM _lang_c GROUP BY 1"):
         out["candidates"] += r["n"]
         out["suggested"] += r["judged"]
@@ -306,18 +391,48 @@ def _lang_status(conn, research_id: int | None) -> dict:
                                     array_agg(DISTINCT jmodel) AS models
                              FROM _lang_c WHERE jkey IS NOT NULL GROUP BY 1, 2"""):
         out["matrix"].setdefault(r["cat"], {})[r["basis"]] = {"n": r["n"], "high": r["high"]}
-        out["models"].update(m for m in r["models"] or [] if m)
+        out["models"].update(m[3:] for m in r["models"] or [] if m)
     conn.execute("DROP TABLE IF EXISTS _lang_c")
     out["models"] = sorted(out["models"])
     return out
 
 
+def _lang_choices(research_id: int | None, sel: dict | None) -> dict:
+    """Dil modelleri menüsü: Görev yönlendirme'deki üç model (yerleşik model de olabilir) + seçilmemiş yerleşik modeller,
+    bu kapsamda (araştırma / kütüphane) her modelle son tarama."""
+    ms = api_ai.lang_models()
+    ms += [b for b in api_ai.lang_builtins() if b["id"] not in {m["id"] for m in ms}]
+    scans = _last_scans(research_id, [scan_name(m) for m in ms])
+    return {"model_choices": [{"id": m["id"], "name": m["name"], "model": m["model"], "cloud": m.get("cloud"),
+                               "slot": m.get("slot"), "builtin": bool(m.get("builtin")),
+                               "last_scan": scans[scan_name(m)]} for m in ms],
+            "selected": sel["id"] if sel else None}
+
+
+@router.get("/api/ai/judge/lang/models")
+def lang_models_menu(research_id: int | None = None, provider: str | None = Query(None, max_length=80)):
+    """4.1.13 model menüsü hemen (ağır durum sayımını beklemeden; Dil tespiti sayfası önce bunu çizer)."""
+    try:
+        sel = _provider("lang", provider)
+    except HTTPException:
+        sel = None
+    return _lang_choices(research_id, sel)
+
+
 @router.get("/api/ai/judge/{kind}/status")
-def judge_status(kind: str, research_id: int | None = None):
-    """Aday / önerisi olan / önerisi olmayan sayıları, karara ve güvene göre öneriler, sağlayıcı ve görev."""
+def judge_status(kind: str, research_id: int | None = None, provider: str | None = Query(None, max_length=80)):
+    """Aday / önerisi olan / önerisi olmayan sayıları, karara ve güvene göre öneriler, sağlayıcı ve görev. Dilde
+    provider: seçili model (dil görevinin karşılaştırmalı modellerinden biri; boş: model 1)."""
     _kind(kind)
     t = _ai_task()
-    key = (kind, research_id)
+    sel = None
+    if kind == "lang":
+        try:
+            sel = _provider("lang", provider)
+        except HTTPException:
+            sel = None
+    det = det_key(sel) if sel else ""
+    key = (kind, research_id, det)
 
     def run():
         hit = _sum_cache.get(key)
@@ -327,7 +442,7 @@ def judge_status(kind: str, research_id: int | None = None):
             db.apply_tuning(conn)
             _backfill(conn, kind)
             if kind == "lang":
-                out = _lang_status(conn, research_id)
+                out = _lang_cached(conn, ("status", research_id, det), lambda: _lang_status(conn, research_id, det))
                 _sum_cache[key] = (time.time(), out)
                 return out
             rows = None
@@ -370,8 +485,10 @@ def judge_status(kind: str, research_id: int | None = None):
         _sum_cache[key] = (time.time(), out)
         return out
     out = dict(_db_call(run))
+    if kind == "lang":
+        out.update(_lang_choices(research_id, sel))
     try:
-        p = api_ai.provider(task=ROUTE[kind])
+        p = sel or api_ai.provider(task=ROUTE[kind])
         out["provider"] = {"name": p["name"], "model": p.get("model"), "cloud": p.get("cloud"), "allow_data": p.get("allow_data"),
                            "rpd": p.get("rpd"), "ctx": ai.ctx_tokens(p), "used_today": _db_call(api_ai.gateway.used_today, p["id"])}
     except HTTPException as e:
@@ -390,21 +507,22 @@ def judge_status(kind: str, research_id: int | None = None):
     out["applicable"] = list(ai_judge.APPLICABLE_CATS) if kind == "lang" else list(ai_judge.DECISIONS[kind])
     out["basis_labels"] = ai_judge.BASIS
     try:
-        out["speed"] = api_ai.speed(kind, api_ai.provider(task=ROUTE[kind]))
+        out["speed"] = api_ai.speed(kind, sel or api_ai.provider(task=ROUTE[kind]))
     except HTTPException:
         out["speed"] = None
     return out
 
 
 @router.get("/api/ai/judge/{kind}/items")
-def judge_items(kind: str, keys: str = Query(..., max_length=20000)):
-    """Gösterilen öğelerin önerileri (anahtarlar virgülle)."""
+def judge_items(kind: str, keys: str = Query(..., max_length=20000), provider: str | None = Query(None, max_length=80)):
+    """Gösterilen öğelerin önerileri (anahtarlar virgülle; dilde seçili modelin)."""
     _kind(kind)
     ks = [k.strip() for k in keys.split(",") if k.strip()][:500]
+    det = det_key(_provider("lang", provider)) if kind == "lang" else None
 
     def run():
         with db.connect() as conn:
-            js = _judgments(conn, kind, ks)
+            js = _judgments(conn, kind, ks, det)
         ver = ai_judge.prompt_version(kind)   # dilde eski (başlık / özet ayrımı olmayan) öneriler gösterilmez
         return {k: v for k, v in js.items() if kind != "lang" or v.get("prompt_version") == ver}
     return {"items": _db_call(run)}
@@ -414,12 +532,13 @@ class JudgeIn(BaseModel):
     limit: int | None = Field(None, ge=1, le=200_000)
     batch: int | None = Field(None, ge=1, le=25)
     research_id: int | None = None
+    provider: str | None = Field(None, max_length=80)   # dilde seçilen model (karşılaştırmalı modellerden biri)
 
 
 @router.post("/api/ai/judge/{kind}")
 def judge_start(kind: str, body: JudgeIn):
     _kind(kind)
-    p = _provider(kind)
+    p = _provider(kind, body.provider)
     if p.get("cloud") and not p.get("allow_data"):
         raise HTTPException(409, f"“{p['name']}” bulut sağlayıcısına kayıt verisi gönderme onayı verilmemiş (Admin > Ayarlar > Yapay zekâ).")
     running = _ai_task()
@@ -429,7 +548,10 @@ def judge_start(kind: str, body: JudgeIn):
         return {"task": running.snapshot()}
     batch = min(ai_judge.BATCH_MAX[kind], body.batch or ai_judge.BATCH[kind][1 if p.get("cloud") else 0])
     api_ai.drop_interrupted("ai_judge", lambda pr: pr.get("kind") == kind)
-    snap = _start_task("ai_judge", {"kind": kind, "provider": p["id"], "chain": api_ai.chain_ids(ROUTE[kind]),
+    chain = api_ai.chain_ids(ROUTE[kind])
+    if chain["main"] != p["id"]:   # dilde seçilen model ana model olur; aynı modeldeki üst kademe / ikinci hakem atlanır
+        chain = {"main": p["id"], **{k: (v if v != p["id"] else None) for k, v in chain.items() if k != "main"}}
+    snap = _start_task("ai_judge", {"kind": kind, "provider": p["id"], "chain": chain,
                                     "limit": body.limit, "batch": batch, "research_id": body.research_id},
                        detail=f"Yapay zekâ {LABEL[kind]} ({p['name']} · {p['model']})", log=True)
     return {"task": snap}
@@ -454,12 +576,13 @@ def _task_ai_judge(params, progress, cancelled, state):
     kind, rid = params["kind"], params.get("research_id")
     ch = api_ai.chain(params.get("chain") or {"main": params["provider"]})   # ana, üst kademe, ikinci hakem
     p = ch["main"]
+    det = det_key(p) if kind == "lang" else None
     t0, done, fails, stop = time.time(), int(state.get("done") or 0), 0, None
     progress("Sorulacak öğeler belirleniyor", done, 0)
     with db.connect() as conn:
         db.apply_tuning(conn)
-        keys = candidates(conn, kind, rid)
-        have = {k for k, j in _judgments(conn, kind, keys).items() if j.get("prompt_version") == ai_judge.prompt_version(kind)}
+        keys = candidates(conn, kind, rid, det)
+        have = {k for k, j in _judgments(conn, kind, keys, det).items() if j.get("prompt_version") == ai_judge.prompt_version(kind)}
     queue = [k for k in keys if k not in have]
     if params.get("limit"):
         queue = queue[:max(0, params["limit"] - done)]
@@ -514,6 +637,23 @@ def _task_ai_judge(params, progress, cancelled, state):
             continue
         fails, waited = 0, 0
         kappa += r["pairs"]
+        if kind == "lang":   # model başına sonuç (lang_votes); yanıtı üst kademe verse de seçili modelin sütununa yazılır
+            rows = [(x["record_id"], det, f["value"] or "und", f["confidence"], (f["data"] or {}).get("ai_title"),
+                     (f["data"] or {}).get("ai_abs"), ai_judge.prompt_version(kind),
+                     Jsonb({**f["data"], "decision": f["decision"], "rationale": f["rationale"] or "", "provider": p["id"],
+                            "answered_by": (g or {}).get("model") or p["model"]}))
+                    for x in items for g in [got.get(x["id"])] for f in [ai_judge.finalize(kind, x, g)]]
+            with db.connect() as conn, conn.cursor() as cur:
+                cur.executemany("""INSERT INTO lang_votes (record_id, detector, value, confidence, title, abstract, version, data)
+                                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                                   ON CONFLICT (record_id, detector) DO UPDATE SET value = EXCLUDED.value,
+                                   confidence = EXCLUDED.confidence, title = EXCLUDED.title, abstract = EXCLUDED.abstract,
+                                   version = EXCLUDED.version, data = EXCLUDED.data, created_at = now()""", rows)
+            done += len(rows)
+            state["done"] = done
+            del queue[:batch]
+            total = done + len(queue)
+            continue
         rows = [(kind, x["id"], x["record_id"], f["decision"], f["value"], f["confidence"], f["rationale"], p["id"],
                  (g or {}).get("model") or p["model"], ai_judge.prompt_version(kind), Jsonb(f["data"]))
                 for x in items for g in [got.get(x["id"])] for f in [ai_judge.finalize(kind, x, g)]]
@@ -530,6 +670,9 @@ def _task_ai_judge(params, progress, cancelled, state):
         total = done + len(queue)
     progress("Yapay zekâ önerileri hazırlandı", done, total)
     api_ai.unload_chain(ch)
+    if kind == "lang" and done:   # bu kapsamda (araştırma / kütüphane) bu modelle son tarama
+        from datetime import datetime, timezone
+        _db_call(db.set_state, SCAN_KEY.format(rid=rid or 0, model=p["model"]), datetime.now(timezone.utc).isoformat(timespec="seconds"))
     _sum_cache.clear()
     if stop and not done:
         raise RuntimeError(stop)
@@ -548,6 +691,7 @@ class ApplyIn(BaseModel):
     max_confidence: float | None = Field(None, gt=0, le=1)   # yalnızca güveni bunun altında kalanlar (ör. < %90)
     research_id: int | None = None
     action: str | None = Field(None, pattern="^(auto|keep|exclude)$")   # dil: kurala göre / tut / dışla
+    provider: str | None = Field(None, max_length=80)                    # dil: seçili model
 
 
 @router.post("/api/ai/judge/{kind}/apply")
@@ -559,12 +703,14 @@ def judge_apply(kind: str, body: ApplyIn):
     if kind == "dup" and GRAPH_LOCK.locked():
         raise HTTPException(409, "Eserleri değiştiren bir iş sürüyor (mükerrer / ilişki taraması); bitince yeniden deneyin.")
 
+    det = det_key(_provider("lang", body.provider)) if kind == "lang" else None
+
     def pick():
         with db.connect() as conn:
             db.apply_tuning(conn)
-            keys = body.keys or candidates(conn, kind, body.research_id)
-            open_ = set(candidates(conn, kind, body.research_id)) if body.keys else set(keys)
-            js = _judgments(conn, kind, [k for k in keys if k in open_])
+            keys = body.keys or candidates(conn, kind, body.research_id, det)
+            open_ = set(candidates(conn, kind, body.research_id, det)) if body.keys else set(keys)
+            js = _judgments(conn, kind, [k for k in keys if k in open_], det)
             bandof = _dup_bandof(conn, body.research_id) if kind == "dup" and body.band else None
         out = []
         for k in keys:
@@ -706,21 +852,26 @@ def exclusions_summary(research_id: int | None = None):
     def run():
         with db.connect() as conn:
             db.apply_tuning(conn)
-            out = {}
-            for rule in RULES:
-                rows = _exclusion_candidates(conn, rule, research_id)
-                by: dict[str, int] = {}
-                for _, lang, _ in rows:
-                    by[lang or "und"] = by.get(lang or "und", 0) + 1
-                out[rule] = {"n": len(rows), "by_lang": dict(sorted(by.items(), key=lambda x: -x[1]))}
-            scope, sp = _excl_scope("a.record_id", research_id)
-            ex = conn.execute(f"""SELECT a.value, count(*) AS n FROM record_annotations a WHERE a.kind = 'lang_excluded'{scope}
-                                  GROUP BY 1 ORDER BY 2 DESC""", sp).fetchall()
-            out["excluded"] = {"n": sum(r["n"] for r in ex), "by_lang": {r["value"]: r["n"] for r in ex},
-                               "works": conn.execute(f"""SELECT count(DISTINCT x.work_id) AS n FROM record_annotations a
-                                   JOIN records x ON x.id = a.record_id WHERE a.kind = 'lang_excluded'{scope}""", sp).fetchone()["n"]}
-            return out
+            return _lang_cached(conn, ("excl", research_id), lambda: _exclusions(conn, research_id))
     return _db_call(run)
+
+
+def _exclusions(conn, research_id: int | None) -> dict:
+    """Desteklenmeyen dil özeti (kural adayları dile göre, dışlanmışlar)."""
+    out = {}
+    for rule in RULES:
+        rows = _exclusion_candidates(conn, rule, research_id)
+        by: dict[str, int] = {}
+        for _, lang, _ in rows:
+            by[lang or "und"] = by.get(lang or "und", 0) + 1
+        out[rule] = {"n": len(rows), "by_lang": dict(sorted(by.items(), key=lambda x: -x[1]))}
+    scope, sp = _excl_scope("a.record_id", research_id)
+    ex = conn.execute(f"""SELECT a.value, count(*) AS n FROM record_annotations a WHERE a.kind = 'lang_excluded'{scope}
+                          GROUP BY 1 ORDER BY 2 DESC""", sp).fetchall()
+    out["excluded"] = {"n": sum(r["n"] for r in ex), "by_lang": {r["value"]: r["n"] for r in ex},
+                       "works": conn.execute(f"""SELECT count(DISTINCT x.work_id) AS n FROM record_annotations a
+                           JOIN records x ON x.id = a.record_id WHERE a.kind = 'lang_excluded'{scope}""", sp).fetchone()["n"]}
+    return out
 
 
 class ExclusionIn(BaseModel):
@@ -784,17 +935,18 @@ def _rec_info(conn, ids: list[int]) -> dict[int, dict]:
 @router.get("/api/ai/judge/{kind}/records")
 def judge_records(kind: str, cat: str | None = Query(None, max_length=40), basis: str | None = Query(None, max_length=20),
                   band: str | None = Query(None, max_length=10), research_id: int | None = None,
-                  conf: str | None = Query(None, pattern="^(high|low)$"),
+                  conf: str | None = Query(None, pattern="^(high|low)$"), provider: str | None = Query(None, max_length=80),
                   page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100)):
     """Sınıfa (dilde kural sınıfı, diğerlerinde karar; mükerrer bantlarında "pending" = önerisi olmayanlar), karar
     dayanağına ve güvene (high = güven ≥ %90, low = altı) göre öneriler ve kayıtları."""
     _kind(kind)
+    det = det_key(_provider("lang", provider)) if kind == "lang" else None
 
     def run():
         with db.connect() as conn:
             db.apply_tuning(conn)
             if kind == "lang":
-                cond, params = ["j.kind = 'lang'", "j.prompt_version = %s", LANG_CAND.format(r="j.record_id")], [ai_judge.prompt_version("lang")]
+                cond, params = ["j.detector = %s", "j.version = %s", LANG_CAND.format(r="j.record_id")], [det, ai_judge.prompt_version("lang")]
                 if cat:
                     cond.append("j.data->>'cat' = %s")
                     params.append(cat)
@@ -807,14 +959,14 @@ def judge_records(kind: str, cat: str | None = Query(None, max_length=40), basis
                     cond.append(f"j.record_id IN (SELECT rx.id FROM records rx WHERE {_lang_scope('rx')})")
                     params.append(research_id)
                 where = " AND ".join(cond)
-                base = f"FROM ai_judgments j JOIN record_annotations a ON a.record_id = j.record_id AND a.kind = 'lang' WHERE {where}"
+                base = f"FROM lang_votes j JOIN record_annotations a ON a.record_id = j.record_id AND a.kind = 'lang' WHERE {where}"
                 total = conn.execute(f"SELECT count(*) AS n {base}", params).fetchone()["n"]
-                rows = conn.execute(f"""SELECT j.key, j.record_id, j.decision, j.value, j.confidence, j.rationale, j.model, j.data
-                                        {base} ORDER BY j.record_id LIMIT %s OFFSET %s""",
+                rows = conn.execute(f"SELECT j.record_id {base} ORDER BY j.record_id LIMIT %s OFFSET %s",
                                     params + [page_size, (page - 1) * page_size]).fetchall()
+                js = _lang_votes(conn, det, [str(r["record_id"]) for r in rows])
                 info = _rec_info(conn, [r["record_id"] for r in rows])
-                return {"total": total, "items": [{"key": r["key"], "judgment": {k: r[k] for k in ("decision", "value", "confidence", "rationale", "model", "data")},
-                                                   "records": [info.get(r["record_id"])]} for r in rows]}
+                return {"total": total, "items": [{"key": str(r["record_id"]), "judgment": {k: js[str(r["record_id"])][k] for k in ("decision", "value", "confidence", "rationale", "model", "data")},
+                                                   "records": [info.get(r["record_id"])]} for r in rows if str(r["record_id"]) in js]}
             bandof = _dup_bandof(conn, research_id) if kind == "dup" else {}
             keys = list(bandof) if kind == "dup" else candidates(conn, kind, research_id)
             js = _judgments(conn, kind, keys)
