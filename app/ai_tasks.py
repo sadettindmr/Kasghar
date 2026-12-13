@@ -204,6 +204,106 @@ def screen_reasons(base: dict[str, str], exclusion: list[str]) -> dict[str, str]
     return out
 
 
+# --- 4.2.3 s. tam metin taraması: ölçüt başına karar önerisi (v4 tasarımı §7.2, §7.3) ----------------------------------
+# Tam metnin ilgili bölümleri (ft_passages; gömme modeliyle seçilir) ve özet, protokolün her ölçütü için ayrı yargı:
+# yes (açıkça karşılıyor) / no (açıkça karşılamıyor) / unclear, yes / no için seçilen bölümlerden birebir alıntıyla.
+# Son öneriyi kod verir (asimetrik): doğrulanmış bir "no" varsa exclude (nedeni o ölçüt), hepsi "yes" ise include,
+# diğer durumlarda maybe (kullanıcı karar verir). Alıntısı doğrulanmayan yargı unclear sayılır (ai_layer.apply_quotes).
+FT_PROMPT_VERSION = "4.2.3"
+FT_ITEM_TOKENS = 900             # ölçüt başına alıntılı yanıt payı
+FT_TEXT_MAX = 24000              # isteme giren tam metin bölümleri (karakter; bağlam küçükse daha az)
+FT_CRIT_MAX = 4                  # protokoldeki dahil etme / hariç tutma ölçütlerinden istem giren (her biri)
+FT_EN = {"population": "Population", "intervention": "Intervention / exposure", "comparison": "Comparison",
+         "outcome": "Outcome"}
+
+
+def ft_criteria(proto: dict) -> list[dict]:
+    """Tam metinde sorulacak ölçütler [{key, label, text, reason}]: dolu PICOS öğeleri, tasarım ölçütü varsa çalışma
+    tasarımı, protokolün hariç tutma (yes = bu ölçüte girmiyor) ve dahil etme ölçütleri. reason: "no" yargısının
+    s. adımındaki dışlama nedeni."""
+    out = []
+    for k, en in FT_EN.items():
+        v = proto.get(k)
+        if isinstance(v, str) and v.strip():
+            out.append({"key": k, "label": en, "text": f"{en}: {v.strip()}", "reason": k})
+    inc = [DESIGN_EN.get(x, x) for x in proto.get("designs_include") or []]
+    exc = [DESIGN_EN.get(x, x) for x in proto.get("designs_exclude") or []]
+    if inc or exc:
+        txt = "Study design" + (": eligible " + ", ".join(inc) if inc else "") + ("; ineligible " + ", ".join(exc) if exc else "")
+        out.append({"key": "design", "label": "Study design", "text": txt, "reason": "design"})
+    for i, c in enumerate([x for x in proto.get("exclusion") or [] if x][:FT_CRIT_MAX]):
+        out.append({"key": f"ex{i + 1}", "label": f"Not excluded by: {c}", "text": c, "reason": f"crit:{c}"})
+    for i, c in enumerate([x for x in proto.get("inclusion") or [] if x][:FT_CRIT_MAX]):
+        out.append({"key": f"in{i + 1}", "label": f"Meets: {c}", "text": c, "reason": "other"})
+    return out
+
+
+def ft_system(proto: dict, topic: dict, crits: list[dict]) -> str:
+    lines = ["You assess the FULL TEXT of a study for eligibility in a systematic review. You get the title, the "
+             "abstract and excerpts of the full text selected for the criteria (not the whole paper).",
+             f"Review topic: {topic.get('title') or topic.get('topic') or ''}"]
+    if proto.get("question"):
+        lines.append(f"Research question: {proto['question']}")
+    lines.append("Judge each criterion separately (key = criterion):")
+    for c in crits:
+        lines.append(f"- {c['key']}: {c['label'] if c['key'].startswith(('ex', 'in')) else c['text']}")
+    lines.append(
+        "verdict: yes = the text clearly shows the study meets it; no = the text clearly shows it does not; unclear = "
+        "not reported in the given text or ambiguous. Missing information is unclear, never no. For ex* keys yes means "
+        "the study does NOT fall under that exclusion criterion. For yes and no, copy in \"quote\" the exact words "
+        "(verbatim, at most 40 words) from the title, abstract or excerpts that show it; a verdict without a verifiable "
+        "quote is treated as unclear.")
+    lines.append("decision: include (all criteria yes), exclude (at least one criterion clearly no), maybe (otherwise). "
+                 "Also classify the study design with one code (or null): "
+                 + "; ".join(f"{k} = {v}" for k, v in DESIGN_EN.items()) + ".")
+    return "\n".join(lines)
+
+
+def ft_spec(proto: dict, topic: dict, crits: list[dict]) -> ai_layer.Spec:
+    keys = [c["key"] for c in crits]
+    item = ai_layer.criteria_item(keys, {
+        "decision": {"type": "string", "enum": list(SCREEN_DECISIONS)},
+        "design": {"type": ["string", "null"], "enum": [*DESIGN_EN, None], "x-default": None},
+        "rationale": {"type": ["string", "null"], "maxLength": 400, "description": "max 30 words"}})
+    item["required"] = ["criteria", "decision"]
+    return ai_layer.Spec(task="ft_screen", version=FT_PROMPT_VERSION, system=ft_system(proto, topic, crits), item=item,
+                         item_tokens=FT_ITEM_TOKENS, lead="Assess this study:", unsure=("maybe",))
+
+
+def ft_item_ask(x: dict, passages: list[str]) -> dict:
+    """Eser (id, title, abstract, year, container, type_label) ve seçilen tam metin bölümleri → ai_layer öğesi;
+    alıntı başlıkta, özette ya da bölümlerde aranır."""
+    meta = " · ".join(str(v) for v in (x.get("year"), x.get("container"), x.get("type_label")) if v)
+    body = "\n".join(f"[{i + 1}] {p}" for i, p in enumerate(passages)) if passages else "(no full text available)"
+    text = (f"Title: {_clip(x.get('title'), 500)}\n" + (f"Source: {meta}\n" if meta else "")
+            + f"Abstract: {_clip(x.get('abstract'), 2500) or '(no abstract)'}\nFull-text excerpts:\n{body}")
+    return {"id": x["id"], "text": text, "sources": [x.get("title"), x.get("abstract"), *passages]}
+
+
+def finalize_ft(g: dict | None, crits: list[dict]) -> tuple[dict, dict]:
+    """Katman sonucu → (öneri sütunları, data). Kararı ölçüt yargılarından kod verir; modelin kendi kararı
+    data.model_decision'da kalır."""
+    if not g:
+        return dict(NO_ANSWER), {}
+    cr = g.get("criteria") or {}
+    no = [c for c in crits if (cr.get(c["key"]) or {}).get("verdict") == "no"]
+    if no:
+        decision, reason = "exclude", no[0]["reason"]
+    elif crits and all((cr.get(c["key"]) or {}).get("verdict") == "yes" for c in crits):
+        decision, reason = "include", None
+    else:
+        decision, reason = "maybe", None
+    out = {"decision": decision, "reason": reason, "confidence": g.get("confidence"),
+           "rationale": g.get("rationale") or "", "design": g.get("design")}
+    data = {"criteria": {c["key"]: {"label": c["label"], "text": c["text"], **{k: v for k, v in (cr.get(c["key"]) or {}).items()
+                                                            if k in ("verdict", "quote", "quote_ok")}} for c in crits},
+            "model_decision": g.get("decision")}
+    if no:
+        data["quote"], data["quote_ok"] = (cr.get(no[0]["key"]) or {}).get("quote"), True
+    data |= {k: g[k] for k in ("band", "tier", "disagree", "second", "lower") if g.get(k) is not None}
+    return out, data
+
+
 # --- 4.1.4 j. anahtar kelime taraması: kısmi eşleşmelerde karar önerisi ------------------------------------------------
 # Kısmi sınıftaki eser (bazı zorunlu kavram grupları terimlerle eşleşti, en az biri eşleşmedi; çoğunun özeti yok) için
 # eksik kavramın başlıkta / özette başka sözcüklerle bulunup bulunmadığı sorulur. Dışlama yalnızca bir zorunlu kavramın

@@ -1,48 +1,104 @@
-// Dil tespiti: rapor, araçların karşılaştırması, süzgeç ve toplu geçerli dil kararı (araştırmanın Dil tespiti adımından
-// açılır; ?research_id= yalnızca o araştırma). 4.1.11: satırlar eser başına; sütunlar kaynağın bildirdiği dil, fastText,
-// MillID, Lingua ve dil kararının en çok üç yapay zekâ modeli (api_languages.py).
+// Dil tespiti (araştırmanın Dil tespiti adımından açılır; ?research_id= yalnızca o araştırma). 4.2.1 sekmeler: Tarama (özet,
+// hızlı modeller, yapay zekâ, desteklenmeyen dil) ve sonuçlar: Taranan eserler, Dahil edilenler, Dışlananlar. Sonuç
+// sekmelerinde satırlar eser başına; sütunlar kaynağın bildirdiği dil, fastText, MillID, Lingua ve dil kararının en çok üç
+// yapay zekâ modeli (api_languages.py); süzgeç, toplu ve satırda tek tek geçerli dil kararı.
 (() => {
   const langNames = (() => { try { return new Intl.DisplayNames([LANG], { type: "language" }); } catch { return null; } })();
   const langName = (c) => { if (!c || c === "und") return "—"; try { return `${langNames?.of(c) || c} (${c})`; } catch { return c; } };
   const pct = (p) => (p == null ? "" : ` %${Math.round(p * 100)}`);
 
-  const LISTS = [["pending", "Karar bekleyenler (kaynakta dili yok)"], ["open", "Karar bekleyen farklılar"], ["differs", "Tüm farklılar"],
-                 ["unknown", "Tespit edilemeyenler"], ["corrected", "Otomatik düzeltilenler"], ["manual", "Elle seçilenler"],
-                 ["filled", "Dili tamamlananlar"], ["mixed", "Çok dilli"], ["ai", "Yapay zekâ önerileri"],
-                 ["unsupported", "Dışlama adayları (kaynak dili İngilizce değil)"], ["excluded", "Dışlananlar (desteklenmeyen dil)"], ["all", "Hepsi"]];
+  // kayıt grubu (sonuç sekmelerinde ek koşul; Tarama sekmesinde taranacak liste)
+  const LISTS = [["all", "Hepsi"], ["pending", "Karar bekleyenler (kaynakta dili yok)"], ["open", "Karar bekleyen farklılar"],
+                 ["differs", "Tüm farklılar"], ["unknown", "Tespit edilemeyenler"], ["corrected", "Otomatik düzeltilenler"],
+                 ["manual", "Elle seçilenler"], ["filled", "Dili tamamlananlar"], ["mixed", "Çok dilli"],
+                 ["unsupported", "Dışlama adayları (kaynak dili İngilizce değil)"], ["excluded", "Desteklenmeyen dil olarak işaretli"]];
+  // 4.2.1 sekmeler: tarama (araçları çalıştırma) ve sonuçlar (taranan, dahil edilen, dışlanan eserler)
+  const TABS = [["scan", "Tarama"], ["scanned", "Taranan eserler"], ["included", "Dahil edilenler"], ["excluded", "Dışlananlar"]];
+  const TAB_HELP = {
+    scanned: "MillID, Lingua ya da bir yapay zekâ modeliyle taranmış eserler. Süzgeçle istediğiniz eserleri seçin; geçerli dili satırdaki menüden tek tek ya da aşağıdaki çubuktan toplu kaydedin.",
+    included: "Taranmış eserlerden dahil olanlar: araştırmada havuzda kalanlar, kütüphanede geçerli dili desteklenen (İngilizce) eserler.",
+    excluded: "Dil kararıyla dışlananlar (taranmış olsun olmasın): araştırmada bu sayfada geçerli dili İngilizce dışında kaydedilip havuzdan çıkanlar (h. Ön elemede dil ölçütüyle çıkanlar orada), kütüphanede geçerli dili desteklenmeyen ya da desteklenmeyen dil olarak işaretli eserler. Geçerli dili İngilizce kaydedilen eser Dahil edilenler'e geçer.",
+  };
   const STATUS = { agree: "uyuşuyor", filled: "tamamlandı", corrected: "otomatik düzeltildi", disagree: "kaynak dili korundu",
                    unknown: "tespit edilemedi", manual: "elle seçildi" };
   const KIND_NOTE = { prob: "olasılık", claim: "model beyanı", none: "" };
-  const ls = { kind: "pending", q: "", page: 1, size: 50, checked: new Set(), data: null,
-               filter: { conditions: [] }, all: false, cols: [] };
-  let judge = null;   // yapay zekâ dil önerileri (ai-judge.js)
+  const ls = { tab: null, kind: "all", scanKind: "pending", q: "", page: 1, size: 50, checked: new Set(), data: null,
+               filter: { conditions: [] }, all: false, cols: [], unscanned: false, counts: null };
+  let judge = null;   // yapay zekâ taraması (ai-judge.js; yalnızca çalıştırma, sonuçlar sekmelerde)
   let excl = null;    // desteklenmeyen dil (yalnızca İngilizce)
-  const researchScope = toolBackLink("language");
-  if (researchScope) {
-    $("scopeNote").replaceChildren(el("a", { href: `/research?p=${researchScope}&step=language`, text: t("Araştırmaya dön") }));
-    $("scopeNote").hidden = false;
-  }
+  const researchScope = toolBackLink("language");   // başlığın üstüne "← Araştırmaya dön" de koyar
   const colName = (k) => { const c = ls.cols.find((x) => x.key === k); return c ? (c.label && c.label !== c.name ? `${t(c.label)} (${c.name})` : t(c.name)) : k; };
   const tools = () => ls.cols.filter((c) => c.key !== "source" && c.available);
+  const setOf = () => (ls.tab === "scanned" && ls.unscanned ? null : ls.tab);
+  const resetSel = () => { ls.page = 1; ls.checked.clear(); ls.all = false; };
+
+  async function loadCounts() {
+    try { ls.counts = await api("/api/languages/tabs", { research_id: researchScope }); } catch { ls.counts = ls.counts || {}; }
+    drawTabs();
+  }
+  function drawTabs() {
+    $("ptTabs").replaceChildren(...TABS.map(([k, label]) => {
+      const n = k !== "scan" && ls.counts ? ls.counts[k] : null;
+      const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === ls.tab), "aria-pressed": String(k === ls.tab),
+        text: t(label) + (n != null ? ` (${nf.format(n)})` : "") });
+      b.addEventListener("click", () => { if (k === ls.tab) return; ls.tab = k; resetSel(); drawTabs(); drawPane(); });
+      return b;
+    }));
+  }
+  function refresh() { loadCounts(); if (ls.tab !== "scan") loadList(); }
 
   async function renderLanguage() {
-    judge ||= aiJudge("lang", { researchId: researchScope, onApplied: () => renderLanguage(), onModel: () => { if (ls.kind === "ai") loadList(); } });
-    judge.load();
-    excl ||= langExclusions({ researchId: researchScope, onApplied: () => renderLanguage(), onShowList: (kind) => {
-      ls.kind = kind; ls.page = 1; ls.checked.clear(); loadList();
-      $("ptList").scrollIntoView({ behavior: "smooth" });
+    judge ||= aiJudge("lang", { researchId: researchScope, scanOnly: true, onApplied: () => loadCounts() });
+    // desteklenmeyen dil kartının "Listede gör" / "Kayıtları gör"ü: o kayıt grubu, taranmış olsun olmasın
+    excl ||= langExclusions({ researchId: researchScope, onApplied: () => refresh(), onShowList: (kind) => {
+      ls.tab = "scanned"; ls.unscanned = true; ls.kind = kind;
+      resetSel(); drawTabs(); drawPane();
     } });
-    excl.load();
+    $("ptBody").replaceChildren(el("div", { class: "seg pt-tabs", role: "tablist", id: "ptTabs", "aria-label": t("Sekmeler") }),
+      el("div", { id: "ptPane" }));
+    await loadCounts();
+    ls.tab ||= ls.counts?.scanned ? "scanned" : "scan";
+    drawTabs();
+    drawPane();
+  }
+  function drawPane() {
+    if (ls.tab === "scan") return drawScan();
+    $("ptPane").replaceChildren(
+      el("p", { class: "hint", text: t(TAB_HELP[ls.tab]) }),
+      aiCheckNote(),
+      el("details", { class: "card lang-filter", id: "ptFilter" }),
+      el("div", { class: "pt-tools", id: "ptTools" }),
+      el("div", { class: "pt-tools lang-bulk", id: "ptBulk" }),
+      el("div", { class: "lang-table", id: "ptTable" }),
+      el("div", { class: "pager plain", id: "ptPager" }));
+    const q = el("input", { type: "search", id: "ptQ", placeholder: t("Başlıkta ara"), value: ls.q, "aria-label": t("Başlıkta ara") });
+    let qTimer = null;
+    q.addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { ls.q = q.value.trim(); resetSel(); loadList(); }, 350); });
+    const kind = el("select", { "aria-label": t("Kayıt grubu") }, ...LISTS.map(([k, l]) => el("option", { value: k, text: t(l), selected: k === ls.kind })));
+    kind.addEventListener("change", () => { ls.kind = kind.value; resetSel(); loadList(); });
+    const extra = [];
+    if (ls.tab === "scanned") {
+      const un = el("input", { type: "checkbox", checked: ls.unscanned });
+      un.addEventListener("change", () => { ls.unscanned = un.checked; resetSel(); loadList(); });
+      extra.push(el("label", { class: "chk", title: t("Kayıt grubundaki bütün eserler (yalnızca fastText ve kaynağın dili olanlar dahil)") }, un, " " + t("Taranmamışları da göster")));
+    }
+    $("ptTools").replaceChildren(q, el("label", { class: "hint", text: t("Kayıt grubu:") }), kind, ...extra);
+    loadList();
+  }
+  async function drawScan() {
+    $("ptPane").replaceChildren(el("p", { class: "hint", text: t("Yükleniyor…") }));
     let r;
-    try { r = await api("/api/languages/report"); } catch (err) { return $("ptBody").replaceChildren(el("p", { class: "msg err", text: err.message })); }
+    try { r = await api("/api/languages/report"); } catch (err) { return $("ptPane").replaceChildren(el("p", { class: "msg err", text: err.message })); }
+    if (ls.tab !== "scan") return;
     const stat = (n, label, sub, kind) => {
-      const c = el(kind ? "button" : "div", { class: "pt-stat card" + (kind ? " pt-click" : ""), type: kind ? "button" : null },
+      const c = el(kind ? "button" : "div", { class: "pt-stat card" + (kind ? " pt-click" : ""), type: kind ? "button" : null,
+        title: kind ? t("Bu eserleri hızlı modellerle taranacak liste olarak seç") : null },
         el("b", { text: nf.format(n) }), el("span", { text: t(label) }), sub ? el("span", { class: "hint", text: sub }) : null);
-      if (kind) c.addEventListener("click", () => { ls.kind = kind; ls.page = 1; ls.checked.clear(); loadList(); $("ptList").scrollIntoView({ behavior: "smooth" }); });
+      if (kind) c.addEventListener("click", () => { ls.scanKind = kind; drawVotes(); $("ptVotes").scrollIntoView({ behavior: "smooth", block: "center" }); });
       return c;
     };
-    $("ptBody").replaceChildren(
-      el("h2", { text: t("Rapor (eser sayısı)") }),
+    $("ptPane").replaceChildren(
+      el("h2", { text: t("Özet (eser sayısı)") }),
       el("div", { class: "pt-stats" },
         stat(r.differs_works, "Kaynak dili ile tespit edilen dil farklı", t(`${nf.format(r.differs)} kayıt; ${nf.format(r.differs_open)} kayıtta karar bekliyor (kaynakta dili boş olanlar hariç)`), "differs"),
         stat(r.unknown_works, "Dil tespit edilemedi", t(`${nf.format(r.unknown)} kayıt (metin kısa ya da tahmin zayıf)`), "unknown"),
@@ -52,22 +108,13 @@
         stat(r.unchecked + (r.outdated || 0), "Dil tespiti bekleyen kayıt",
           (r.outdated ? t(`${nf.format(r.outdated)} kayıt eski kuralla değerlendirildi; dil tespiti yeniden çalışınca güncellenir`) + " · " : "")
           + t(`toplam ${nf.format(r.records)} kayıt · model: ${r.model === "fasttext-lid176" ? "fastText lid.176" : "langdetect"}`))),
-      excl.node,
+      el("h2", { text: t("Hızlı modellerle tarama") }),
+      el("section", { class: "card lang-votes", id: "ptVotes" }),
       judge.node,
-      el("h2", { id: "ptList", text: t("Karşılaştırma ve toplu karar") }),
-      el("p", { class: "hint", text: t("Her satır bir eserdir. Sütunlar: kaynağın bildirdiği dil, fastText (dil tespitinin sonucu), MillID ve Lingua (kısa metinde güçlü yerleşik modeller; internete bağlanmaz) ve Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de dil kararı için seçilen en çok üç yapay zekâ modeli. Yerleşik modellerin yüzdesi olasılıktır, yapay zekânınki modelin kendi beyanıdır (ölçülmüş bir olasılık değildir); ikisi doğrudan karşılaştırılamaz. Hücrede eserin tek sonucu yazar (yerleşik modellerde özetin dili, özet yoksa başlığın; yapay zekâda başlık ya da özetten İngilizce olmayan dil, yoksa İngilizce); üzerine gelince başlığın ve özetin sonucu ayrı görünür.") }),
-      aiCheckNote(),
-      el("div", { id: "ptVotes", class: "lang-votes" }),
-      el("section", { class: "card lang-filter", id: "ptFilter" }),
-      el("div", { class: "seg pt-kinds", role: "group", id: "ptKinds" }),
-      el("div", { class: "pt-tools" },
-        el("input", { type: "search", id: "ptQ", placeholder: t("Başlıkta ara"), value: ls.q })),
-      el("div", { class: "pt-tools lang-bulk", id: "ptBulk" }),
-      el("div", { class: "lang-table", id: "ptTable" }),
-      el("div", { class: "pager plain", id: "ptPager" }));
-    let qTimer = null;
-    $("ptQ").addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { ls.q = $("ptQ").value.trim(); ls.page = 1; ls.checked.clear(); ls.all = false; loadList(); }, 350); });
-    loadList();
+      excl.node);
+    judge.load();
+    excl.load();
+    drawVotes();
   }
 
   // --- süzgeç: düz metinden (yapay zekâ, sabit şemaya çevrilir) ya da elle koşul ekleyerek; hazır süzgeçler ---
@@ -108,23 +155,24 @@
       nlBtn.disabled = true;
       try {
         const r = await api("/api/languages/filter/parse", { text: text.value });
-        ls.filter = r.filter; ls.page = 1; ls.checked.clear(); ls.all = false;
+        ls.filter = r.filter; resetSel();
         toast("ok", t(`Süzgeç hazır (${r.model}); koşulları kontrol edin.`));
         loadList();
       } catch (err) { toast("err", err.message); } finally { nlBtn.disabled = false; }
     });
     const chips = ls.filter.conditions.map((c, i) => {
       const x = el("button", { type: "button", class: "ghost small", text: "×", title: t("Koşulu kaldır"), "aria-label": t("Koşulu kaldır") });
-      x.addEventListener("click", () => { ls.filter.conditions.splice(i, 1); ls.page = 1; ls.checked.clear(); ls.all = false; loadList(); });
+      x.addEventListener("click", () => { ls.filter.conditions.splice(i, 1); resetSel(); loadList(); });
       return el("span", { class: "chip lang-chip" }, describe(c), " ", x);
     });
     const pre = el("select", { "aria-label": t("Hazır süzgeç") }, el("option", { value: "", text: t("Hazır süzgeç…") }),
       ...presets().map(([l], i) => el("option", { value: String(i), text: t(l) })));
-    pre.addEventListener("change", () => { if (pre.value === "") return; ls.filter = { conditions: structuredClone(presets()[Number(pre.value)][1]) }; ls.page = 1; ls.checked.clear(); ls.all = false; loadList(); });
+    pre.addEventListener("change", () => { if (pre.value === "") return; ls.filter = { conditions: structuredClone(presets()[Number(pre.value)][1]) }; resetSel(); loadList(); });
     const clear = el("button", { type: "button", class: "link small", text: t("Süzgeci temizle"), disabled: !ls.filter.conditions.length });
-    clear.addEventListener("click", () => { ls.filter = { conditions: [] }; ls.page = 1; ls.checked.clear(); ls.all = false; loadList(); });
+    clear.addEventListener("click", () => { ls.filter = { conditions: [] }; resetSel(); loadList(); });
+    box.open ||= ls.filter.conditions.length > 0;
     box.replaceChildren(
-      el("h3", { text: t("Süzgeç") }),
+      el("summary", { text: t("Süzgeç") + (ls.filter.conditions.length ? ` (${nf.format(ls.filter.conditions.length)})` : "") }),
       el("div", { class: "lang-nl" }, text, nlBtn),
       el("p", { class: "hint", text: t("Düz metin yapay zekâyla sabit bir süzgeç biçimine çevrilir (Görev yönlendirme'de “Dil karşılaştırmasında düz metinden süzgeç”; kayıt verisi gönderilmez). Sorguyu yapay zekâ yazmaz, yalnızca seçim yapılır: silme ya da değiştirme isteği “uygunsuz metin” olarak reddedilir. Çevrilen koşulları aşağıda kontrol edin; isterseniz koşulları elle ekleyin.") }),
       el("div", { class: "lang-chips" }, ...(chips.length ? chips : [el("span", { class: "hint", text: t("Koşul yok: listedeki bütün eserler.") })])),
@@ -166,38 +214,45 @@
       else if (v === "missing") c = { type: "missing", detector: det.value };
       else if (v.startsWith("abs")) c = { type: "abstract", value: v === "abs_y" };
       else c = { type: "decided", value: v === "dec_y" };
-      ls.filter.conditions.push(c); ls.page = 1; ls.checked.clear(); ls.all = false;
+      ls.filter.conditions.push(c); resetSel();
       loadList(true);
     });
     return el("div", { class: "rs-gap-edit lang-cond" }, type, det, multi, code, num, min, add);
   }
 
-  // --- hızlı modellerle tarama (MillID, Lingua): listedeki eserler ---
+  // --- hızlı modellerle tarama (MillID, Lingua): seçilen kayıt grubundaki eserler ---
   async function drawVotes() {
     const box = $("ptVotes");
     if (!box) return;
+    const pick = el("select", { "aria-label": t("Taranacak eserler") }, ...LISTS.filter(([k]) => k !== "excluded")
+      .map(([k, l]) => el("option", { value: k, text: t(l), selected: k === ls.scanKind })));
+    pick.addEventListener("change", () => { ls.scanKind = pick.value; drawVotes(); });
+    box.replaceChildren(el("div", { class: "rs-gap-edit" }, el("label", { class: "hint", text: t("Taranacak eserler:") }), pick),
+      el("p", { class: "hint", text: t("Sayılıyor…") }));
     let s;
-    try { s = await api("/api/languages/votes/status", { kind: ls.kind === "ai" ? "pending" : ls.kind, q: ls.q || null, research_id: researchScope }); }
+    try { s = await api("/api/languages/votes/status", { kind: ls.scanKind, research_id: researchScope }); }
     catch (err) { box.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+    if (!box.isConnected) return;
     const names = s.detectors.filter((d) => d.key !== "fasttext").map((d) => d.name).join(", ");
-    const go = el("button", { type: "button", class: "secondary small", text: t(`Hızlı modellerle tara (${nf.format(s.missing)} eser)`), disabled: !s.missing || !names });
+    const go = el("button", { type: "button", class: "small", text: t(`Hızlı modellerle tara (${nf.format(s.missing)} eser)`), disabled: !s.missing || !names });
     const prog = el("div", { class: "msg task-progress", hidden: true });
-    const follow = async (job) => { go.disabled = true; await followTaskBox(job, prog); drawVotes(); loadList(); };
+    const follow = async (job) => { go.disabled = true; await followTaskBox(job, prog); loadCounts(); drawVotes(); };
     go.addEventListener("click", async () => {
       go.disabled = true;
       prog.hidden = false;
       prog.replaceChildren(el("span", { class: "hint", text: t("Görev başlatılıyor…") }));
-      try { const r = await api("/api/languages/votes/run", { kind: ls.kind === "ai" ? "pending" : ls.kind, q: ls.q || null, research_id: researchScope }); follow(r.task); }
+      try { const r = await api("/api/languages/votes/run", { kind: ls.scanKind, research_id: researchScope }); follow(r.task); }
       catch (err) { toast("err", err.message); go.disabled = false; prog.hidden = true; }
     });
-    box.replaceChildren(el("div", { class: "rs-gap-edit" },
-      el("span", { class: "hint", text: names ? t(`Bu listedeki ${nf.format(s.works)} eserden ${nf.format(s.missing)} eser ${names} ile taranmadı (bilgisayarda çalışır, internete bağlanmaz).`) : t("Hızlı dil modelleri bu kurulumda yok.") }), go), prog);
+    box.replaceChildren(el("div", { class: "rs-gap-edit" }, el("label", { class: "hint", text: t("Taranacak eserler:") }), pick, go),
+      el("p", { class: "hint", text: names ? t(`Bu gruptaki ${nf.format(s.works)} eserden ${nf.format(s.missing)} eser ${names} ile taranmadı (bilgisayarda çalışır, internete bağlanmaz). Sonuçlar Taranan eserler sekmesinde.`) : t("Hızlı dil modelleri bu kurulumda yok.") }), prog);
     if (s.task) follow(s.task);
   }
 
   // --- toplu karar: seçilen ya da süzgece uyan eserlerin geçerli dili ---
   async function drawBulk(total) {
     const box = $("ptBulk");
+    if (!box) return;
     const allChk = el("input", { type: "checkbox", checked: ls.all });
     allChk.addEventListener("change", () => { ls.all = allChk.checked; ls.checked.clear(); loadList(); });
     const n = ls.all ? total : ls.checked.size;
@@ -207,7 +262,7 @@
     const code = el("input", { maxlength: 8, placeholder: t("dil kodu (ör. tr)"), class: "lang-code", hidden: true, "aria-label": t("Dil kodu") });
     src.addEventListener("change", () => { code.hidden = src.value !== "code"; });
     const save = el("button", { type: "button", class: "small", text: t("Kaydet"), disabled: !n });
-    save.addEventListener("click", () => decide(src, code, n));
+    save.addEventListener("click", () => decideBulk(src, code, n));
     const undoBox = el("span", { class: "lang-undo" });
     box.replaceChildren(
       el("span", { class: "hint", text: t(`${nf.format(n)} eser seçili`) }),
@@ -220,34 +275,62 @@
         u.addEventListener("click", async () => {
           if (!(await confirmDialog({ title: t("Toplu işlemi geri al"), confirmText: t("Geri al"),
             message: t(`${new Date(b.at).toLocaleString(LANG)} tarihli toplu işlemden önceki hâle dönülecek: ${nf.format(b.works)} eserin (${nf.format(b.records)} kayıt) dili${b.research_id ? " ve araştırmadaki dil kararları" : ""}.`) }))) return;
-          try { const r = await api("/api/languages/decide/undo", { batch: b.id }); toast("ok", t(`Geri alındı: ${nf.format(r.records)} kayıt.`)); renderLanguage(); }
+          try { const r = await api("/api/languages/decide/undo", { batch: b.id }); toast("ok", t(`Geri alındı: ${nf.format(r.records)} kayıt.`)); refresh(); }
           catch (err) { toast("err", err.message); }
         });
         undoBox.replaceChildren(u);
       }
     } catch { /* geri alma listesi olmadan da çalışır */ }
   }
-  async function decide(src, code, n, confirmGold = false) {
+  // karar isteği; altın setten eser havuzdan çıkacaksa önce onay
+  async function sendDecide(body, confirmGold = false) {
+    const r = await api("/api/languages/decide", { ...body, confirm_gold: confirmGold });
+    if (!r.needs_confirm) return r;
+    if (await confirmDialog({ title: t("Altın setten eser havuzdan çıkacak"), confirmText: t("Yine de kaydet"), danger: true,
+      message: t(`Altın setten ${nf.format(r.gold)} eser bu kararla havuzdan çıkacak: ${r.titles.join(" · ")}`) })) return sendDecide(body, true);
+    return null;
+  }
+  const doneMsg = (r) => t(`${nf.format(r.works)} eser (${nf.format(r.records)} kayıt) kaydedildi`)
+    + (researchScope ? t(`; ${nf.format(r.excluded)} eser havuzdan çıktı, ${nf.format(r.included)} eser havuzda.`) : ".");
+  async function decideBulk(src, code, n) {
     const label = src.selectedOptions[0].textContent;
     if (src.value === "code" && !code.value.trim()) return toast("warn", t("Dil kodunu yazın (ör. en, tr, de)."));
-    if (!confirmGold && !(await confirmDialog({ title: t("Geçerli dili kaydet"), confirmText: t("Kaydet"),
+    if (!(await confirmDialog({ title: t("Geçerli dili kaydet"), confirmText: t("Kaydet"),
       message: t(`${nf.format(n)} eserin geçerli dili “${label}${src.value === "code" ? ": " + code.value.trim() : ""}” olarak kaydedilecek (eserin bütün kayıtlarına; sonucu olmayan ya da belirlenemeyen eserler atlanır).`)
         + " " + (researchScope ? t("Bu araştırmada geçerli dili İngilizce dışında kaydedilen eserler havuzdan çıkar ve PRISMA'da “Dil uygun değil” satırına eklenir; İngilizce kaydedilenler havuzda kalır ya da havuza döner.") : t("Araştırmalar bu dili Dil tespiti adımında kullanır."))
         + " " + t("İşlem geri alınabilir.") }))) return;
-    const body = { kind: ls.kind, q: ls.q || null, filter: ls.filter, research_id: researchScope, ai_provider: judge?.model() || null,
-                   rids: ls.all ? [] : [...ls.checked], all: ls.all,
-                   source: src.value, code: src.value === "code" ? code.value.trim() : null, confirm_gold: confirmGold };
+    const body = { kind: ls.kind, q: ls.q || null, filter: ls.filter, set: setOf(), research_id: researchScope,
+                   rids: ls.all ? [] : [...ls.checked], all: ls.all, source: src.value, code: src.value === "code" ? code.value.trim() : null };
     try {
-      const r = await api("/api/languages/decide", body);
-      if (r.needs_confirm) {
-        if (await confirmDialog({ title: t("Altın setten eser havuzdan çıkacak"), confirmText: t("Yine de kaydet"), danger: true,
-          message: t(`Altın setten ${nf.format(r.gold)} eser bu kararla havuzdan çıkacak: ${r.titles.join(" · ")}`) })) return decide(src, code, n, true);
-        return;
-      }
-      toast("ok", t(`${nf.format(r.works)} eser (${nf.format(r.records)} kayıt) kaydedildi`) + (researchScope ? t(`; ${nf.format(r.excluded)} eser havuzdan çıktı, ${nf.format(r.included)} eser havuzda.`) : "."));
-      ls.checked.clear(); ls.all = false;
-      renderLanguage();
+      const r = await sendDecide(body);
+      if (!r) return;
+      toast("ok", doneMsg(r));
+      resetSel();
+      refresh();
     } catch (err) { toast("err", err.message); }
+  }
+  // satırda tek eser: araçların verdiği dillerden biri, İngilizce ya da otomatik sonuca dönüş
+  function rowPick(x, cols, supported) {
+    const langs = new Map();
+    const add = (c, who) => { if (!c || c === "und") return; if (!langs.has(c)) langs.set(c, []); if (who && !langs.get(c).includes(who)) langs.get(c).push(who); };
+    for (const c of x.cells.source?.list || []) add(c, t("Kaynaktan gelen"));
+    for (const c of cols) if (c.key !== "source") add(x.cells[c.key]?.v, c.label || c.name);
+    add("en", null);
+    const verdict = (c) => (researchScope ? " → " + t(supported.includes(c) ? "dahil" : "dışla") : "");
+    const s = el("select", { class: "lang-row-pick", "aria-label": t("Geçerli dili seç") }, el("option", { value: "", text: t("Geçerli dil…") }),
+      ...[...langs].map(([c, who]) => el("option", { value: c, text: `${c.toUpperCase()}${who.length ? " · " + who.join(", ") : ""}${verdict(c)}` })),
+      x.status === "manual" ? el("option", { value: "reset", text: t("Otomatik sonuca dön") }) : null);
+    s.addEventListener("change", async () => {
+      if (!s.value) return;
+      s.disabled = true;
+      try {
+        const r = await sendDecide({ kind: "all", research_id: researchScope, rids: [x.rid], source: s.value === "reset" ? "reset" : "code",
+                                     code: s.value === "reset" ? null : s.value });
+        if (r) { toast("ok", s.value === "reset" ? t("Otomatik sonuca dönüldü.") : doneMsg(r)); ls.checked.delete(x.rid); refresh(); }
+        else { s.value = ""; s.disabled = false; }
+      } catch (err) { toast("err", err.message); s.value = ""; s.disabled = false; }
+    });
+    return s;
   }
 
   // --- tablo ---
@@ -267,53 +350,48 @@
       v.c != null ? el("span", { class: "hint", text: pct(v.c) }) : null);
   }
   async function loadList(fromForm = false) {
-    $("ptKinds").replaceChildren(...LISTS.map(([k, label]) => {
-      const b = el("button", { type: "button", "aria-pressed": String(k === ls.kind), text: t(label) });
-      b.addEventListener("click", () => { ls.kind = k; ls.page = 1; ls.checked.clear(); ls.all = false; loadList(); drawVotes(); });
-      return b;
-    }));
+    const tab = ls.tab;
     let d;
     try {
-      d = await api("/api/languages/compare", { kind: ls.kind, q: ls.q || null, filter: ls.filter, research_id: researchScope,
-        ai_provider: judge?.model() || null, page: ls.page, page_size: ls.size });
+      d = await api("/api/languages/compare", { kind: ls.kind, q: ls.q || null, filter: ls.filter, set: setOf(), research_id: researchScope,
+        page: ls.page, page_size: ls.size });
     } catch (err) {
       if (fromForm) { ls.filter.conditions.pop(); toast("err", err.message); return; }
-      return $("ptTable").replaceChildren(el("p", { class: "msg err", text: err.message }));
+      return $("ptTable")?.replaceChildren(el("p", { class: "msg err", text: err.message }));
     }
-    const first = !ls.cols.length;
+    if (tab !== ls.tab || !$("ptTable")) return;   // bu arada sekme değişti
     ls.data = d; ls.cols = d.columns; ls.filter = d.filter;
     drawFilter();
-    if (first) drawVotes();
     drawBulk(d.total);
     const cols = d.columns.filter((c) => c.available);
     const all = el("input", { type: "checkbox", "aria-label": t("Sayfadakileri seç"), disabled: ls.all });
     all.checked = ls.all || (d.items.length > 0 && d.items.every((x) => ls.checked.has(x.rid)));
     all.addEventListener("change", () => { for (const x of d.items) all.checked ? ls.checked.add(x.rid) : ls.checked.delete(x.rid); drawBulk(d.total); loadRows(); });
     const loadRows = () => { for (const cb of $("ptTable").querySelectorAll("input.lang-pick")) cb.checked = ls.all || ls.checked.has(Number(cb.dataset.rid)); };
+    const pool = (x) => (x.pool_state === "in" ? el("span", { class: "mini-tag ok", text: t("havuzda") })
+      : x.pool_state === "out" ? el("span", { class: "mini-tag warn", text: t("dışlandı") }) : null);
     const rows = d.items.map((x) => {
       const cb = el("input", { type: "checkbox", class: "lang-pick", "data-rid": String(x.rid), "aria-label": t("Seç"), disabled: ls.all });
       cb.checked = ls.all || ls.checked.has(x.rid);
       cb.addEventListener("change", () => { cb.checked ? ls.checked.add(x.rid) : ls.checked.delete(x.rid); drawBulk(d.total); });
-      const reset = x.status === "manual" ? el("button", { type: "button", class: "link small", text: t("Otomatiğe dön") }) : null;
-      reset?.addEventListener("click", async () => {
-        try { await api("/api/languages/decide", { kind: "all", research_id: researchScope, rids: [x.rid], source: "reset" }); toast("ok", t("Otomatik sonuca dönüldü.")); renderLanguage(); }
-        catch (err) { toast("err", err.message); }
-      });
       return el("tr", {},
         el("td", {}, cb),
         el("td", { class: "pt-title" }, el("a", { href: `/library?record=${x.rid}`, text: x.title || t("(başlıksız)") }),
           el("span", { class: "hint", text: ` · ${x.year || "—"} · ${x.source}${x.has_abstract ? "" : " · " + t("özet yok")}` }),
           x.mixed ? el("span", { class: "hint", text: " · " + t("çok dilli:") + " " + Object.entries(x.mixed).map(([c, v]) => `${c} %${Math.round(v * 100)}`).join(", ") }) : null),
         ...cols.map((c) => cell(x, c)),
-        el("td", {}, langName(x.language), x.status === "manual"
+        el("td", { class: "lang-valid" }, el("div", {}, langName(x.language), x.status === "manual"
           ? el("span", { class: "hint", text: ` · ${t("elle")}${x.decided_by ? ` (${colName(x.decided_by)})` : ""}` })
-          : el("span", { class: "hint", text: ` · ${t(STATUS[x.status] || x.status)}` }), reset ? " " : null, reset));
+          : el("span", { class: "hint", text: ` · ${t(STATUS[x.status] || x.status)}` }), " ", pool(x)),
+          rowPick(x, cols, d.supported || ["en"])));
     });
     const head = (c) => el("th", { title: c.note ? t(c.note) : null }, c.label && c.label !== c.name ? el("div", { text: t(c.label) }) : null,
       el("div", { text: t(c.name) }), KIND_NOTE[c.kind] ? el("div", { class: "hint", text: t(KIND_NOTE[c.kind]) }) : null);
-    $("ptTable").replaceChildren(d.items.length ? el("div", { class: "lang-scroll" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", {}, all), el("th", { text: t("Başlık") }), ...cols.map(head), el("th", { text: t("Geçerli dil") }))),
-      el("tbody", {}, ...rows))) : el("p", { class: "hint", text: t("Bu listede eser yok.") }));
+    $("ptTable").replaceChildren(
+      el("p", { class: "hint", text: t("Sütunlar: kaynağın bildirdiği dil, fastText, MillID, Lingua ve dil kararı için seçilen yapay zekâ modelleri (Model 1–3). Yerleşik modellerin yüzdesi olasılık, yapay zekânınki modelin kendi beyanıdır; ikisi doğrudan karşılaştırılamaz. Hücrenin üzerine gelince başlığın ve özetin sonucu ayrı görünür.") }),
+      d.items.length ? el("div", { class: "lang-scroll" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", {}, all), el("th", { text: t("Başlık") }), ...cols.map(head), el("th", { text: t("Geçerli dil") }))),
+        el("tbody", {}, ...rows))) : el("p", { class: "hint", text: t("Bu sekmede eser yok.") }));
     const pages = Math.max(1, Math.ceil(d.total / ls.size));
     const nav = (label, page, disabled) => {
       const b = el("button", { type: "button", class: "secondary small", text: label, disabled });

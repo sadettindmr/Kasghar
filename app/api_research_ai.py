@@ -1,6 +1,7 @@
 """Araştırma sihirbazında yapay zekâ: d. anahtar kelime / sorgu önerisi, j. anahtar kelime taramasının yapay zekâ
 bandında (kısmi eşleşmeler, en benzer Bilgisiz dilim) ve p. başlık-özet taramasında karar önerisi, j. kaçak denetimi
-örnekleminde ikinci görüş ve kaçan eserlerden terim önerisi (kalıcı görev ai_screen). İstemler ve doğrulama ai_tasks.py'de; sağlayıcı seçimi Admin > Ayarlar > Yapay zekâ >
+örnekleminde ikinci görüş ve kaçan eserlerden terim önerisi, s. tam metin taramasında ölçüt başına karar önerisi (4.2.3;
+tam metnin ilgili bölümleri ft_passages ile) (kalıcı görev ai_screen). İstemler ve doğrulama ai_tasks.py'de; sağlayıcı seçimi Admin > Ayarlar > Yapay zekâ >
 Görev yönlendirme (api_ai.provider). Öneriler karar değildir: kullanıcı uygulayınca karar olarak yazılır."""
 
 from __future__ import annotations
@@ -15,18 +16,20 @@ import ai
 import ai_layer
 import ai_tasks
 import api_ai
+import ft_passages
 import research
+import topic_sim
 from api_research import (_after_decision, _event, _kw_criteria, _kw_screen, _load, _recompute_auto, _rep_cte,
                           _stage_join, _stage_summary)
 from core import _db_call, _start_task, scan_jobs, task
 from db import db
 
 router = APIRouter()
-# yapay zekâ önerisi açık aşamalar → adım (s. tam metin: sonraki sürüm). topic: j. anahtar kelime taramasının yapay
+# yapay zekâ önerisi açık aşamalar → adım (ft: s. tam metin taraması, 4.2.3). topic: j. anahtar kelime taramasının yapay
 # zekâ bandı (adaylar ölçütlerden hesaplanır; açık = kullanıcı kararı olmayan); leak (4.1.5): j. kaçak denetimi
 # örneklemi (ikinci görüş: karar yazılmaz, işaretleri kullanıcı koyar)
-AI_STAGES = {"ta": "ta_screen", "topic": "topic_screen", "leak": "topic_screen"}
-AI_TASKS = {"ta": "ta_screen", "topic": "topic_screen", "leak": "topic_leak"}   # görev yönlendirme anahtarı
+AI_STAGES = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_screen"}
+AI_TASKS = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_leak"}   # görev yönlendirme anahtarı
 BATCH_MAX = 10
 FAILS_MAX = 5                            # art arda başarısız istek: görev durur
 
@@ -365,15 +368,63 @@ def _batch_items(conn, pid: int, stage: str, rids: list[int]) -> list[dict]:
               AND NOT EXISTS (SELECT 1 FROM research_ai_suggestions s WHERE s.record_id = r.id AND s.project_id = %s
                               AND s.stage = 'leak')
             ORDER BY r.id""", (rids, pid))]
+    # s. tam metin: eserin en uzun metinli tam metni (kayıtlarından birine bağlı)
+    ft = (""", (SELECT f.text FROM fulltexts f JOIN records y ON y.id = f.record_id WHERE y.work_id = r.work_id
+                  ORDER BY length(COALESCE(f.text, '')) DESC LIMIT 1) AS fulltext""" if stage == "ft" else "")
     return [dict(r) for r in conn.execute(f"""SELECT r.id, r.title, r.year, r.container, r.type_label,
                (SELECT y.meta->>'abstract' FROM records y WHERE y.work_id = r.work_id
-                 ORDER BY length(COALESCE(y.meta->>'abstract', '')) DESC LIMIT 1) AS abstract
+                 ORDER BY length(COALESCE(y.meta->>'abstract', '')) DESC LIMIT 1) AS abstract{ft}
         FROM records r WHERE r.id = ANY(%s)
           AND NOT EXISTS (SELECT 1 FROM records y JOIN research_decisions d ON d.record_id = y.id
                           WHERE y.work_id = r.work_id AND d.project_id = %s AND d.stage = %s{by_user})
           AND NOT EXISTS (SELECT 1 FROM records y JOIN research_ai_suggestions s ON s.record_id = y.id
                           WHERE y.work_id = r.work_id AND s.project_id = %s AND s.stage = %s)
         ORDER BY r.work_id""", (rids, pid, stage, pid, stage))]
+
+
+class _FtFinder:
+    """s. tam metin: eser başına ilgili bölümler (ft_passages). Bölümler, n. Konu benzerliğinin gömme sağlayıcısı ve
+    modeliyle ölçüt metinlerine benzerliğe göre seçilir; gömme kullanılamazsa (sağlayıcı yok / gömme desteklemiyor /
+    bulut onayı yok / hata) kelime örtüşmesiyle."""
+
+    def __init__(self, rows: dict, crits: list[dict], progress):
+        self.queries = [c["text"] for c in crits] or [research.sim_query_text(rows)]
+        self.p, self.qv = None, None
+        try:
+            prov = api_ai.provider(task="topic_ai")
+            model = research.sim_criteria(((rows.get("topic_ai") or {}).get("data") or {}).get("criteria") or {})["model"]
+            if prov["kind"] != "anthropic" and not (prov.get("cloud") and not prov.get("allow_data")):
+                self.p = {**prov, "model": model}
+                progress("Ölçüt metinleri vektöre çevriliyor", 0, 0)
+                self.qv = self._embed(self.queries)
+        except (HTTPException, ai.AIError, research.StepError):
+            self.p = self.qv = None
+
+    def _embed(self, texts: list[str]):
+        import numpy as np
+        out = []
+        for i in range(0, len(texts), 16):
+            r = api_ai.gateway.embed(self.p, texts[i:i + 16], "topic_ai", keep_alive=ai.KEEP_ALIVE_TASK)
+            out += [np.frombuffer(topic_sim.pack(v), dtype=np.float32) for v in r["vectors"]]
+        return np.vstack(out)
+
+    def passages(self, x: dict, budget: int) -> list[str]:
+        parts = ft_passages.chunks(ft_passages.strip_references(x.get("fulltext") or ""))
+        if not parts:
+            return []
+        scores = None
+        if self.qv is not None:
+            try:
+                scores = (self._embed(parts) @ self.qv.T).tolist()
+            except ai.AIError:
+                scores = None
+        if scores is None:
+            scores = ft_passages.lexical_scores(parts, self.queries)
+        return ft_passages.select(parts, scores, budget)
+
+    def unload(self):
+        if self.p:
+            ai.unload(self.p)
 
 
 @task("ai_screen")
@@ -396,12 +447,18 @@ def _task_ai_screen(params, progress, cancelled, state):
         spec, finalize, version = ai_tasks.keyword_spec(crit["groups"], topic, proto), ai_tasks.finalize_keyword, ai_tasks.KEYWORD_PROMPT_VERSION
     elif stage == "leak":
         spec, finalize, version = ai_tasks.leak_spec(topic, proto), ai_tasks.finalize_leak, ai_tasks.LEAK_PROMPT_VERSION
+    elif stage == "ft":
+        crits = ai_tasks.ft_criteria(proto)
+        spec, version = ai_tasks.ft_spec(proto, topic, crits), ai_tasks.FT_PROMPT_VERSION
+        finalize = lambda g: ai_tasks.finalize_ft(g, crits)
+        finder = _FtFinder(rows, crits, progress)
     else:
         reasons = ai_tasks.screen_reasons(research.TA_REASONS, proto.get("exclusion") or [])
         spec, finalize, version = ai_tasks.screen_spec(proto, topic, reasons, AI_STAGES[stage]), ai_tasks.finalize_screen, ai_tasks.PROMPT_VERSION
     total = done + len(queue)
-    batch = max(1, min(BATCH_MAX, int(params.get("batch") or 1)))
+    batch = 1 if stage == "ft" else max(1, min(BATCH_MAX, int(params.get("batch") or 1)))   # tam metin: eser başına istek
     per = ai_tasks.screen_per(ai.input_budget(p, spec.item_tokens * batch + 100) - len(spec.full_system()), batch)
+    budget_ft = max(2000, min(ai_tasks.FT_TEXT_MAX, ai.input_budget(p, spec.item_tokens + 100) - len(spec.full_system()) - 3000))
     waited, first, pairs = 0, True, []
     while queue and not cancelled():
         api_ai.pace(p, progress, cancelled, done, total, first)   # istekler arası bekleme, çalışma saatleri
@@ -416,8 +473,9 @@ def _task_ai_screen(params, progress, cancelled, state):
             total = done + len(queue)
             continue
         try:
-            r = ai_layer.run(api_ai.gateway, ch, spec, [ai_tasks.screen_item_ask(x, per) for x in items], api_ai.cache,
-                             keep_alive=ai.KEEP_ALIVE_TASK)
+            asks = ([ai_tasks.ft_item_ask(x, finder.passages(x, budget_ft)) for x in items] if stage == "ft"
+                    else [ai_tasks.screen_item_ask(x, per) for x in items])
+            r = ai_layer.run(api_ai.gateway, ch, spec, asks, api_ai.cache, keep_alive=ai.KEEP_ALIVE_TASK)
             got = r["results"]
             if r["asked"] and not api_ai.guard_slow(stage, p, r["duration_s"], r["asked"], progress, cancelled, done, total):
                 api_ai.record_speed(stage, p, r["duration_s"], r["asked"])
@@ -469,6 +527,8 @@ def _task_ai_screen(params, progress, cancelled, state):
         total = done + len(queue)
     progress("Yapay zekâ önerileri hazırlandı", done, total)
     api_ai.unload_chain(ch)   # yerel model belleği hemen boşaltsın
+    if stage == "ft":
+        finder.unload()
     kappa = ai_layer.kappa(pairs)
     with db.connect() as conn:
         _event(conn, pid, AI_STAGES[stage], "ai_suggest", {"provider": p["name"], "model": p["model"], "n": done,
@@ -549,6 +609,8 @@ def ai_screen_apply(pid: int, stage: str, body: ApplyIn):
         raise HTTPException(422, "Kaçak denetiminde yapay zekâ görüşü uygulanmaz: her eseri siz işaretlersiniz.")
     if stage == "topic" and body.decision == "maybe":
         raise HTTPException(422, "Belirsiz öneri uygulanmaz: eser havuzda kalır, başlık-özet taramasında değerlendirilir.")
+    if stage == "ft" and body.decision == "maybe":
+        raise HTTPException(422, "Tam metin taramasında belirsiz karar yok: belirsiz önerili eserlere siz karar verin.")
     step = AI_STAGES[stage]
 
     def run():
@@ -561,6 +623,8 @@ def ai_screen_apply(pid: int, stage: str, body: ApplyIn):
             if stage == "topic":
                 return _topic_apply(conn, pid, rows, body)
             conds, params = ["ds.work_id IS NULL", "COALESCE(s.confidence, 0) >= %s"], [body.min_confidence]
+            if stage == "ft":   # tam metinde belirsiz karar yok: seçilenler arasındaki belirsiz öneriler uygulanmaz
+                conds.append("s.decision <> 'maybe'")
             if body.decision:
                 conds.append("s.decision = %s")
                 params.append(body.decision)

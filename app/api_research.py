@@ -519,6 +519,9 @@ def save_step(pid: int, step: str, body: StepIn):
                 _write_stage(conn, pid, "topic", kw["auto"])
                 res["data"]["checkpoint"] = {"removed": _checkpoint_remove(conn, pid, step)}
             if step == "topic_ai" and body.complete:   # onaylanan eşikle (atlanırsa otomatik karar yok)
+                if not res["data"].get("skipped") and ctx.get("gold_keep"):   # 4.2.3 eşiğin altındaki altın set eserleri
+                    db.insert_decisions(conn, [(pid, rid, "sim", "include", "user", True, "Gold set: kept below the similarity threshold")
+                                               for rid in ctx["gold_keep"]], "update")
                 _write_stage(conn, pid, "sim", [] if res["data"].get("skipped") else ctx["auto"])
             if body.complete and research.STEP_KEYS.index(step) >= research.STEP_KEYS.index("merge"):
                 # 4.1.0 adımın anlık PRISMA istatistiği (v4 tasarımı §4): adım yeniden tamamlanınca yenilenir, eskisi olay

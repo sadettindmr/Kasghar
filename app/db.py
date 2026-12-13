@@ -882,6 +882,10 @@ SELECT record_id, 'ai:' || COALESCE(NULLIF(model, ''), 'model'), COALESCE(NULLIF
   FROM ai_judgments WHERE kind = 'lang'
 ON CONFLICT (record_id, detector) DO NOTHING;
 DELETE FROM ai_judgments WHERE kind = 'lang';
+-- 4.2.3 n. Konu benzerliği birleşik puanı (aşama içinde sıraya çevrilmiş sinyallerin ortalaması, 0–1) ve sinyallerin
+-- aşama içi yüzdelikleri (konu metni, PICOS öğeleri, kavram gruplarının kelime puanı; sırası ölçütlerden kurulur)
+ALTER TABLE research_similarity ADD COLUMN IF NOT EXISTS fused REAL;
+ALTER TABLE research_similarity ADD COLUMN IF NOT EXISTS parts REAL[];
 """
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"

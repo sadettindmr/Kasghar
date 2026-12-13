@@ -8,6 +8,7 @@ gömer ve puanları research_similarity'ye yazar. Adımı tamamlamak eşiğin al
 
 from __future__ import annotations
 
+import json
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -15,7 +16,9 @@ from pydantic import BaseModel, Field
 
 import ai
 import api_ai
+import gold
 import research
+import textsearch
 import topic_sim
 from api_research import _load, _rep_cte
 from core import _db_call, _start_task, scan_jobs, task
@@ -26,6 +29,7 @@ EMBED_BATCH = 16          # bir istekte gömülen eser
 TEXT_CHUNK = 500          # metinleri okurken bir sorgudaki eser
 WAIT_MAX = 3600           # sağlayıcıya bağlanılamazsa en çok bekleme (sn)
 FAILS_MAX = 5
+SINGLE_TRIES = 2       # tek eserlik istekte deneme (sonra eser atlanır)
 SAMPLES = 8
 
 
@@ -38,9 +42,15 @@ def _provider() -> dict:
 
 
 def _effective(rows: dict, crit: dict) -> tuple[str, str]:
-    """(konu metni, özet): boş konu metni protokolden kurulur."""
-    text = crit.get("query") or research.sim_query_text(rows)
-    return text, topic_sim.query_hash(crit["model"], text)
+    """(konu metni, puanların özeti): boş konu metni protokolden kurulur. 4.2.3: özet bütün sinyalleri (konu metni,
+    PICOS öğeleri, kavram grupları) kapsar; biri değişirse puanlar güncel sayılmaz (vektörler yeniden çevrilmez)."""
+    sig = research.sim_signals(rows, crit)
+    return sig[0]["text"], _signals_hash(crit["model"], sig)
+
+
+def _signals_hash(model: str, sig: list[dict]) -> str:
+    return topic_sim.text_hash(json.dumps([model, [[x["kind"], x.get("text"), x.get("terms")] for x in sig]],
+                                          ensure_ascii=False))
 
 
 _CAND_CACHE: dict[int, tuple] = {}
@@ -67,35 +77,54 @@ def _cands(conn, pid: int) -> dict[int, int]:
 
 
 def sim_screen(conn, pid: int, rows: dict, crit: dict) -> dict:
-    """Adayların puanları ve eşikle sonuçları (sayılar, otomatik kararlar). Puanı güncel olmayan eser puansız sayılır."""
+    """Adayların puanları ve eşikle sonuçları (sayılar, otomatik kararlar). Puanı güncel olmayan eser puansız sayılır.
+    Puan yönteme göre: fused (birleşik, 0–1 sıra) ya da cosine. Altın setteki eser eşiğin altında kalırsa keep_gold
+    açıkken havuzda tutulur (tamamlarken kullanıcı kararı olarak yazılır: gold_keep), kapalıyken kaybedilir (gold_lost)."""
     _, qh = _effective(rows, crit)
     cands = _cands(conn, pid)
-    scores = {r["work_id"]: (r["score"], r["sparse"]) for r in conn.execute(
-        "SELECT work_id, score, sparse FROM research_similarity WHERE project_id = %s AND model = %s AND qhash = %s",
+    col = "fused" if crit.get("method") == "fused" else "score"
+    scores = {r["work_id"]: (r["v"], r["sparse"], r["parts"]) for r in conn.execute(
+        f"""SELECT work_id, {col} AS v, sparse, parts FROM research_similarity
+            WHERE project_id = %s AND model = %s AND qhash = %s AND {col} IS NOT NULL""",
         (pid, crit["model"], qh))}
-    pool = {w: (rid, *(scores.get(w) or (None, None))) for w, rid in cands.items()}
+    pool = {w: (rid, *(scores.get(w) or (None, None, None))) for w, rid in cands.items()}
     user = {r["work_id"]: r["decision"] for r in conn.execute(
         """SELECT x.work_id, d.decision FROM research_decisions d JOIN records x ON x.id = d.record_id
            WHERE d.project_id = %s AND d.stage = 'sim' AND d.by_user""", (pid,))}
-    auto, excluded, review, over_inc, over_exc, auto_ex = [], 0, 0, 0, 0, 0
-    for w, (rid, score, sparse) in pool.items():
+    golds = {x["work_id"] for x in gold.report(conn, pid)["items"] if x.get("work_id")} & set(pool)
+    auto, excluded, over_inc, over_exc, auto_ex, gold_keep, gold_lost = [], 0, 0, 0, 0, [], []
+    st = {g: {"scored": 0, "excluded": 0, "gold": 0, "gold_below": 0} for g in ("abstract", "title")}
+    for w, (rid, score, sparse, _) in pool.items():
         why, ex = research.sim_work(score, bool(sparse), crit)
         u = user.get(w)
         if u:
             final = u == "exclude"
             over_inc += ex and not final
             over_exc += (not ex) and final
+        elif ex and w in golds and crit.get("keep_gold"):
+            final = False
+            gold_keep.append(rid)
         else:
             final = ex
             auto.append((rid, why, ex))
-            review += why == "review_sim"
             auto_ex += ex
         excluded += final
-    scored = sum(1 for v in pool.values() if v[1] is not None)
+        if final and w in golds:
+            gold_lost.append(rid)
+        if score is not None:
+            g = st["title" if sparse else "abstract"]
+            g["scored"] += 1
+            g["excluded"] += final
+            g["gold"] += w in golds
+            g["gold_below"] += ex and w in golds
+    scored = st["abstract"]["scored"] + st["title"]["scored"]
+    # puansız (metni yok, gömülemedi ya da henüz hesaplanmadı) eser dışlanmaz, havuzda kalır
     counts = {"total": len(pool), "scored": scored, "missing": len(pool) - scored, "excluded": excluded,
-              "auto_excluded": auto_ex, "included": len(pool) - excluded, "review": review,
-              "overridden_include": over_inc, "overridden_exclude": over_exc, "threshold": crit["threshold"]}
-    return {"counts": counts, "auto": auto, "pool": pool}
+              "auto_excluded": auto_ex, "included": len(pool) - excluded, "stages": st,
+              "overridden_include": over_inc, "overridden_exclude": over_exc, "threshold": crit["threshold"],
+              "threshold_title": crit["threshold_title"], "method": crit["method"], "gold_total": len(golds),
+              "gold_kept": len(gold_keep), "gold_lost": len(gold_lost)}
+    return {"counts": counts, "auto": auto, "pool": pool, "golds": golds, "gold_keep": gold_keep, "gold_lost": gold_lost}
 
 
 def step_ctx(conn, pid: int, rows: dict, data: dict) -> dict:
@@ -104,8 +133,7 @@ def step_ctx(conn, pid: int, rows: dict, data: dict) -> dict:
         return {"counts": {}, "running": False, "current": True}
     crit = research.sim_criteria(data.get("criteria") or {})
     sc = sim_screen(conn, pid, rows, crit)
-    return {"counts": sc["counts"], "running": _task() is not None, "current": sc["counts"]["missing"] == 0,
-            "auto": sc["auto"]}
+    return {"counts": sc["counts"], "running": _task() is not None, "auto": sc["auto"], "gold_keep": sc["gold_keep"]}
 
 
 def _status(conn, pid: int, rows: dict, crit: dict) -> dict:
@@ -149,23 +177,29 @@ def sim_status(pid: int, body: SimIn):
             _, rows = _load(conn, pid)
             st = _status(conn, pid, rows, crit)
             sc = st.pop("sc")
-            scored = sorted(((v[1], w, v[0], v[2]) for w, v in sc["pool"].items() if v[1] is not None), key=lambda x: x[0])
-            st["histogram"] = topic_sim.histogram([x[0] for x in scored])
-            th = crit["threshold"]
-            picks: dict[str, list] = {}
-            if scored:
-                picks["lowest"] = scored[:SAMPLES]
-                picks["highest"] = scored[-SAMPLES:][::-1]
-                if th is not None:
-                    below = [x for x in scored if x[0] < th]
-                    above = [x for x in scored if x[0] >= th]
-                    picks["below"] = below[-SAMPLES:][::-1]
-                    picks["above"] = above[:SAMPLES]
-            rids = sorted({x[2] for v in picks.values() for x in v})
+            th = {"abstract": crit["threshold"], "title": crit["threshold_title"]}
+            golds = sc["golds"]
+            groups, rids = {}, set()
+            for g in ("abstract", "title"):   # 4.2.2 iki aşama: her birinin dağılımı ve örnekleri ayrı
+                scored = sorted(((v[1], w, v[0], v[3]) for w, v in sc["pool"].items()
+                                 if v[1] is not None and bool(v[2]) == (g == "title")), key=lambda x: x[0])
+                picks: dict[str, list] = {}
+                if scored:
+                    picks["lowest"] = scored[:SAMPLES]
+                    picks["highest"] = scored[-SAMPLES:][::-1]
+                    if th[g] is not None:
+                        picks["below"] = [x for x in scored if x[0] < th[g]][-SAMPLES:][::-1]
+                        picks["above"] = [x for x in scored if x[0] >= th[g]][:SAMPLES]
+                    picks["gold"] = [x for x in scored if x[1] in golds][:50]   # 4.2.3 altın set, en düşükten
+                groups[g] = (topic_sim.histogram([x[0] for x in scored]), picks)
+                rids |= {x[2] for v in picks.values() for x in v}
             info = {r["id"]: dict(r) for r in conn.execute(
-                "SELECT id, title, year, container FROM records WHERE id = ANY(%s)", (rids,))} if rids else {}
-            st["samples"] = {k: [{**info.get(x[2], {"id": x[2]}), "score": round(x[0], 4), "sparse": x[3]} for x in v]
-                             for k, v in picks.items()}
+                "SELECT id, title, year, container FROM records WHERE id = ANY(%s)", (sorted(rids),))} if rids else {}
+            item = lambda x: {**info.get(x[2], {"id": x[2]}), "score": round(x[0], 4), "gold": x[1] in golds,
+                              "parts": [round(v, 3) for v in x[3]] if x[3] else None}
+            st["stages"] = {g: {"histogram": h, "samples": {k: [item(x) for x in v] for k, v in picks.items()}}
+                            for g, (h, picks) in groups.items()}
+            st["signals"] = [{k: x[k] for k in ("kind", "key", "label")} for x in research.sim_signals(rows, crit)]
         return st
     out = _db_call(run)
     t = _task()
@@ -191,20 +225,22 @@ def sim_run(pid: int, body: SimIn):
             step = next(x for x in research.view(proj, rows) if x["key"] == "topic_ai")
             if not step["accessible"]:
                 raise HTTPException(409, "Önceki adımlar tamamlanmadan konu benzerliği hesaplanamaz.")
-            text, _ = _effective(rows, crit)
-            return proj, text
-    proj, text = _db_call(run)
+            return proj, research.sim_signals(rows, crit)
+    proj, sig = _db_call(run)
+    text = sig[0]["text"]
     if not text:
         raise HTTPException(422, "Konu metni boş: c. Araştırma sorusu adımını doldurun ya da konu metnini yazın.")
-    params = {"research_id": pid, "provider": p["id"], "model": crit["model"], "query": text, "limit": body.limit}
+    params = {"research_id": pid, "provider": p["id"], "model": crit["model"], "query": text, "signals": sig,
+              "limit": body.limit}
     snap = _start_task("topic_sim", params, detail=f"{proj['name'][:60]}: konu benzerliği", log=True)
     return {"task": snap}
 
 
-def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, state, limit: int | None = None) -> tuple[int, int, str | None]:
+def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, state, limit: int | None = None) -> tuple[int, int, str | None, int]:
     """Eksik ya da metni değişmiş eserleri gömer, work_embeddings'e yazar (n. konu benzerliği ve j. Bilgisiz sıralaması).
-    İdempotent: gömülmüş eser atlanır; bağlantı kesilirse bekler, art arda hatada durur. Dönüş: (gömülen, toplam, durma
-    nedeni)."""
+    İdempotent: gömülmüş eser atlanır; bağlantı kesilirse bekler. 4.2.2: toplu istek başarısız olursa eserler tek tek
+    denenir; yine gömülemeyen eser atlanır (puansız kalır, dışlanmaz); art arda FAILS_MAX eser atlanırsa durur.
+    Dönüş: (gömülen, toplam, durma nedeni, atlanan)."""
     todo: list[tuple[int, str, bool, str]] = []
     for i in range(0, len(works), TEXT_CHUNK):
         if cancelled():
@@ -224,9 +260,10 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
     if limit:
         todo = todo[:limit]
     total, done, fails, waited, stop = len(todo), 0, 0, 0, None
+    size, single_left, skipped, bad_run = EMBED_BATCH, 0, 0, 0
     budget_chars = max(500, ai.ctx_tokens(p) * 3)   # bir metin bağlam penceresini aşmasın (kabaca 3 karakter / belirteç)
     while todo and not cancelled():
-        batch = todo[:EMBED_BATCH]
+        batch = todo[:size]
         progress(f"Eserler vektöre çevriliyor ({model})", done, total)
         try:
             r = api_ai.gateway.embed(p, [x[1][:budget_chars] for x in batch], "topic_ai", keep_alive=ai.KEEP_ALIVE_TASK)
@@ -251,13 +288,26 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
                 time.sleep(1)
             continue
         except ai.AIError as e:
+            if size > 1:                       # sorunlu metni ayıklamak için bu dilim tek tek
+                size, single_left = 1, len(batch)
+                continue
             fails += 1
-            if fails >= FAILS_MAX:
-                stop = f"Art arda {FAILS_MAX} istek başarısız oldu: {e}"
+            if fails < SINGLE_TRIES:
+                time.sleep(min(30, 2 ** fails))
+                continue
+            # bu eser gömülemedi: atlanır, puansız kalır (havuzda kalır)
+            skipped += 1
+            bad_run += 1
+            fails = 0
+            del todo[:1]
+            single_left -= 1
+            if single_left <= 0:
+                size = EMBED_BATCH
+            if bad_run >= FAILS_MAX:
+                stop = f"Art arda {FAILS_MAX} eser vektöre çevrilemedi: {e}"
                 break
-            time.sleep(min(30, 2 ** fails))
             continue
-        fails = waited = 0
+        fails = waited = bad_run = 0
         api_ai.record_speed("sim", p, r["duration_s"], len(batch))
         with db.connect() as conn, conn.cursor() as cur:
             cur.executemany(
@@ -268,8 +318,12 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
                 [(w, model, h, sparse, topic_sim.pack(v)) for (w, _, sparse, h), v in zip(batch, r["vectors"])])
         done += len(batch)
         state["done"] = done
-        del todo[:EMBED_BATCH]
-    return done, total, stop
+        del todo[:len(batch)]
+        if size == 1:
+            single_left -= 1
+            if single_left <= 0:
+                size = EMBED_BATCH
+    return done, total, stop, skipped
 
 
 def _query_vec(p: dict, text: str):
@@ -278,30 +332,35 @@ def _query_vec(p: dict, text: str):
 
 @task("topic_sim")
 def _task_topic_sim(params, progress, cancelled, state):
-    """Adayları (eksik ya da metni değişmiş olanları) gömer, konu metnini gömer, puanları yazar. İdempotent: gömülmüş
-    eser atlanır (kaldığı yerden sürer); bitince yerel model boşalır."""
+    """Adayları (eksik ya da metni değişmiş olanları) gömer, konu metnini ve PICOS öğelerini gömer, kavram gruplarının
+    kelime puanını hesaplar, puanları yazar. İdempotent: gömülmüş eser atlanır (kaldığı yerden sürer); bitince yerel
+    model boşalır."""
     pid, model, qtext = params["research_id"], params["model"], params["query"]
+    sig = params.get("signals") or [{"kind": "query", "key": "query", "label": "Konu metni", "text": qtext}]
     p = {**api_ai.provider(pid=params["provider"]), "model": model}
     t0 = time.time()
     progress("Konu benzerliğine girecek eserler belirleniyor", 0, 0)
     with db.connect() as conn:
         works = sorted(_cands(conn, pid))
-    done, total, stop = _embed_works(p, model, works, progress, cancelled, state, params.get("limit"))
+    done, total, stop, skipped = _embed_works(p, model, works, progress, cancelled, state, params.get("limit"))
     scored = 0
     if not cancelled() and not stop:
-        progress("Konu metni vektöre çevriliyor ve benzerlikler hesaplanıyor", done, total)
+        progress("Konu metni ve PICOS öğeleri vektöre çevriliyor, benzerlikler hesaplanıyor", done, total)
+        dense = [x for x in sig if x["kind"] in ("query", "element")]
         try:
-            qv = _query_vec(p, qtext)
+            r = api_ai.gateway.embed(p, [x["text"] for x in dense], "topic_ai")
+            qvs = [topic_sim.unpack(topic_sim.pack(v)) for v in r["vectors"]]
         except ai.AIError as e:
             stop = f"Konu metni vektöre çevrilemedi: {e}"
         else:
-            scored = _write_scores(pid, model, topic_sim.query_hash(model, qtext), qv)
+            scored = _write_scores(pid, model, _signals_hash(model, sig), sig, qvs)
     ai.unload(p)
     if stop and not done and not scored:
         raise RuntimeError(stop)
     return {"summary": f"{done} / {total} eser vektöre çevrildi; {scored} eserin konu benzerliği hesaplandı."
+                       + (f" {skipped} eser vektöre çevrilemedi (puansız, havuzda kalır)." if skipped else "")
                        + (f" {stop}" if stop else ""),
-            "embedded": done, "total": total, "scored": scored, "stopped": stop, "model": model,
+            "embedded": done, "total": total, "scored": scored, "skipped": skipped, "stopped": stop, "model": model,
             "duration_s": round(time.time() - t0, 1), "cancelled": cancelled()}
 
 
@@ -355,7 +414,7 @@ def _task_kw_rank(params, progress, cancelled, state):
         _, rows = _load(conn, pid)
         crit = _kw_criteria(rows, ((rows.get("topic_screen") or {}).get("data") or {}).get("criteria"))
         works = sorted(_kw_screen(conn, pid, crit)["sparse"]) if crit["groups"] else []
-    done, total, stop = _embed_works(p, model, works, progress, cancelled, state)
+    done, total, stop, _ = _embed_works(p, model, works, progress, cancelled, state)
     scored = 0
     if works and not cancelled() and not stop:
         progress("Konu metni vektöre çevriliyor ve benzerlikler hesaplanıyor", done, total)
@@ -382,18 +441,47 @@ def _task_kw_rank(params, progress, cancelled, state):
             "duration_s": round(time.time() - t0, 1), "cancelled": cancelled()}
 
 
-def _write_scores(pid: int, model: str, qh: str, qv) -> int:
-    """Adayların (vektörü olanların) puanları; araştırmanın eski puanları silinir."""
+def _lexical(conn, works: list[int], groups: list[list[str]]):
+    """Kavram gruplarının kelime puanı (eser × grup): grubun terimlerinden biri (OR) için ts_rank_cd, eserin arama
+    dizinindeki (work_search: başlık, anahtar kelime / MeSH, özet ağırlıklı) metninde. Dizinde olmayan eser 0."""
+    import numpy as np
+    out = np.zeros((len(works), len(groups)))
+    pos = {w: i for i, w in enumerate(works)}
+    for j, terms in enumerate(groups):
+        tsq = " | ".join(f"({q})" for q in (textsearch.tsquery_text(t) for t in terms) if q)
+        if not tsq:
+            continue
+        for r in conn.execute(f"""SELECT ws.work_id, ts_rank_cd(ws.tsv, q) AS v
+                                  FROM work_search ws, to_tsquery('{textsearch.CONFIG}', %s) q
+                                  WHERE ws.work_id = ANY(%s) AND ws.tsv @@ q""", (tsq, works)):
+            out[pos[r["work_id"]], j] = r["v"]
+    return out
+
+
+def _write_scores(pid: int, model: str, qh: str, sig: list[dict], qvs: list) -> int:
+    """Adayların (vektörü olanların) puanları: kosinüs (konu metni) ve 4.2.3 birleşik puan, aşama (özetli / yalnızca
+    başlık) içinde ayrı sıralanır. Araştırmanın eski puanları silinir."""
+    import numpy as np
     with db.connect() as conn:
         db.apply_tuning(conn)
         rows = conn.execute("SELECT work_id, sparse, vec FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)",
                             (model, sorted(_cands(conn, pid)))).fetchall()
-        out = [(pid, r["work_id"], topic_sim.similarity(topic_sim.unpack(r["vec"]), qv), r["sparse"], model, qh)
-               for r in rows]
+        works = [r["work_id"] for r in rows]
+        cos = topic_sim.cosines([r["vec"] for r in rows], qvs)
+        lex = [x["terms"] for x in sig if x["kind"] == "lexical"]
+        mat = np.hstack([cos, _lexical(conn, works, lex)]) if lex else cos
+        kinds = [x["kind"] for x in sig if x["kind"] != "lexical"] + ["lexical"] * len(lex)
+        fused, parts = np.zeros(len(works)), np.zeros(mat.shape)
+        for sparse in (False, True):
+            idx = [i for i, r in enumerate(rows) if bool(r["sparse"]) == sparse]
+            if idx:
+                fused[idx], parts[idx] = topic_sim.fuse(mat[idx], kinds)
+        out = [(pid, w, float(cos[i, 0]), rows[i]["sparse"], model, qh, round(float(fused[i]), 5),
+                [round(float(v), 4) for v in parts[i]]) for i, w in enumerate(works)]
         conn.execute("DELETE FROM research_similarity WHERE project_id = %s", (pid,))
         with conn.cursor() as cur:
-            cur.executemany("""INSERT INTO research_similarity (project_id, work_id, score, sparse, model, qhash)
-                               VALUES (%s, %s, %s, %s, %s, %s)""", out)
+            cur.executemany("""INSERT INTO research_similarity (project_id, work_id, score, sparse, model, qhash, fused, parts)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""", out)
     return len(out)
 
 

@@ -1783,15 +1783,15 @@ button.link.msrc-again { font-size: inherit; padding: 0; }
 .pt-run-head .prep-title { flex: 1 1 260px; }
 .pt-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 8px 0 14px; }
 .pt-stat { display: grid; gap: 2px; padding: 12px 14px; text-align: left; min-width: 0; font: inherit; color: inherit; white-space: normal; height: auto; }
-.pt-kinds { max-width: 100%; }
-.pt-kinds button { white-space: normal; }
 .pt-stat b { font-size: 1.5rem; color: var(--page-accent, var(--accent)); }
 .pt-stat .hint { overflow-wrap: anywhere; }
 button.pt-stat.pt-click { cursor: pointer; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
                           color: var(--text, inherit); font-weight: 400; margin: 0; }
 button.pt-stat.pt-click:hover:not(:disabled) { background: var(--card); border-color: var(--turq-bright); }
 .pt-stat { margin: 0; align-content: start; }
-.pt-kinds { flex-wrap: wrap; margin: 6px 0 10px; }
+/* 4.2.1 Dil tespiti sekmeleri */
+.pt-tabs { flex-wrap: wrap; max-width: 100%; margin: 6px 0 14px; }
+.pt-tabs button { white-space: normal; }
 .pt-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .pt-tools input[type=search] { flex: 1 1 220px; min-width: 0; width: auto; }
 .pt-tools #ptCode { width: 120px; }
@@ -1804,7 +1804,8 @@ button.pt-stat.pt-click:hover:not(:disabled) { background: var(--card); border-c
 .lang-table td.lang-cell { white-space: nowrap; text-align: center; }
 .lang-table th { white-space: nowrap; }
 .lang-filter { margin: 12px 0; }
-.lang-filter h3 { margin: 0 0 6px; }
+.lang-filter > summary { cursor: pointer; font-weight: 600; }
+.lang-filter[open] > summary { margin-bottom: 8px; }
 .lang-nl { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 .lang-nl textarea { flex: 1 1 320px; min-width: 0; max-width: 100%; }
 .lang-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
@@ -1815,7 +1816,11 @@ button.pt-stat.pt-click:hover:not(:disabled) { background: var(--card); border-c
 .lang-code { width: 7em; }
 .lang-num { width: 5.5em; }
 .lang-bulk { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lang-votes { margin: 8px 0 14px; }
+.pt-tools select, .lang-bulk select, .lang-votes select { width: auto; max-width: 100%; min-width: 0; }
 .lang-votes .rs-gap-edit { flex-wrap: wrap; }
+.lang-table td.lang-valid { min-width: 180px; }
+.lang-row-pick { margin-top: 4px; max-width: 240px; width: 100%; }
 .ai-model-row { flex-wrap: wrap; align-items: center; }
 #ptPager { display: flex; align-items: center; gap: 10px; justify-content: center; margin: 10px 0; }
 
@@ -2081,6 +2086,8 @@ body.research-page { --page-accent: var(--accent); --page-soft: var(--accent-sof
 .rs-gold textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); }
 .rs-gold .rs-scroll { max-height: 40vh; overflow: auto; margin-top: 10px; }
 .rs-ai-quote { display: block; margin-top: 4px; font-size: .86rem; color: var(--muted, #555); }
+.rs-ai-crit { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: .85rem; }
+.rs-ai-crit q { display: block; margin: 1px 0 0 1.5em; }
 .rs-st-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .rs-st-head h2 { font-size: 1.05rem; color: var(--accent); margin: 0; }
 .rs-st-big { display: grid; gap: 4px; margin: 12px 0 14px; padding: 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
@@ -2280,6 +2287,10 @@ dialog.ai-rec-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .rs-sim-bin.below { opacity: 1; background: var(--err); }
 .rs-sim-bin:hover, .rs-sim-bin:focus-visible { opacity: .9; outline: 2px solid var(--accent); }
 .rs-sim-th { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+.rs-sim-bin.gold { box-shadow: inset 0 3px 0 var(--ok, #2e7d32); }
+.rs-sim-parts { margin: 2px 0 4px; font-size: .8rem; }
+.rs-sim-stage { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 10px; }
+.rs-sim-stage:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .rs-sim-range { flex: 1 1 200px; min-width: 0; }
 .rs-sim-num { width: 7em; }
 .wiz-form > .off { opacity: .5; pointer-events: none; }

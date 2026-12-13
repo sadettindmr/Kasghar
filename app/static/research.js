@@ -2016,7 +2016,7 @@
         else if (task?.error) items.push(el("p", { class: "msg err", text: task.error }));
         const lim = el("select", { "aria-label": t("Kaç eser") }, ...[[10, "10 eser (deneme)"], [50, "50 eser"], [200, "200 eser"], [1000, "1.000 eser"], ["", "Karar bekleyenlerin hepsi"]]
           .map(([v, l]) => el("option", { value: v, text: t(l) })));
-        const batch = el("input", { type: "number", min: 1, max: 10, value: p.cloud ? 5 : 1, class: "rs-ai-batch", "aria-label": t("Bir istekte eser") });
+        const batch = el("input", { type: "number", min: 1, max: 10, value: p.cloud && !opts.single ? 5 : 1, class: "rs-ai-batch", "aria-label": t("Bir istekte eser") });
         const est = el("span", { class: "hint" });
         const spi = st.speed?.sec || 0;   // öğe başına süre (ölçülen ya da varsayılan) → tahmini süre
         const count = () => (lim.value ? Math.min(Number(lim.value), st.pending) : st.pending);
@@ -2040,8 +2040,8 @@
           catch (err) { toast("err", err.message); go.disabled = false; }
         });
         items.push(el("div", { class: "rs-gap-edit" }, el("span", { class: "hint", text: t(opts.pendingLabel || "Önerisi olmayan karar bekleyen") + `: ${nf.format(st.pending)}` }), lim,
-          el("label", { class: "hint" }, t("Bir istekte eser"), " ", batch), go, est));
-        items.push(el("p", { class: "hint", text: t("İlk kez 10 eserle deneyip önerileri kendi kararlarınızla karşılaştırın. Yerel modelde bir istekte 1 eser en isabetlisidir; bulutta 5 eser günlük istek sınırını korur.") }));
+          opts.single ? null : el("label", { class: "hint" }, t("Bir istekte eser"), " ", batch), go, est));
+        items.push(el("p", { class: "hint", text: t(opts.single ? "İlk kez 10 eserle deneyip önerileri kendi kararlarınızla karşılaştırın. Tam metinde her istekte bir eser sorulur." : "İlk kez 10 eserle deneyip önerileri kendi kararlarınızla karşılaştırın. Yerel modelde bir istekte 1 eser en isabetlisidir; bulutta 5 eser günlük istek sınırını korur.") }));
       }
       // toplu uygulama
       const dec = el("select", { "aria-label": t("Öneri") }, ...(opts.decisions || [["exclude", "Hariç önerileri"], ["include", "Dahil önerileri"], ["maybe", "Belirsiz önerileri"]]).map(([v, l]) => el("option", { value: v, text: t(l) })));
@@ -2068,7 +2068,7 @@
             x.judgment.rationale ? el("span", { class: "hint", text: ` · ${x.judgment.rationale}` }) : null),
           { cat: stage === "topic" ? decs[0][0] : "", cats: [["", "Tüm öneriler"], ...decs] },   // j.'de Belirsiz uygulanmaz: uygulanabilir türle açılır
           s.accessible && !running ? {
-            can: (x) => !(stage === "topic" && x.judgment.decision === "maybe"),
+            can: (x) => !((stage === "topic" || stage === "ft") && x.judgment.decision === "maybe"),
             run: (keys) => api(`/api/research/${pid}/ai/screen/${stage}/apply`, { record_ids: keys.map(Number) }),
             onDone: () => { opts.onApplied?.({}); loadAI(); },
           } : null);
@@ -2106,7 +2106,7 @@
     const body = el("div", { class: "rs-scr-body" });
     const pager = el("div", { class: "rs-pager" });
     const bulk = el("details", { class: "rs-new" });
-    const aiBox = stage === "ta" ? el("details", { class: "rs-new rs-ai-panel" }) : null;
+    const aiBox = el("details", { class: "rs-new rs-ai-panel" });   // 4.2.3 s. adımında da (tam metin)
     const node = el("div", { class: "wiz-form" }, head, aiBox, tabs, body, pager, bulk,
       field("Not (isteğe bağlı)", note, "Yöntem bölümü için: tarama yöntemiyle ilgili açıklama (ör. kaç kişi, anlaşmazlıkların çözümü)."));
     const FILTERS = stage === "ta" ? [["undecided", "Karar bekleyen"], ["include", "Dahil"], ["maybe", "Belirsiz"], ["exclude", "Hariç"]]
@@ -2219,7 +2219,18 @@
       g.data?.tier === "upper" ? el("span", { class: "mini-tag", text: t("üst kademe") }) : null,
       g.data?.disagree ? el("span", { class: "mini-tag warn", text: t(`ikinci hakem farklı: ${t(DEC_TXT[g.data.second?.decision] || g.data.second?.decision || "")}`) }) : null,
       g.data?.quote && g.data.quote_ok ? el("q", { class: "rs-ai-quote", text: g.data.quote }) : null,
-      g.data?.downgraded ? el("span", { class: "hint", text: ` · ${t("dışlama alıntısı doğrulanamadı, belirsize alındı")}` }) : null);
+      g.data?.downgraded ? el("span", { class: "hint", text: ` · ${t("dışlama alıntısı doğrulanamadı, belirsize alındı")}` }) : null,
+      g.data?.criteria ? critList(g.data.criteria) : null);
+    // 4.2.3 s. tam metin: ölçüt başına yargı ve alıntı
+    const VERDICT_TXT = { yes: ["ok", "Karşılıyor"], no: ["err", "Karşılamıyor"], unclear: ["todo", "Belirsiz"] };
+    const CRIT_TXT = { population: "Popülasyon", intervention: "Müdahale / maruziyet", comparison: "Karşılaştırma", outcome: "Sonuç", design: "Çalışma tasarımı" };
+    const critName = (k, c) => (CRIT_TXT[k] ? t(CRIT_TXT[k]) : k.startsWith("ex") ? t("Hariç tutma ölçütüne girmiyor:") + " " + (c.text || "")
+      : k.startsWith("in") ? t("Dahil etme ölçütü:") + " " + (c.text || "") : c.label || k);
+    const critList = (cr) => el("ul", { class: "rs-ai-crit" }, ...Object.entries(cr).map(([k, c]) => {
+      const [cls, txt] = VERDICT_TXT[c.verdict] || ["", c.verdict || "—"];
+      return el("li", {}, el("span", { class: "mini-tag " + cls, text: t(txt) }), " ", el("span", { text: critName(k, c) }),
+        c.quote && c.quote_ok ? el("q", { class: "rs-ai-quote", text: c.quote }) : null);
+    }));
     // çalışma türü son kontrolü (tam metin aşamasında): p'deki yapay zekâ türü ve kaynağın güvenilir türü,
     // protokolün tasarım ölçütleriyle karşılaştırılır
     const proto = project.steps.find((x) => x.key === "question")?.data || {};
@@ -2236,7 +2247,11 @@
         bad.length ? ` — ${t("protokolün çalışma türü ölçütüne uymuyor")}: ${bad.map(designName).join(", ")}` : "");
     };
     // yapay zekâ tarama önerileri (yalnızca karar bekleyen eserler; öneri karar değildir): ortak panel
-    const aiP = aiBox ? aiSuggestPanel(aiBox, stage, s, { alive: () => node.isConnected, onApplied: () => load(), onDone: () => load() }) : null;
+    const aiP = aiSuggestPanel(aiBox, stage, s, { alive: () => node.isConnected, onApplied: () => load(), onDone: () => load(),
+      ...(stage === "ft" ? {
+        single: true, decisions: [["exclude", "Hariç önerileri"], ["include", "Dahil önerileri"]],
+        intro: "Yapay zekâ karar vermez, öneri üretir. Her eserin tam metninden protokoldeki ölçütlere en ilgili bölümler seçilir (n. Konu benzerliğinin gömme modeliyle; yoksa kelime örtüşmesiyle; kaynakça atılır) ve özetle birlikte modele sorulur. Model her ölçüt (PICOS öğeleri, çalışma tasarımı, protokoldeki ölçütler) için Karşılıyor / Karşılamıyor / Belirsiz der ve metinden birebir alıntı verir; alıntısı doğrulanmayan yargı Belirsiz sayılır. Öneriyi kod verir: bir ölçüt açıkça karşılanmıyorsa Hariç (nedeni o ölçüt), hepsi karşılanıyorsa Dahil, diğer durumlarda Belirsiz (kararı siz verirsiniz; Belirsiz öneri uygulanmaz). Tam metni olmayan ya da metni çıkarılamayan eser yalnızca özetle sorulur ve çoğunlukla Belirsiz kalır.",
+      } : {}) });
     const load = async () => {
       body.replaceChildren(bookLoader(t("Eserler yükleniyor…")));
       let r;
@@ -2294,7 +2309,13 @@
   Object.assign(FORMS, {
     topic_ai(s) {
       const d = s.data || {};
-      const c = { query: "", model: catalog.sim_default_model, threshold: null, keep_sparse: true, ...(d.criteria || {}) };
+      const saved = d.criteria || {};
+      // 4.2.2 iki aşama: 1. başlık ve özeti olanlar (threshold), 2. yalnızca başlığı olanlar (threshold_title)
+      const c = { query: "", model: catalog.sim_default_model, threshold: null, keep_gold: true, ...saved };
+      if (!("threshold_title" in saved)) c.threshold_title = saved.keep_sparse === false ? (saved.threshold ?? null) : null;
+      // 4.2.3 puanlama yöntemi: birleşik (önerilen) ya da yalnızca kosinüs; yöntemi olmayan eski kayıtta eşik kosinüstür
+      if (!c.method) c.method = saved.threshold != null || c.threshold_title != null ? "cosine" : "fused";
+      delete c.keep_sparse;
       let skipped = !!d.skipped, st = null, poll = null, seq = 0, wasRunning = false;
       const n = (x) => nf.format(x || 0);
       const nf3 = new Intl.NumberFormat(nf.resolvedOptions().locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -2308,23 +2329,46 @@
       const runBtn = el("button", { type: "button", text: t("Benzerliği hesapla"), disabled: !s.accessible });
       const lim = el("select", { "aria-label": t("Kaç eser") },
         el("option", { value: "", text: t("Tüm eserler") }), el("option", { value: "200", text: t("Önce 200 eserle dene") }));
-      const thIn = el("input", { type: "range", min: 0, max: 1, step: 0.005, class: "rs-sim-range", "aria-label": t("Eşik") });
-      const thNum = el("input", { type: "number", min: 0, max: 1, step: 0.005, class: "rs-sim-num", "aria-label": t("Eşik (sayı)") });
-      const sparse = checkbox(t("Özeti olmayan (yalnızca başlıkla değerlendirilen) eşiğin altındaki eserleri dışlama; elle karara bırak"),
-        c.keep_sparse, (on) => { c.keep_sparse = on; refresh(); });
       const skip = checkbox(t("Bu adımı atla (konu benzerliği kullanılmaz; eser dışlanmaz)"), skipped, (on) => { skipped = on; body.classList.toggle("off", on); });
+      const method = el("select", { id: "rsSimMethod" },
+        el("option", { value: "fused", text: t("Birleşik puan (önerilen)") }), el("option", { value: "cosine", text: t("Yalnızca konu metninin kosinüs benzerliği") }));
+      method.value = c.method;
+      method.addEventListener("change", () => {   // ölçekler farklı: eşikler sıfırlanır
+        c.method = method.value;
+        for (const g of STAGES) ctl[g.key].set(null, false);
+        refresh();
+      });
+      const signalsBox = el("div", { class: "hint" });
+      const keepGold = checkbox(t("Altın setteki eserleri eşiğin altında kalsalar da havuzda tut (kararınız olarak yazılır)"), c.keep_gold,
+        (on) => { c.keep_gold = on; refresh(); });
       qText.addEventListener("input", () => { c.query = qText.value; staleNote(); });
       let modelTouched = false;
       model.addEventListener("input", () => { modelTouched = true; c.model = model.value.trim() || catalog.sim_default_model; staleNote(); });
       let qTimer = null;
       const staleNote = () => { clearTimeout(qTimer); qTimer = setTimeout(refresh, 600); };
-      const setTh = (v, redraw = true) => {
-        c.threshold = v == null || v === "" || isNaN(+v) ? null : Math.round(+v * 1000) / 1000;
-        if (c.threshold != null) { thIn.value = String(c.threshold); thNum.value = String(c.threshold); }
-        if (redraw) { clearTimeout(qTimer); qTimer = setTimeout(refresh, 250); }
-      };
-      thIn.addEventListener("input", () => { thNum.value = thIn.value; setTh(thIn.value); });
-      thNum.addEventListener("change", () => setTh(thNum.value));
+      // aşama başına eşik denetimleri
+      const STAGES = [
+        { key: "abstract", field: "threshold", id: "rsSimTh", title: "1. aşama: başlık ve özeti olan eserler",
+          help: "Başlık ve özet birlikte vektöre çevrilir; eşiğin altındakiler dışlanmak üzere önerilir." },
+        { key: "title", field: "threshold_title", id: "rsSimThT", title: "2. aşama: yalnızca başlığı olan eserler",
+          help: "Özeti olmayan eserler yalnızca başlıkla değerlendirilir; puanları daha düşük ve dağınık olduğu için eşik ayrı seçilir. Eşik seçmezseniz bu eserlerin hepsi havuzda kalır." },
+      ];
+      const ctl = {};
+      for (const g of STAGES) {
+        const range = el("input", { type: "range", min: 0, max: 1, step: 0.005, class: "rs-sim-range", id: g.id, "aria-label": t("Eşik") });
+        const num = el("input", { type: "number", min: 0, max: 1, step: 0.005, class: "rs-sim-num", "aria-label": t("Eşik (sayı)") });
+        const clear = el("button", { type: "button", class: "link", text: t("Eşiği kaldır") });
+        const set = (v, redraw = true) => {
+          c[g.field] = v == null || v === "" || isNaN(+v) ? null : Math.round(+v * 1000) / 1000;
+          if (c[g.field] != null) { range.value = String(c[g.field]); num.value = String(c[g.field]); } else num.value = "";
+          if (redraw) { clearTimeout(qTimer); qTimer = setTimeout(refresh, 250); }
+        };
+        range.addEventListener("input", () => { num.value = range.value; set(range.value); });
+        num.addEventListener("change", () => set(num.value));
+        clear.addEventListener("click", () => set(null));
+        ctl[g.key] = { range, num, clear, set };
+        if (c[g.field] != null) set(c[g.field], false);
+      }
       runBtn.addEventListener("click", async () => {
         runBtn.disabled = true;
         try { await api(`/api/research/${pid}/sim/run`, { criteria: c, limit: lim.value ? +lim.value : null }); wasRunning = true; watch(); refresh(); }
@@ -2334,18 +2378,46 @@
         clearTimeout(poll);
         poll = setTimeout(async () => { if (!node.isConnected) return; await refresh(); if (st?.task?.state === "running") watch(); }, 2500);
       };
+      // örnekte sinyallerin aşama içi yüzdelikleri (birleşik puanda neden yüksek / düşük)
+      const partsLine = (x) => (c.method === "fused" && x.parts?.length && st.signals?.length === x.parts.length
+        ? el("div", { class: "hint rs-sim-parts", text: st.signals.map((g, i) => `${t(g.label)} ${Math.round(x.parts[i] * 100)}`).join(" · ") }) : null);
       const sample = (title, items) => items?.length ? el("details", { class: "rs-samples" }, el("summary", { text: `${t(title)} (${items.length})` }),
-        el("ul", {}, ...items.map((x) => el("li", {}, el("span", { class: "mini-tag", text: pct(x.score) }), x.sparse ? el("span", { class: "mini-tag", text: t("yalnızca başlık") }) : null, " ",
-          el("a", { class: "rs-title", href: `/library?record=${x.id}&research_id=${pid}`, text: x.title || `#${x.id}` }), x.year ? el("span", { class: "hint", text: ` (${x.year})` }) : null)))) : null;
-      const histo = (h, th) => {
+        el("ul", {}, ...items.map((x) => el("li", {}, el("span", { class: "mini-tag", text: pct(x.score) }), x.gold ? el("span", { class: "mini-tag ok", text: t("altın set") }) : null, " ",
+          el("a", { class: "rs-title", href: `/library?record=${x.id}&research_id=${pid}`, text: x.title || `#${x.id}` }), x.year ? el("span", { class: "hint", text: ` (${x.year})` }) : null, partsLine(x))))) : null;
+      const histo = (h, th, set, golds = []) => {
         if (!h?.length) return null;
         const max = Math.max(...h.map((b) => b.n)) || 1;
-        return el("div", { class: "rs-sim-hist", role: "img", "aria-label": t("Benzerlik dağılımı") }, ...h.map((b) => {
-          const bar = el("button", { type: "button", class: "rs-sim-bin" + (th != null && b.hi <= th ? " below" : ""), title: `${pct(b.lo)}–${pct(b.hi)}: ${n(b.n)}`,
+        return el("div", { class: "rs-sim-hist", role: "img", "aria-label": t("Benzerlik dağılımı") }, ...h.map((b, i) => {
+          const g = golds.filter((v) => v >= b.lo && (v < b.hi || i === h.length - 1)).length;   // altın set eserleri bu bantta
+          const bar = el("button", { type: "button", class: "rs-sim-bin" + (th != null && b.hi <= th ? " below" : "") + (g ? " gold" : ""), title: `${pct(b.lo)}–${pct(b.hi)}: ${n(b.n)}` + (g ? ` · ${t("altın set")}: ${n(g)}` : ""),
             style: `height:${Math.max(2, Math.round((b.n / max) * 100))}%`, "aria-label": `${pct(b.lo)}–${pct(b.hi)}: ${n(b.n)}` });
-          bar.addEventListener("click", () => setTh(b.hi));
+          bar.addEventListener("click", () => set(b.hi));
           return bar;
         }));
+      };
+      const stageView = (g) => {
+        const cs = st.counts?.stages?.[g.key] || {};
+        const sv = st.stages?.[g.key] || {};
+        const { range, num, clear, set } = ctl[g.key];
+        const head = el("h5", { class: "wiz-sub", text: t(g.title) + ` (${n(cs.scored)})` });
+        const golds = (sv.samples?.gold || []).map((x) => x.score);
+        if (!cs.scored) return el("div", { class: "rs-sim-stage" }, head, el("p", { class: "hint", text: t("Bu aşamada puanı olan eser yok.") }));
+        const hs = sv.histogram || [];
+        range.min = String(hs.length ? hs[0].lo : 0); range.max = String(hs.length ? hs[hs.length - 1].hi : 1);
+        const th = c[g.field];
+        if (th == null) range.value = range.min;
+        return el("div", { class: "rs-sim-stage" }, head,
+          el("p", { class: "hint", text: t(g.help) + " " + t("Çubuğa tıklayınca eşik oraya gelir; koyu çubuklar eşiğin altında.") }),
+          histo(hs, th, set, golds),
+          el("div", { class: "rs-sim-th" }, el("label", { for: g.id, text: t("Eşik") }), range, num, th != null ? clear : null),
+          th == null ? el("p", { class: "msg info", text: t("Eşik seçilmedi: bu aşamadaki eserler dışlanmaz.") })
+            : el("div", { class: "rs-scr-stats" }, el("b", { text: t(`Eşiğin altında dışlanacak: ${n(cs.excluded)} eser`) }),
+              el("span", { class: "mini-tag ok", text: t(`Kalan: ${n(cs.scored - cs.excluded)}`) }),
+              cs.gold ? el("span", { class: "mini-tag " + (cs.gold_below ? "todo" : "ok"), text: t(`Altın set: ${n(cs.gold)} eser, eşiğin altında ${n(cs.gold_below)}`) }) : null),
+          golds.length ? el("p", { class: "hint", text: t(`Bu aşamada altın setin en düşük puanı ${pct(Math.min(...golds))}: eşik bunun altında kalırsa altın setten eser kaybedilmez.`) }) : null,
+          sample("Eşiğin hemen altındakiler", sv.samples?.below), sample("Eşiğin hemen üstündekiler", sv.samples?.above),
+          sample("En düşük benzerlik", sv.samples?.lowest), sample("En yüksek benzerlik", sv.samples?.highest),
+          sample("Altın setteki eserler (en düşükten)", sv.samples?.gold));
       };
       const draw = () => {
         const cn = st.counts || {};
@@ -2357,32 +2429,27 @@
         statusBox.replaceChildren(...[
           el("div", { class: "rs-topic-index-row" },
             el("span", { text: running ? t("Benzerlik hesaplanıyor")
-              : cn.missing ? t(`Anahtar kelime taramasından geçen ${n(cn.total)} eser: ${n(cn.scored)} eserin puanı güncel, ${n(cn.missing)} eserin puanı yok ya da eski.`)
+              : cn.missing ? t(`Anahtar kelime taramasından geçen ${n(cn.total)} eser: ${n(cn.scored)} eserin puanı güncel, ${n(cn.missing)} eserin puanı yok ya da eski (puansız eserler dışlanmaz, havuzda kalır).`)
               : t(`Anahtar kelime taramasından geçen ${n(cn.total)} eserin hepsinin puanı güncel.`) }),
             el("span", { class: "rs-prep-run" }, lim, runBtn)),
           p ? el("p", { class: "hint", text: t(`Sağlayıcı: ${p.name} · gömme modeli: ${c.model}`) + (todo && spi && !running ? " · " + t(`vektöre çevrilecek ${n(todo)} eser, tahmini ~${typeof aiDuration === "function" ? aiDuration(todo * spi) : Math.round(todo * spi) + " sn"}`) + (st.speed?.measured ? "" : " " + t("(varsayılan hız; ilk istekten sonra ölçülür)")) : "") })
             : el("p", { class: "msg warn", text: st.provider_error || t("Yapay zekâ sağlayıcısı seçilmemiş.") }),
           running ? jobProgress(st.task, { label: st.task.stage }) : null].filter(Boolean));
         runBtn.disabled = running || !s.accessible || !p;
+        const sg = st.signals || [];
+        signalsBox.replaceChildren(c.method === "fused" ? t("Birleşik puanın sinyalleri: ") + sg.map((x) => t(x.label) + (x.kind === "lexical" ? ` (${t("kavram grubu, kelime puanı")})` : x.kind === "element" ? ` (${t("PICOS")})` : "")).join(" · ")
+          : t("Puan: konu metninin kosinüs benzerliği."));
         if (!cn.scored) { out.replaceChildren(el("p", { class: "hint", text: t("Puanlar henüz hesaplanmadı. “Benzerliği hesapla” her eserin başlığını ve özetini gömme modeliyle vektöre çevirir ve konu metnine benzerliğini hesaplar; büyük kümede önce 200 eserle deneyin.") })); return; }
-        const hs = st.histogram || [];
-        const lo = hs.length ? hs[0].lo : 0, hi = hs.length ? hs[hs.length - 1].hi : 1;
-        thIn.min = String(lo); thIn.max = String(hi);
-        if (c.threshold == null) { thIn.value = String(lo); thNum.value = ""; }
-        const th = c.threshold;
-        out.replaceChildren(el("div", {},
-          el("p", { class: "hint", text: t("Dağılım (çubuğa tıklayınca eşik oraya gelir; koyu çubuklar eşiğin altında):") }),
-          histo(hs, th),
-          el("div", { class: "rs-sim-th" }, el("label", { for: "rsSimTh", text: t("Eşik") }), thIn, thNum),
-          th == null ? el("p", { class: "msg info", text: t("Eşiği seçin: altındaki eserler dışlanmak üzere önerilir. Adımı tamamlarken dışlamayı ayrıca onaylarsınız.") })
-            : el("div", { class: "rs-scr-stats" },
-              el("b", { text: t(`Eşiğin altında dışlanacak: ${n(cn.excluded)} eser`) }),
-              cn.review ? el("span", { class: "mini-tag todo", text: t(`Elle karara kalan (yalnızca başlık): ${n(cn.review)}`) }) : null,
-              el("span", { class: "mini-tag ok", text: t(`Kalan: ${n(cn.included)}`) }),
-              (cn.overridden_include || cn.overridden_exclude) ? el("span", { class: "hint", text: t(`Elle karar: ${n(cn.overridden_include)} dahil, ${n(cn.overridden_exclude)} dışla`) }) : null),
-          sample("Eşiğin hemen altındakiler", st.samples?.below), sample("Eşiğin hemen üstündekiler", st.samples?.above),
-          sample("En düşük benzerlik", st.samples?.lowest), sample("En yüksek benzerlik", st.samples?.highest)));
-        thIn.id = "rsSimTh";
+        const any = c.threshold != null || c.threshold_title != null;
+        out.replaceChildren(el("div", {}, ...STAGES.map(stageView),
+          any ? el("div", { class: "rs-scr-stats" },
+            el("b", { text: t(`Toplam dışlanacak: ${n(cn.excluded)} eser`) }),
+            el("span", { class: "mini-tag ok", text: t(`Havuzda kalan: ${n(cn.included)}`) }),
+            cn.missing ? el("span", { class: "mini-tag", text: t(`Puansız (havuzda kalır): ${n(cn.missing)}`) }) : null,
+            cn.gold_kept ? el("span", { class: "mini-tag ok", text: t(`Altın setten havuzda tutulan: ${n(cn.gold_kept)}`) }) : null,
+            cn.gold_lost ? el("span", { class: "mini-tag todo", text: t(`Altın setten kaybedilen: ${n(cn.gold_lost)} / ${n(cn.gold_total)}`) }) : null,
+            (cn.overridden_include || cn.overridden_exclude) ? el("span", { class: "hint", text: t(`Elle karar: ${n(cn.overridden_include)} dahil, ${n(cn.overridden_exclude)} dışla`) }) : null)
+            : el("p", { class: "msg info", text: t("En az bir aşamanın eşiğini seçin: altındaki eserler dışlanmak üzere önerilir. Adımı tamamlarken dışlamayı ayrıca onaylarsınız.") })));
       };
       const refresh = async () => {
         const my = ++seq;
@@ -2398,15 +2465,16 @@
         if (st.task?.state === "running") { wasRunning = true; watch(); }
         else if (wasRunning) { wasRunning = false; refresh(); }
       };
-      if (c.threshold != null) setTh(c.threshold, false);
       const body = el("div", { class: skipped ? "off" : "" },
         statusBox, aiCheckNote("Benzerlik puanı yapay zekâyla (gömme modeli) hesaplanır ve hatalı olabilir: eşiği seçmeden önce eşiğin iki yanındaki örnekleri kontrol edin."),
         field("Konu metni", qText, "Eserlerin benzerliği bu metne göre ölçülür. Boş bırakılırsa c. Araştırma sorusu adımındaki soru, konu, amaç ve PICOTS'tan kurulur (kutudaki soluk metin). İngilizce yazın."),
+        field("Puanlama", method, "Birleşik puan: konu metninin, c. adımındaki PICOS öğelerinin (popülasyon, müdahale, karşılaştırma, sonuç; ayrı ayrı) gömme benzerlikleri ve j. adımının zorunlu kavram gruplarının kelime puanı (başlık, anahtar kelime ve özette terimlerin geçişi). Ölçekleri farklı olduğu için her sinyal aşamanın içinde sıraya çevrilir (0 en düşük, 1 en yüksek) ve ortalaması alınır: gömme sinyalleri yarı, kelime puanı yarı ağırlıkta. Yalnızca konu metniyle benzer görünen ama bir PICOS öğesini ya da kavramı taşımayan eserler daha aşağı iner. Yöntem değişince eşikler sıfırlanır."),
+        signalsBox,
         field("Gömme modeli", model, "Ollama'da bge-m3 (çok dilli, 8.192 belirteç; “ollama pull bge-m3” ile kurulur); daha hızlısı nomic-embed-text. Sağlayıcı Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de “Konu benzerliği” için seçilir. Konu metni ya da model değişirse puanlar yeniden hesaplanmalıdır (önceden vektöre çevrilen eserler yeniden çevrilmez)."),
-        el("h4", { class: "wiz-sub", text: t("Sonuç ve eşik") }), out, sparse,
-        el("p", { class: "field-help", text: t("Benzerlik kosinüs benzerliğidir (yüksek = araştırma sorusuna yakın). Eşiğin altındakiler, adımı tamamlarken onayınızla dışlanır ve PRISMA'da “otomatik araçla dışlanan” (Tarama) olarak sayılır; kararlar sonra tek tek değiştirilebilir. Eşiği seçmeden önce eşiğin hemen altındaki ve üstündeki örnekleri inceleyin.") }));
+        el("h4", { class: "wiz-sub", text: t("Sonuç ve eşikler (iki aşama)") }), out, keepGold,
+        el("p", { class: "field-help", text: t("Benzerlik kosinüs benzerliğidir (yüksek = araştırma sorusuna yakın). Eşiğin altındakiler, adımı tamamlarken onayınızla dışlanır ve PRISMA'da “otomatik araçla dışlanan” (Tarama) olarak sayılır; kararlar sonra tek tek değiştirilebilir. Benzerlik puanı olmayan ya da değerlendirilemeyen eserler (başlığı ve özeti yok, vektöre çevrilemedi) dışlanmaz, havuzda kalır.") }));
       const node = el("div", { class: "wiz-form" }, skip, body,
-        field("Not (isteğe bağlı)", note, "Yöntem bölümü için: kullanılan model, konu metni ve eşik."));
+        field("Not (isteğe bağlı)", note, "Yöntem bölümü için: kullanılan model, konu metni ve iki aşamanın eşikleri."));
       if (s.state === "done" || s.state === "stale") {
         if (!d.skipped) { node.append(el("h4", { class: "wiz-sub", text: t("Eser kararları") }), list); decisionList(list, "exclude", "sim"); }
       }
@@ -2419,10 +2487,17 @@
         confirm: async () => {
           confirmN = null;
           if (skipped) return true;
-          const ex = st?.counts?.excluded || 0;
+          const cn = st?.counts || {};
+          const ex = cn.excluded || 0;
           if (!ex) return true;
+          const sg = cn.stages || {};
+          const parts = [];
+          if (c.threshold != null) parts.push(t(`1. aşamada (başlık ve özet, eşik ${pct(c.threshold)}) ${n(sg.abstract?.excluded)} eser`));
+          if (c.threshold_title != null) parts.push(t(`2. aşamada (yalnızca başlık, eşik ${pct(c.threshold_title)}) ${n(sg.title?.excluded)} eser`));
+          const gl = cn.gold_lost ? " " + t(`Altın setten ${n(cn.gold_lost)} eser de dışlanacak.`) : "";
           const ok = await confirmDialog({ title: t("Konu benzerliğiyle dışlama"), confirmText: t(`${n(ex)} eseri dışla`), danger: true,
-            message: t(`Konu benzerliği eşiğin (${pct(c.threshold)}) altında kalan ${n(ex)} eser dışlanacak (PRISMA: otomatik araçla dışlanan).`) + (st.counts.review ? " " + t(`Yalnızca başlığı olan ${n(st.counts.review)} eser elle karara kalır.`) : "") + " " + t("Kararlar sonra tek tek değiştirilebilir.") });
+            message: t(`Konu benzerliği eşiğin altında kalan ${n(ex)} eser dışlanacak (PRISMA: otomatik araçla dışlanan): `) + parts.join("; ") + "."
+              + (cn.missing ? " " + t(`Puanı olmayan ${n(cn.missing)} eser dışlanmaz, havuzda kalır.`) : "") + gl + " " + t("Kararlar sonra tek tek değiştirilebilir.") });
           if (ok) confirmN = ex;
           return ok;
         },
@@ -2824,6 +2899,8 @@ ${parts.join("\n")}</svg>`;
       topicBox = el("div", {}, el("h4", { class: "wiz-sub", text: t("Anahtar kelime taramasında havuzda kalan kısmi eşleşmeler") }),
         el("p", { class: "field-help", text: t("Özeti olmadığı için anahtar kelimelerle kesin değerlendirilemeyen (bazı kavram grupları eşleşen ya da bilgisiz) eserler havuzda kaldı. İsterseniz burada dahil edin ya da dışlayın; karar vermezseniz başlık-özet taramasında değerlendirilir.") }), tb);
     }
+    // 4.2.2 öncesi tamamlanan n. adımında yalnızca başlığı olan, eşiğin altındaki eserler elle karara kalıyordu (neden
+    // review_sim); adım yeniden tamamlanınca bu liste boşalır (yeni kuralda 2. aşamanın eşiğiyle karar verilir)
     const sim = project.steps.find((x) => x.key === "topic_ai");
     let simBox = null;
     if (["done", "stale"].includes(sim?.state) && sim.data?.counts?.review) {

@@ -1,5 +1,15 @@
 # Changelog / Sürüm notları
 
+## 4.3.0 — 2026-12-13
+
+- **4.3 line / 4.3 hattı:** includes all 4.2.x changes. / Bütün 4.2.x değişikliklerini içerir.
+- **Language detection page / Dil tespiti sayfası:** tabs for scanning, scanned, included and excluded works, each with search, filter and bulk or single decisions. / Tarama, taranan, dahil edilen ve dışlanan eserler için sekmeler; her birinde arama, süzgeç ve toplu ya da tek tek karar.
+- **Topic similarity in two stages / Konu benzerliği iki aşamada:** works with an abstract (title + abstract) and works with a title only are scored and thresholded separately. Works without a score or that cannot be assessed stay in the pool. / Özeti olan (başlık + özet) ve yalnızca başlığı olan eserler ayrı puanlanır, eşikleri ayrı seçilir. Puanı olmayan ya da değerlendirilemeyen eserler havuzda kalır.
+- **Combined similarity score / Birleşik benzerlik puanı:** the topic text, each PICOS element and the keyword score of the concept groups are ranked within the stage and averaged; cosine-only scoring remains an option. Scores must be recomputed once (stored vectors are reused). / Konu metni, her PICOS öğesi ve kavram gruplarının kelime puanı aşama içinde sıraya çevrilip ortalanır; yalnızca kosinüs seçeneği duruyor. Puanlar bir kez yeniden hesaplanmalı (saklı vektörler kullanılır).
+- **Gold set in topic similarity / Konu benzerliğinde altın set:** gold set works below the threshold are shown and kept in the pool by default. / Eşiğin altında kalan altın set eserleri gösterilir ve varsayılan olarak havuzda tutulur.
+- **AI suggestions in full-text screening / Tam metin taramasında yapay zekâ önerisi:** the most relevant full-text passages are judged per criterion with verbatim quotes; the suggestion is made by code and applied only by the user. / Tam metnin en ilgili bölümleri ölçüt başına, birebir alıntıyla değerlendirilir; öneriyi kod verir, yalnızca kullanıcı uygular.
+- **Embedding robustness / Gömmede dayanıklılık:** a text the provider rejects no longer stops the job; it is skipped and left unscored. / Sağlayıcının reddettiği bir metin artık işi durdurmaz; atlanır ve puansız kalır.
+
 ## 4.2.0 — 2026-12-11
 
 - **4.2 line / 4.2 hattı:** includes all 4.1.x changes. / Bütün 4.1.x değişikliklerini içerir.

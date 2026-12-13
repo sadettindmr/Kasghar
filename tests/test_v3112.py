@@ -52,6 +52,7 @@ def _ready(client, db, fake, monkeypatch):
 
 
 def _status(client, pid, **crit):
+    crit.setdefault("method", "cosine")   # 4.2.3: bu testler kosinüs eşiğiyle
     crit.setdefault("query", "machine learning sepsis")
     r = client.post(f"/api/research/{pid}/sim/status", json={"criteria": crit})
     assert r.status_code == 200, r.text
@@ -59,6 +60,7 @@ def _status(client, pid, **crit):
 
 
 def _run(client, pid, limit=None, **crit):
+    crit.setdefault("method", "cosine")
     crit.setdefault("query", "machine learning sepsis")
     r = client.post(f"/api/research/{pid}/sim/run", json={"criteria": crit, "limit": limit})
     assert r.status_code == 200, r.text
@@ -72,7 +74,7 @@ def test_query_text_from_protocol():
     q = research.sim_query_text(rows)
     assert q.startswith("Does ML predict sepsis?") and "Population: Adults in ICU" in q and "Outcome: Mortality" in q
     assert research.sim_work(0.2, False, {"threshold": 0.5}) == ("sim_low", True)
-    assert research.sim_work(0.2, True, {"threshold": 0.5, "keep_sparse": True}) == ("review_sim", False)
+    assert research.sim_work(0.2, True, {"threshold": 0.5, "threshold_title": None}) == (None, False)   # 2. aşamanın eşiği yok
     assert research.sim_work(0.6, False, {"threshold": 0.5}) == (None, False)
     assert research.sim_work(None, False, {"threshold": 0.5}) == (None, False)        # puansız dışlanmaz
 
@@ -98,14 +100,15 @@ def test_similarity_step_requires_confirmation(client, db, fake, monkeypatch):
     n_calls = len(calls)
     _run(client, pid)                                                     # metin değişmedi: yeniden gömülmez
     assert len(calls) == n_calls + 1                                      # yalnızca konu metni
-    scores = sorted((x["score"], x["title"]) for x in st["samples"]["highest"])
+    hi = st["stages"]["abstract"]["samples"]["highest"]                  # 1. aşama: başlık ve özeti olan 4 eser
+    scores = sorted((x["score"], x["title"]) for x in hi)
     assert "sepsis" in scores[-1][1].lower() and "machine" in scores[-1][1].lower()
-    all_scores = sorted(x["score"] for x in st["samples"]["highest"])
-    th = round(all_scores[2] + 0.001, 3)                                 # eşik üç basamağa yuvarlanır
+    all_scores = sorted(x["score"] for x in hi)
+    th = round(all_scores[1] + 0.001, 3)                                 # eşik üç basamağa yuvarlanır
     st = _status(client, pid, threshold=th)
-    below = st["counts"]["excluded"] + st["counts"]["review"]
-    assert below == sum(x < th for x in all_scores) >= 3 and st["counts"]["included"] == 5 - st["counts"]["excluded"]
-    assert st["counts"]["review"] == 1                                    # yalnızca başlığı olan eser elle karara
+    assert st["counts"]["excluded"] == sum(x < th for x in all_scores) == 2 and st["counts"]["included"] == 3
+    # yalnızca başlığı olan eser 2. aşamada; o aşamanın eşiği seçilmediği için dışlanmaz
+    assert {k: st["counts"]["stages"]["title"][k] for k in ("scored", "excluded")} == {"scored": 1, "excluded": 0}
     # onaysız tamamlanamaz; onay sayısı tutmalı
     r = _put(client, pid, "topic_ai", {"criteria": {"threshold": th, "query": Q}})
     assert r.status_code == 422 and "onaylayın" in r.json()["detail"]

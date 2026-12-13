@@ -6,6 +6,10 @@
 - Süzgeç: sabit şemalı JSON (lang_filter.py), SQL'i sunucu kurar; düz metin yapay zekâyla bu şemaya çevrilir
   (POST /api/languages/filter/parse; veri değiştiren istek çevrilmez).
 - Hızlı modellerle tarama: kalıcı görev "lang_votes" (MillID, Lingua; fastText'in başlık / özet ayrı sonucu).
+- 4.2.1 sonuç sekmeleri (set): "scanned" taranan eserler (MillID, Lingua ya da yapay zekâ sonucu olan), "included" bunlardan
+  dahil olanlar (araştırmada havuzda; kütüphanede geçerli dili desteklenen), "excluded" dil kararıyla dışlananlar (araştırmada
+  dil adımında havuzdan çıkan; kütüphanede geçerli dili desteklenmeyen ya da desteklenmeyen dil olarak işaretli), taranmış
+  olsun olmasın. Sayılar POST /api/languages/tabs.
 - Geçerli dil (POST /api/languages/decide): seçilen eserlerin bütün kayıtlarına elle dil kararı (db.set_language,
   kararın alındığı araç data.by). Araştırmadan açılınca aynı işlemde o araştırmaya m. aşaması (lang) kullanıcı kararı
   yazılır: geçerli dili desteklenmeyen (İngilizce dışı) eser havuzdan çıkar (PRISMA: "Dil uygun değil"), İngilizce olan
@@ -33,7 +37,7 @@ import lang
 import lang_detectors
 import lang_filter
 import research
-from api_ai_judge import LANG_CAND, SCAN_KEY
+from api_ai_judge import LANG_CAND, SCAN_KEY, _lang_cached
 from core import _db_call, _start_task, log_event, scan_jobs, task
 from db import db
 
@@ -64,15 +68,38 @@ def _columns() -> list[dict]:
     return cols
 
 
-def _base(kind: str, q: str | None, research_id: int | None, ai_det: str | None = None,
-          works_of: list[int] | None = None) -> tuple[str, list]:
+SCANNED = ("r.work_id IN (SELECT sx.work_id FROM lang_votes sv JOIN records sx ON sx.id = sv.record_id "
+           "WHERE sv.detector <> 'fasttext')")
+SETS = ("scanned", "included", "excluded")
+
+
+def _set_cond(set_: str, research_id: int | None) -> tuple[str, list]:
+    """Sonuç sekmesinin koşulu (kayıt r, dil sonucu a üzerinde)."""
+    if set_ not in SETS:
+        raise HTTPException(422, "Bilinmeyen sekme.")
+    if research_id:
+        if set_ == "scanned":
+            return SCANNED, []
+        if set_ == "included":
+            return (SCANNED + " AND r.work_id IN (SELECT pi.work_id FROM research_pool pi WHERE pi.project_id = %s "
+                    "AND pi.state = 'in')"), [research_id]
+        return ("r.work_id IN (SELECT po.work_id FROM research_pool po WHERE po.project_id = %s AND po.state = 'out' "
+                "AND po.stage = 'lang')"), [research_id]
+    out = ("(EXISTS (SELECT 1 FROM record_annotations lx WHERE lx.record_id = r.id AND lx.kind = 'lang_excluded') "
+           "OR (NULLIF(r.language, 'und') IS NOT NULL AND NOT r.language = ANY(%s)))")
+    sup = list(research.SUPPORTED_LANGS)
+    if set_ == "scanned":
+        return SCANNED, []
+    if set_ == "included":
+        return SCANNED + f" AND NOT {out}", [sup]
+    return out, [sup]
+
+
+def _base(kind: str, q: str | None, research_id: int | None, works_of: list[int] | None = None, set_: str | None = None) -> tuple[str, list]:
     """Eser başına temsilci satır (b): eserin listeye uyan kayıtlarından özeti olan, en küçük numaralı. works_of: yalnızca
-    bu kayıtların eserleri."""
+    bu kayıtların eserleri; set_: sonuç sekmesi (SETS). Araştırmada eserin havuz durumu (pool_state) da gelir."""
     params: list = []
-    if kind == "ai":   # karar bekleyenlerden seçili yapay zekâ modelinin sonucu olanlar
-        cond = KINDS["pending"] + " AND r.id IN (SELECT j.record_id FROM lang_votes j WHERE j.detector = %s AND j.version = %s)"
-        params += [ai_det or "", ai_judge.prompt_version("lang")]
-    elif kind in KINDS:
+    if kind in KINDS:
         cond = KINDS[kind]
     else:
         raise HTTPException(422, "Bilinmeyen liste.")
@@ -80,17 +107,25 @@ def _base(kind: str, q: str | None, research_id: int | None, ai_det: str | None 
         cond += (" AND r.work_id IN (SELECT pl.work_id FROM research_pool pl WHERE pl.project_id = %s "
                  "AND (pl.state = 'in' OR pl.stage = 'lang'))")
         params.append(research_id)
+    if set_:
+        sc, sp = _set_cond(set_, research_id)
+        cond += " AND " + sc
+        params += sp
     if q:
         cond += " AND r.title ILIKE %s"
         params.append(f"%{q}%")
     if works_of is not None:
         cond += " AND r.work_id IN (SELECT wx.work_id FROM records wx WHERE wx.id = ANY(%s))"
         params.append(works_of)
+    pool = ("(SELECT ps.state FROM research_pool ps WHERE ps.project_id = %s AND ps.work_id = r.work_id)"
+            if research_id else "NULL::text")
     return (f"""SELECT DISTINCT ON (r.work_id) r.work_id, r.id AS rid, r.title, r.year, r.source, r.language,
                        r.has_abstract, a.label AS status, COALESCE(a.data->>'auto_value', a.value) AS ft_v,
-                       (a.data->>'confidence')::float AS ft_c, a.data->'mixed' AS mixed, a.data->>'by' AS decided_by
+                       (a.data->>'confidence')::float AS ft_c, a.data->'mixed' AS mixed, a.data->>'by' AS decided_by,
+                       {pool} AS pool_state
                 FROM records r JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang'
-                WHERE {cond} ORDER BY r.work_id, r.has_abstract DESC, r.id""", params)
+                WHERE {cond} ORDER BY r.work_id, r.has_abstract DESC, r.id""",
+            ([research_id] if research_id else []) + params)
 
 
 def _detail(base_sql: str, base_params: list, dets: list[str]) -> tuple[str, list, dict]:
@@ -127,16 +162,9 @@ class CompareIn(BaseModel):
     q: str | None = Field(None, max_length=200)
     filter: dict[str, Any] | None = None
     research_id: int | None = None
-    ai_provider: str | None = Field(None, max_length=80)   # liste "ai": yapay zekâ panelinde seçili model
+    set: str | None = Field(None, max_length=20)           # sonuç sekmesi (SETS); yoksa listenin bütün eserleri
     page: int = Field(1, ge=1)
     page_size: int = Field(50, ge=1, le=200)
-
-
-def _ai_det(pid: str | None) -> str | None:
-    if not pid:
-        return None
-    p = next((x for x in api_ai.lang_ai_models() if x["id"] == pid), None)
-    return f"ai:{p['model']}" if p else None
 
 
 def _prepare(body) -> tuple[list[dict], dict, str, list]:
@@ -146,7 +174,7 @@ def _prepare(body) -> tuple[list[dict], dict, str, list]:
         f = lang_filter.clean(body.filter, keys)
     except lang_filter.FilterError as e:
         raise HTTPException(422, str(e))
-    base, bp = _base(body.kind, (body.q or "").strip() or None, body.research_id, _ai_det(body.ai_provider))
+    base, bp = _base(body.kind, (body.q or "").strip() or None, body.research_id, set_=body.set or None)
     return cols, f, base, bp
 
 
@@ -163,7 +191,7 @@ def _cells(r: dict, keys: list[str]) -> dict:
 def _row(r: dict, keys: list[str]) -> dict:
     return {"rid": r["rid"], "work_id": r["work_id"], "title": r["title"], "year": r["year"], "source": r["source"],
             "has_abstract": r["has_abstract"], "status": r["status"], "language": r["language"], "mixed": r.get("mixed"),
-            "decided_by": r.get("decided_by"), "cells": _cells(r, keys)}
+            "decided_by": r.get("decided_by"), "pool_state": r.get("pool_state"), "cells": _cells(r, keys)}
 
 
 @router.post("/api/languages/compare")
@@ -188,7 +216,29 @@ def compare(body: CompareIn):
                                     ps + cp + [body.page_size, off]).fetchall()
             return total, rows
     total, rows = _db_call(run)
-    return {"total": total, "columns": cols, "filter": f, "items": [_row(dict(r), keys) for r in rows]}
+    return {"total": total, "columns": cols, "filter": f, "supported": list(research.SUPPORTED_LANGS),
+            "items": [_row(dict(r), keys) for r in rows]}
+
+
+class TabsIn(BaseModel):
+    research_id: int | None = None
+
+
+@router.post("/api/languages/tabs")
+def tabs(body: TabsIn):
+    """Sonuç sekmelerinin eser sayıları (süzgeçsiz). Dil sayımlarının imzalı önbelleğinde (kütüphanede soğukken ~10 sn)."""
+    def run():
+        with db.connect() as conn:
+            db.apply_tuning(conn)
+
+            def count():
+                out = {}
+                for s_ in SETS:
+                    base, bp = _base("all", None, body.research_id, set_=s_)
+                    out[s_] = conn.execute(f"SELECT count(*) AS n FROM ({base}) b", bp).fetchone()["n"]
+                return out
+            return dict(_lang_cached(conn, ("tabs", body.research_id), count))
+    return _db_call(run)
 
 
 # --- düz metinden süzgeç ------------------------------------------------------------------------------------------

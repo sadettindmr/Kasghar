@@ -214,7 +214,7 @@ function aiJudge(kind, opts = {}) {
     const s = el("select", { id: "aiLangModel", "aria-label": t("Model") }, ...st.model_choices.map((m) =>
       el("option", { value: m.id, text: choiceText(m), selected: m.id === sel })));
     s.disabled = running;
-    s.addEventListener("change", () => { sel = s.value; builtin = !!st.model_choices.find((x) => x.id === sel)?.builtin; opts.onModel?.(sel); load(); });
+    s.addEventListener("change", () => { sel = s.value; builtin = !!st.model_choices.find((x) => x.id === sel)?.builtin; load(); });
     const m = st.model_choices.find((x) => x.id === sel) || st.model_choices[0];
     const when = m?.last_scan ? new Date(m.last_scan).toLocaleString(LANG) : null;
     const scope = rid ? "Bu araştırmada bu modelle son tarama" : "Kütüphanede bu modelle son tarama";
@@ -262,7 +262,7 @@ function aiJudge(kind, opts = {}) {
         box.dataset.builtin = m.id;
         const open = box.open;
         box.replaceChildren(el("summary", { text: t("Yapay zekâ önerileri") }),
-          el("p", { class: "hint", text: t("Yerleşik model bu bilgisayarda çalışır, internete bağlanmaz. Başlığın ve özetin dilini olasılıkla verir; sonuç aşağıdaki Karşılaştırma ve toplu karar tablosunda kendi sütununda görünür, geçerli dili oradan toplu kaydedersiniz.") }),
+          el("p", { class: "hint", text: t("Yerleşik model bu bilgisayarda çalışır, internete bağlanmaz. Başlığın ve özetin dilini olasılıkla verir; sonuç Dil tespiti sayfasının Taranan eserler sekmesinde kendi sütununda görünür, geçerli dili oradan tek tek ya da toplu kaydedersiniz.") }),
           modelRow(st), builtinPanel(m));
         box.open = open;
         return;
@@ -338,7 +338,9 @@ function aiJudge(kind, opts = {}) {
         el("label", { class: "hint" }, t("Bir istekte öğe"), " ", batch), go, est));
       if (g) items.push(el("p", { class: "hint", text: t(`Sorulma sırası (önerisi olmayanlar): fastText'in tespit edemedikleri ${nf.format(g.unknown || 0)} → fastText'in dilini tamamladıkları ${nf.format(g.filled || 0)} (düşük olasılıklılar önce).`) }));
     }
-    if (st.suggested && kind === "lang") {   // sınıf sınıf onay
+    if (st.suggested && kind === "lang" && opts.scanOnly) {   // 4.2.1 Dil tespiti sayfası: kararlar sonuç sekmelerinde
+      items.push(el("p", { class: "hint", text: t(`Bu modelin ${nf.format(st.suggested)} sonucu var. Sonuçları Taranan eserler sekmesinde süzüp geçerli dili tek tek ya da toplu kaydedersiniz.`) }));
+    } else if (st.suggested && kind === "lang") {   // sınıf sınıf onay
       items.push(el("h4", { class: "wiz-sub", text: t("Sonuçlar ve sınıflara göre uygula") }), langCats(st),
         st.models.length ? el("p", { class: "hint", text: t(`Öneriyi üreten model(ler): ${st.models.join(", ")}`) }) : null);
     } else if (st.suggested) {

@@ -858,9 +858,14 @@ def _clean_topic_screen(d: dict, complete: bool, ctx=None) -> dict:
 
 # --- n. konu benzerliği (yapay zekâ) ---------------------------------------------------------------------------
 # Konu taramasından geçen her eserin başlığı ve özeti (en dolu kaydından) gömme modeliyle vektöre çevrilir
-# (topic_sim.py), araştırma sorusundan kurulan konu metnine kosinüs benzerliği hesaplanır. Eşiğin altında kalanlar
-# kullanıcı onayıyla dışlanır (PRISMA: otomatik araçla dışlanan); yalnızca başlığı olanlar isterseniz elle karara kalır.
-SIM_REASONS = {"sim_low": "Konu benzerliği eşiğin altında",
+# (topic_sim.py), araştırma sorusundan kurulan konu metnine kosinüs benzerliği hesaplanır. 4.2.2: iki aşamalı eleme:
+# 1. aşama özeti olan eserler (başlık + özet), 2. aşama yalnızca başlığı olanlar; her aşamanın kendi eşiği vardır
+# (yalnızca başlıkla gömülen metnin puanları sistematik olarak farklı dağılır). Eşiğin altında kalanlar kullanıcı
+# onayıyla dışlanır (PRISMA: otomatik araçla dışlanan). Puanı olmayan ya da değerlendirilemeyen eser (metni yok, gömme
+# başarısız, puanı hesaplanmamış) dışlanmaz, havuzda kalır.
+SIM_REASONS = {"sim_low": "Konu benzerliği eşiğin altında (başlık ve özet)",
+               "sim_low_title": "Konu benzerliği eşiğin altında (yalnızca başlık)",
+               # 4.2.2 öncesi kararlarda kalan neden (yalnızca başlığı olan, elle karara bırakılan)
                "review_sim": "Konu benzerliği eşiğin altında, yalnızca başlığı var (elle karar)"}
 SIM_DEFAULT_MODEL = "bge-m3"
 SIM_TEXT_MAX = 3000
@@ -877,28 +882,64 @@ def sim_query_text(rows: dict) -> str:
     return _text(". ".join(p.strip().rstrip(".") for p in parts if isinstance(p, str) and p.strip()), SIM_TEXT_MAX)
 
 
-def sim_criteria(d: dict) -> dict:
-    """Konu metni (boşsa protokolden), gömme modeli, eşik (kosinüs benzerliği, 0–1; seçilmemişse None) ve yalnızca
-    başlığı olan eşiğin altındaki eserlerin elle karara bırakılması (varsayılan)."""
-    th = d.get("threshold")
+def _threshold(v, label: str) -> float | None:
     try:
-        th = None if th in (None, "") else round(float(th), 3)
+        v = None if v in (None, "") else round(float(v), 3)
     except (TypeError, ValueError):
-        raise StepError("Eşik bir sayı olmalı (0–1).")
-    if th is not None and not 0 <= th <= 1:
-        raise StepError("Eşik 0 ile 1 arasında olmalı.")
+        raise StepError(f"{label} bir sayı olmalı (0–1).")
+    if v is not None and not 0 <= v <= 1:
+        raise StepError(f"{label} 0 ile 1 arasında olmalı.")
+    return v
+
+
+def sim_criteria(d: dict) -> dict:
+    """Konu metni (boşsa protokolden), gömme modeli ve iki aşamanın eşikleri (kosinüs benzerliği, 0–1; seçilmemişse
+    None): threshold 1. aşama (başlık + özet), threshold_title 2. aşama (yalnızca başlık; seçilmezse bu eserler
+    havuzda kalır). 4.2.2 öncesi kayıt: keep_sparse kapalıysa yalnızca başlığı olanlara da aynı eşik uygulanıyordu."""
+    th = _threshold(d.get("threshold"), "1. aşamanın eşiği")
+    if "threshold_title" in d:
+        tt = _threshold(d.get("threshold_title"), "2. aşamanın eşiği")
+    else:
+        tt = th if d.get("keep_sparse") is False else None
     model = _text(d.get("model"), 200) or SIM_DEFAULT_MODEL
-    return {"query": _text(d.get("query"), SIM_TEXT_MAX), "model": model, "threshold": th,
-            "keep_sparse": d.get("keep_sparse") is not False}
+    # 4.2.3 puanlama: fused (birleşik: konu metni + PICOS öğeleri + kavram gruplarının kelime puanı, aşama içi sıra
+    # ortalaması) ya da cosine (yalnızca konu metninin kosinüs benzerliği). Yöntemi olmayan eski kayıtta eşik kosinüstür.
+    method = d.get("method") if d.get("method") in SIM_METHODS else ("cosine" if th is not None or tt is not None else "fused")
+    return {"query": _text(d.get("query"), SIM_TEXT_MAX), "model": model, "method": method, "threshold": th,
+            "threshold_title": tt, "keep_gold": d.get("keep_gold") is not False}
+
+
+SIM_METHODS = ("fused", "cosine")
+SIM_ELEMENTS = ("population", "intervention", "comparison", "outcome")
+SIM_ELEMENT_EN = {"population": "Population", "intervention": "Intervention / exposure", "comparison": "Comparison",
+                  "outcome": "Outcome"}
+
+
+def sim_signals(rows: dict, crit: dict) -> list[dict]:
+    """Birleşik puanın sinyalleri (sıra önemli: research_similarity.parts aynı sırada): konu metni (boşsa protokolden),
+    c. adımındaki PICOS öğeleri (dolu olanlar) ve j. adımının zorunlu kavram grupları (terimleri). [{kind, key, label,
+    text | terms}]."""
+    out = [{"kind": "query", "key": "query", "label": "Konu metni", "text": crit.get("query") or sim_query_text(rows)}]
+    q = protocol((rows.get("question") or {}).get("data"))
+    for k in SIM_ELEMENTS:
+        v = q.get(k)
+        if isinstance(v, str) and v.strip():
+            out.append({"kind": "element", "key": k, "label": PICOTS_LABELS[k],
+                        "text": f"{SIM_ELEMENT_EN[k]}: {_text(v, 1000)}"})
+    d = ((rows.get("topic_screen") or {}).get("data") or {}).get("criteria") or {}
+    groups = keyword_groups(d.get("groups") if isinstance(d.get("groups"), list)
+                            else ((rows.get("keywords") or {}).get("data") or {}).get("groups"))
+    for i, g in enumerate(x for x in groups if x.get("required")):
+        out.append({"kind": "lexical", "key": f"kw{i}", "label": g.get("concept") or f"#{i + 1}", "terms": g["terms"]})
+    return out
 
 
 def sim_work(score: float | None, sparse: bool, crit: dict) -> tuple[str | None, bool]:
-    """Eserin (neden, dışlandı mı). Puanı olmayan (gömülmemiş) eser dışlanmaz."""
-    if score is None or crit.get("threshold") is None or score >= crit["threshold"]:
+    """Eserin (neden, dışlandı mı). Puanı olmayan eser ya da aşamasının eşiği seçilmemişse dışlanmaz."""
+    th = crit.get("threshold_title") if sparse else crit.get("threshold")
+    if score is None or th is None or score >= th:
         return None, False
-    if sparse and crit.get("keep_sparse"):
-        return "review_sim", False
-    return "sim_low", True
+    return ("sim_low_title" if sparse else "sim_low"), True
 
 
 def _clean_topic_ai(d: dict, complete: bool, ctx=None) -> dict:
@@ -914,11 +955,11 @@ def _clean_topic_ai(d: dict, complete: bool, ctx=None) -> dict:
             raise StepError("Konu benzerliği hesaplanıyor; bitince tamamlayın.")
         if not counts.get("total"):
             raise StepError("Bu aşamada değerlendirilecek eser yok.")
-        if counts.get("missing") or not ctx.get("current"):
+        if not counts.get("scored"):
             raise StepError("Benzerlikler güncel değil: önce “Benzerliği hesapla” ile hesaplayın (konu metni ya da model "
                             "değiştiyse yeniden).")
-        if crit["threshold"] is None:
-            raise StepError("Eşiği seçin (ya da adımı atlayın).")
+        if crit["threshold"] is None and crit["threshold_title"] is None:
+            raise StepError("En az bir aşamanın eşiğini seçin (ya da adımı atlayın).")
         if counts.get("excluded") and d.get("confirm") != counts["excluded"]:
             raise StepError(f"Eşiğin altında kalan {counts['excluded']} eserin dışlanmasını onaylayın.")
     return {"criteria": crit, "counts": counts, "note": _text(d.get("note"), 1000)}
@@ -940,7 +981,7 @@ PRISMA_STAGES = [
       "m. Dil (kaynakta dili olmayanlar; fastText ve yapay zekâ önerisiyle)"]),
     ("screening", "Tarama", "Taramadan önceki çıkarmalardan sonra kalan çalışmaların başlık ve özeti incelenir; "
      "konu ayrıntısı (ikincil arama) ve araştırma sorusuyla ilgisi olmayanlar elenir.",
-     ["n. Konu benzerliği (yapay zekâ: araştırma sorusuna benzerliği eşiğin altında kalanlar, onayınızla)",
+     ["n. Konu benzerliği (yapay zekâ: araştırma sorusuna benzerliği eşiğin altında kalanlar, onayınızla; önce başlık ve özeti olanlar, sonra yalnızca başlığı olanlar)",
       "p. Başlık ve özet taraması"]),
     ("eligibility", "Uygunluk", "Taramayı geçen makalelerin tam metinleri temin edilir ve okunur; yöntem, örneklem, "
      "müdahale, kontrol grubu ve sonuçlar önceden belirlenmiş dahil etme / dışlama ölçütlerine göre denetlenir.",
