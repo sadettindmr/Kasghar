@@ -46,7 +46,7 @@ def test_unsupported_language_excluded_by_language_criterion(client, db, fake):
     r = pass_filter(client, pid)
     assert r["current"] == "topic_screen"
     complete_topic(client, pid, "sepsis", skip_rest=False)
-    _put(client, pid, "dedup", {"skipped": ["duplicates"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
     r = _put(client, pid, "relations", {"skipped": ["relations"]}).json()
     assert r["current"] == "language"
     lp = client.get(f"/api/research/{pid}/language/preview").json()

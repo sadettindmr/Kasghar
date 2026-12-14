@@ -17,6 +17,8 @@ import ai
 import ai_judge
 import ai_layer
 import api_ai
+import dup_prob
+import research
 import lang_detectors
 from core import GRAPH_LOCK, _db_call, _start_task, log_event, scan_jobs, task
 from db import db
@@ -135,35 +137,33 @@ def _pool_works(conn, research_id: int) -> set[int]:
     return works
 
 
-# mükerrer önerileri başlık benzerliğine göre bantlanır; her bant ayrı toplu karara bağlanabilir
-DUP_BANDS = (("b100", 0.9995), ("gt95", 0.95), ("le95", -1.0))   # %100 / > %95 / ≤ %95
-
-
-def _dup_band(sim) -> str:
-    for key, lo in DUP_BANDS:
-        if (sim or 0) > lo:
-            return key
-    return "le95"
+# 4.3.1 (B6): mükerrer önerileri "aynı çalışma" olasılığının bandına göre (dup_prob: yüksek / orta / düşük); her bant
+# ayrı toplu karara bağlanabilir. Araştırmada yapay zekâya yalnızca orta bant sorulur (yüksek bant topluca bağlanır,
+# düşük bant büyük olasılıkla ayrı yayınlar; ikisi de kullanıcının listesinde)
+DUP_BANDS = tuple((b, None) for b, _ in dup_prob.BANDS)
+DUP_AI_BAND = "mid"
 
 
 def _dup_pairs(conn, research_id: int | None) -> list[dict]:
-    """Kesin olmayan mükerrer önerileri (benzerliği yüksek, kararı en olası çift önce). Araştırma kapsamında
-    yalnızca havuzda kalan eserlerin çiftleri: k. Mükerrer kayıtlar adımı ön elemeden (h) ve konu taramasından (j) sonra çalışır."""
+    """Kesin olmayan mükerrer önerileri (olasılığı yüksek, kararı en olası çift önce). Araştırma kapsamında
+    yalnızca havuzda kalan eserlerin orta bant çiftleri: k. adımı ön elemeden (h) ve anahtar kelime taramasından (j)
+    sonra çalışır."""
     pairs = [p for p in db._suggestion_pairs(conn) if not p["certain"]]
     if research_id:
         works = _pool_works(conn, research_id)
-        pairs = [p for p in pairs if p["work_a"] in works and p["work_b"] in works]
-    pairs.sort(key=lambda p: (-p["score"], p["work_a"], p["work_b"]))
+        pairs = [p for p in pairs if p["work_a"] in works and p["work_b"] in works and p["band"] == DUP_AI_BAND]
+    pairs.sort(key=lambda p: (-p["prob"], -p["score"], p["work_a"], p["work_b"]))
     return pairs
 
 
 def _dup_bandof(conn, research_id: int | None) -> dict[str, str]:
-    return {f"{p['record_a']}-{p['record_b']}": _dup_band(p["similarity"]) for p in _dup_pairs(conn, research_id)}
+    return {f"{p['record_a']}-{p['record_b']}": p["band"] for p in _dup_pairs(conn, research_id)}
 
 
-def candidates(conn, kind: str, research_id: int | None = None, det: str | None = None) -> list:
+def candidates(conn, kind: str, research_id: int | None = None, det: str | None = None, group: str | None = None) -> list:
     """Öneri bekleyen ya da önerisi olan, henüz kullanıcının karar vermediği öğelerin anahtarları (sıralı). det: dilde
-    seçili modelin araç anahtarı (temsilci kayıt önce o modelin sonucu olan kayıttır)."""
+    seçili modelin araç anahtarı (temsilci kayıt önce o modelin sonucu olan kayıttır). group (4.3.1, ilişkilerde):
+    research.REL_GROUPS (preprint: k. ön baskı ↔ yayımlanmış sürüm; notice: l. bildirimlerin çözülemeyen kalıntısı)."""
     if kind == "lang":
         # fastText ile kaynağın uyuştuğu (doğru kabul edilen) ve kullanıcının elle seçtiği kayıtlar dışındakiler
         return [k for k, _ in _lang_rows(conn, research_id, det or "")]
@@ -174,6 +174,9 @@ def candidates(conn, kind: str, research_id: int | None = None, det: str | None 
             # sürüyordu; öneriler az, havuz büyük
             cond += f" AND {_pool_has_work_sql('e.work_id, l.work_id')}"
             params.append(research_id)
+        if group in research.REL_GROUPS:
+            cond += " AND rel.kind = ANY(%s)"
+            params.append(list(research.REL_GROUPS[group]))
         return [str(r["id"]) for r in conn.execute(
             f"""SELECT rel.id FROM relations rel JOIN records e ON e.id = rel.earlier_id
                 JOIN records l ON l.id = rel.later_id WHERE {cond} ORDER BY rel.id""", params)]
@@ -420,7 +423,8 @@ def lang_models_menu(research_id: int | None = None, provider: str | None = Quer
 
 
 @router.get("/api/ai/judge/{kind}/status")
-def judge_status(kind: str, research_id: int | None = None, provider: str | None = Query(None, max_length=80)):
+def judge_status(kind: str, research_id: int | None = None, provider: str | None = Query(None, max_length=80),
+                 group: str | None = Query(None, pattern="^(preprint|notice)$")):
     """Aday / önerisi olan / önerisi olmayan sayıları, karara ve güvene göre öneriler, sağlayıcı ve görev. Dilde
     provider: seçili model (dil görevinin karşılaştırmalı modellerinden biri; boş: model 1)."""
     _kind(kind)
@@ -432,7 +436,7 @@ def judge_status(kind: str, research_id: int | None = None, provider: str | None
         except HTTPException:
             sel = None
     det = det_key(sel) if sel else ""
-    key = (kind, research_id, det)
+    key = (kind, research_id, det, group)
 
     def run():
         hit = _sum_cache.get(key)
@@ -447,7 +451,7 @@ def judge_status(kind: str, research_id: int | None = None, provider: str | None
                 return out
             rows = None
             bandof = _dup_bandof(conn, research_id) if kind == "dup" else {}
-            keys = list(bandof) if kind == "dup" else candidates(conn, kind, research_id)
+            keys = list(bandof) if kind == "dup" else candidates(conn, kind, research_id, group=group)
             js = _judgments(conn, kind)
         # matrix: sınıf → dayanak → {n, high (güven ≥ 0,9)}; sınıf dilde fastText / kaynakla karşılaştırma, diğerlerinde karar
         out = {"candidates": len(keys), "suggested": 0, "pending": 0, "matrix": {}, "models": set()}
@@ -464,7 +468,7 @@ def judge_status(kind: str, research_id: int | None = None, provider: str | None
             cell["n"] += 1
             cell["high"] += (j["confidence"] or 0) >= 0.9
         out["models"] = sorted(m for m in out["models"] if m)
-        if kind == "dup":   # benzerlik bantları (%100, > %95, ≤ %95); her bant ayrı karara bağlanabilir
+        if kind == "dup":   # olasılık bantları (yüksek / orta / düşük; araştırmada yalnızca orta); her bant ayrı karara
             bands = {b: {"total": 0, "pending": 0, "decisions": {}} for b, _ in DUP_BANDS}
             for k in keys:
                 bd = bands[bandof[k]]
@@ -533,6 +537,7 @@ class JudgeIn(BaseModel):
     batch: int | None = Field(None, ge=1, le=25)
     research_id: int | None = None
     provider: str | None = Field(None, max_length=80)   # dilde seçilen model (karşılaştırmalı modellerden biri)
+    group: str | None = Field(None, pattern="^(preprint|notice)$")   # ilişkilerde araştırma adımının grubu
 
 
 @router.post("/api/ai/judge/{kind}")
@@ -552,7 +557,8 @@ def judge_start(kind: str, body: JudgeIn):
     if chain["main"] != p["id"]:   # dilde seçilen model ana model olur; aynı modeldeki üst kademe / ikinci hakem atlanır
         chain = {"main": p["id"], **{k: (v if v != p["id"] else None) for k, v in chain.items() if k != "main"}}
     snap = _start_task("ai_judge", {"kind": kind, "provider": p["id"], "chain": chain,
-                                    "limit": body.limit, "batch": batch, "research_id": body.research_id},
+                                    "limit": body.limit, "batch": batch, "research_id": body.research_id,
+                                    "group": body.group},
                        detail=f"Yapay zekâ {LABEL[kind]} ({p['name']} · {p['model']})", log=True)
     return {"task": snap}
 
@@ -581,7 +587,7 @@ def _task_ai_judge(params, progress, cancelled, state):
     progress("Sorulacak öğeler belirleniyor", done, 0)
     with db.connect() as conn:
         db.apply_tuning(conn)
-        keys = candidates(conn, kind, rid, det)
+        keys = candidates(conn, kind, rid, det, params.get("group"))
         have = {k for k, j in _judgments(conn, kind, keys, det).items() if j.get("prompt_version") == ai_judge.prompt_version(kind)}
     queue = [k for k in keys if k not in have]
     if params.get("limit"):
@@ -686,12 +692,13 @@ class ApplyIn(BaseModel):
     keys: list[str] = Field(default=[], max_length=APPLY_MAX)    # boş: süzgece uyan tüm açık öneriler
     decision: str | None = Field(None, max_length=20)            # lang: sınıf (cat; "code" = uygulanabilir tüm sınıflar); diğerleri karar
     basis: str | None = Field(None, pattern="^(title_only|title_abstract)$")   # boş: ikisi de
-    band: str | None = Field(None, pattern="^(b100|gt95|le95)$")               # mükerrer: benzerlik bandı
+    band: str | None = Field(None, pattern="^(high|mid|low)$")                 # mükerrer: olasılık bandı
     min_confidence: float = Field(0, ge=0, le=1)
     max_confidence: float | None = Field(None, gt=0, le=1)   # yalnızca güveni bunun altında kalanlar (ör. < %90)
     research_id: int | None = None
     action: str | None = Field(None, pattern="^(auto|keep|exclude)$")   # dil: kurala göre / tut / dışla
     provider: str | None = Field(None, max_length=80)                    # dil: seçili model
+    group: str | None = Field(None, pattern="^(preprint|notice)$")      # ilişki: araştırma adımının grubu
 
 
 @router.post("/api/ai/judge/{kind}/apply")
@@ -708,8 +715,8 @@ def judge_apply(kind: str, body: ApplyIn):
     def pick():
         with db.connect() as conn:
             db.apply_tuning(conn)
-            keys = body.keys or candidates(conn, kind, body.research_id, det)
-            open_ = set(candidates(conn, kind, body.research_id, det)) if body.keys else set(keys)
+            keys = body.keys or candidates(conn, kind, body.research_id, det, body.group)
+            open_ = set(candidates(conn, kind, body.research_id, det, body.group)) if body.keys else set(keys)
             js = _judgments(conn, kind, [k for k in keys if k in open_], det)
             bandof = _dup_bandof(conn, body.research_id) if kind == "dup" and body.band else None
         out = []
@@ -936,7 +943,8 @@ def _rec_info(conn, ids: list[int]) -> dict[int, dict]:
 def judge_records(kind: str, cat: str | None = Query(None, max_length=40), basis: str | None = Query(None, max_length=20),
                   band: str | None = Query(None, max_length=10), research_id: int | None = None,
                   conf: str | None = Query(None, pattern="^(high|low)$"), provider: str | None = Query(None, max_length=80),
-                  page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100)):
+                  page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100),
+                  group: str | None = Query(None, pattern="^(preprint|notice)$")):
     """Sınıfa (dilde kural sınıfı, diğerlerinde karar; mükerrer bantlarında "pending" = önerisi olmayanlar), karar
     dayanağına ve güvene (high = güven ≥ %90, low = altı) göre öneriler ve kayıtları."""
     _kind(kind)
@@ -968,7 +976,7 @@ def judge_records(kind: str, cat: str | None = Query(None, max_length=40), basis
                 return {"total": total, "items": [{"key": str(r["record_id"]), "judgment": {k: js[str(r["record_id"])][k] for k in ("decision", "value", "confidence", "rationale", "model", "data")},
                                                    "records": [info.get(r["record_id"])]} for r in rows if str(r["record_id"]) in js]}
             bandof = _dup_bandof(conn, research_id) if kind == "dup" else {}
-            keys = list(bandof) if kind == "dup" else candidates(conn, kind, research_id)
+            keys = list(bandof) if kind == "dup" else candidates(conn, kind, research_id, group=group)
             js = _judgments(conn, kind, keys)
             sel = []
             for k in keys:

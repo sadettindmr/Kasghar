@@ -18,9 +18,12 @@ import ai
 import api_ai
 import gold
 import research
+import sim_calib
 import textsearch
 import topic_sim
-from api_research import _load, _rep_cte
+from psycopg.types.json import Jsonb
+
+from api_research import _event, _load, _records_info, _rep_cte
 from core import _db_call, _start_task, scan_jobs, task
 from db import db
 
@@ -76,27 +79,51 @@ def _cands(conn, pid: int) -> dict[int, int]:
     return out
 
 
+def calib_data(rows: dict) -> dict:
+    """4.3.2 doğrulama örneklemi (adımın verisinde: sample, labels, classifier)."""
+    return dict(((rows.get("topic_ai") or {}).get("data") or {}).get("calib") or {})
+
+
+def classifier(rows: dict, crit: dict) -> dict | None:
+    """Kayıtlı sınıflandırıcı, puanları (model, konu metni ve sinyaller) değişmediyse."""
+    c = calib_data(rows).get("classifier")
+    return c if c and c.get("coef") and c.get("qhash") == _effective(rows, crit)[1] else None
+
+
 def sim_screen(conn, pid: int, rows: dict, crit: dict) -> dict:
     """Adayların puanları ve eşikle sonuçları (sayılar, otomatik kararlar). Puanı güncel olmayan eser puansız sayılır.
-    Puan yönteme göre: fused (birleşik, 0–1 sıra) ya da cosine. Altın setteki eser eşiğin altında kalırsa keep_gold
-    açıkken havuzda tutulur (tamamlarken kullanıcı kararı olarak yazılır: gold_keep), kapalıyken kaybedilir (gold_lost)."""
+    Puan yönteme göre: fused (birleşik, 0–1 sıra), cosine ya da 4.3.2 classifier (doğrulama örnekleminde eğitilen
+    sınıflandırıcının olasılığı; sınıflandırıcı geçersizse bütün eserler puansız). Altın setteki eser eşiğin altında
+    kalırsa keep_gold açıkken havuzda tutulur (tamamlarken kullanıcı kararı olarak yazılır: gold_keep), kapalıyken
+    kaybedilir (gold_lost). band (4.3.2): eşiğe ai_band kadar yakın, kullanıcı kararı olmayan eserler (yapay zekâya
+    sorulur)."""
     _, qh = _effective(rows, crit)
     cands = _cands(conn, pid)
-    col = "fused" if crit.get("method") == "fused" else "score"
-    scores = {r["work_id"]: (r["v"], r["sparse"], r["parts"]) for r in conn.execute(
-        f"""SELECT work_id, {col} AS v, sparse, parts FROM research_similarity
-            WHERE project_id = %s AND model = %s AND qhash = %s AND {col} IS NOT NULL""",
-        (pid, crit["model"], qh))}
+    method = crit.get("method")
+    clf = classifier(rows, crit) if method == "classifier" else None
+    col = "score" if method == "cosine" else "fused"
+    scores = {}
+    if method != "classifier" or clf:
+        for r in conn.execute(f"""SELECT work_id, {col} AS v, sparse, parts FROM research_similarity
+                                  WHERE project_id = %s AND model = %s AND qhash = %s AND {col} IS NOT NULL""",
+                              (pid, crit["model"], qh)):
+            v = sim_calib.predict(clf["coef"], sim_calib.features(r["parts"], r["sparse"])) if clf else r["v"]
+            if v is not None:
+                scores[r["work_id"]] = (round(v, 5) if clf else v, r["sparse"], r["parts"])
     pool = {w: (rid, *(scores.get(w) or (None, None, None))) for w, rid in cands.items()}
     user = {r["work_id"]: r["decision"] for r in conn.execute(
         """SELECT x.work_id, d.decision FROM research_decisions d JOIN records x ON x.id = d.record_id
            WHERE d.project_id = %s AND d.stage = 'sim' AND d.by_user""", (pid,))}
     golds = {x["work_id"] for x in gold.report(conn, pid)["items"] if x.get("work_id")} & set(pool)
-    auto, excluded, over_inc, over_exc, auto_ex, gold_keep, gold_lost = [], 0, 0, 0, 0, [], []
+    auto, excluded, over_inc, over_exc, auto_ex, gold_keep, gold_lost, band = [], 0, 0, 0, 0, [], [], []
+    width = crit.get("ai_band") or research.SIM_AI_BAND
     st = {g: {"scored": 0, "excluded": 0, "gold": 0, "gold_below": 0} for g in ("abstract", "title")}
     for w, (rid, score, sparse, _) in pool.items():
         why, ex = research.sim_work(score, bool(sparse), crit)
         u = user.get(w)
+        th = crit.get("threshold_title") if sparse else crit.get("threshold")
+        if not u and score is not None and th is not None and abs(score - th) <= width:
+            band.append((w, rid))
         if u:
             final = u == "exclude"
             over_inc += ex and not final
@@ -123,17 +150,21 @@ def sim_screen(conn, pid: int, rows: dict, crit: dict) -> dict:
               "auto_excluded": auto_ex, "included": len(pool) - excluded, "stages": st,
               "overridden_include": over_inc, "overridden_exclude": over_exc, "threshold": crit["threshold"],
               "threshold_title": crit["threshold_title"], "method": crit["method"], "gold_total": len(golds),
-              "gold_kept": len(gold_keep), "gold_lost": len(gold_lost)}
-    return {"counts": counts, "auto": auto, "pool": pool, "golds": golds, "gold_keep": gold_keep, "gold_lost": gold_lost}
+              "gold_kept": len(gold_keep), "gold_lost": len(gold_lost), "band": len(band),
+              "ai_band": width, "classifier": bool(clf)}
+    return {"counts": counts, "auto": auto, "pool": pool, "golds": golds, "gold_keep": gold_keep, "gold_lost": gold_lost,
+            "band": sorted(band)}
 
 
 def step_ctx(conn, pid: int, rows: dict, data: dict) -> dict:
     """save_step için (api_research): sayılar, süren görev, puanlar güncel mi."""
+    calib = calib_data(rows)
     if data.get("skipped"):
-        return {"counts": {}, "running": False, "current": True}
+        return {"counts": {}, "running": False, "current": True, "calib": calib}
     crit = research.sim_criteria(data.get("criteria") or {})
     sc = sim_screen(conn, pid, rows, crit)
-    return {"counts": sc["counts"], "running": _task() is not None, "auto": sc["auto"], "gold_keep": sc["gold_keep"]}
+    return {"counts": sc["counts"], "running": _task() is not None, "auto": sc["auto"], "gold_keep": sc["gold_keep"],
+            "calib": calib, "classifier": classifier(rows, crit) is not None}
 
 
 def _status(conn, pid: int, rows: dict, crit: dict) -> dict:
@@ -200,6 +231,7 @@ def sim_status(pid: int, body: SimIn):
             st["stages"] = {g: {"histogram": h, "samples": {k: [item(x) for x in v] for k, v in picks.items()}}
                             for g, (h, picks) in groups.items()}
             st["signals"] = [{k: x[k] for k in ("kind", "key", "label")} for x in research.sim_signals(rows, crit)]
+            st["calib"] = calib_eval(conn, pid, rows, crit, sc)
         return st
     out = _db_call(run)
     t = _task()
@@ -489,3 +521,170 @@ def recompute_after_decision(conn, pid: int, rows: dict, saved: dict) -> dict:
     """set_decisions (api_research) için: kaydedilmiş ölçütlerle sonuç."""
     return sim_screen(conn, pid, rows, research.sim_criteria(saved or {}))
 
+
+
+# --- 4.3.2 doğrulama örneklemi ve sınıflandırıcı (v4 tasarımı §7.4, B9) -------------------------------------------------
+
+def calib_eval(conn, pid: int, rows: dict, crit: dict, sc: dict) -> dict:
+    """Örneklemin durumu ve aşama başına değerlendirme (sim_calib.evaluate) seçili yöntemin puanlarıyla; puanlama
+    yöntemlerinin işaretli eserlerde AUC'si (birleşik, kosinüs, sınıflandırıcı)."""
+    cal = calib_data(rows)
+    sample = cal.get("sample") or []
+    labels = cal.get("labels") or {}
+    out = {"size": len(sample), "labeled": sum(1 for x in sample if str(x["rid"]) in labels), "at": cal.get("at"),
+           "target": crit["target_recall"], "stages": {}, "classifier": None}
+    clf = cal.get("classifier")
+    if clf:
+        out["classifier"] = {k: clf.get(k) for k in ("n_pos", "n_neg", "auc_cv", "auc_fused", "at", "gold")} | {
+            "valid": classifier(rows, crit) is not None}
+    if not sample:
+        return out
+    th = {"abstract": crit["threshold"], "title": crit["threshold_title"]}
+    for g in ("abstract", "title"):
+        items = []
+        for x in sample:
+            lab = labels.get(str(x["rid"]))
+            v = sc["pool"].get(x["work"])
+            if not lab or not v or v[1] is None or bool(v[2]) != (g == "title"):
+                continue
+            items.append({"score": v[1], "rel": lab == "relevant", "weight": x["weight"], "stratum": x["stratum"]})
+        if items:
+            out["stages"][g] = sim_calib.evaluate(items, th[g], crit["target_recall"])
+    # yöntemlerin ayırma gücü (işaretli eserlerde)
+    work_of = {str(x["rid"]): x["work"] for x in sample}
+    lab = {work_of[k]: v == "relevant" for k, v in labels.items() if k in work_of}
+    if lab:
+        sims = {r["work_id"]: (r["score"], r["fused"]) for r in conn.execute(
+            """SELECT work_id, score, fused FROM research_similarity WHERE project_id = %s AND model = %s AND qhash = %s
+               AND work_id = ANY(%s)""", (pid, crit["model"], _effective(rows, crit)[1], list(lab)))}
+        ws = [w for w in lab if w in sims]
+        out["auc"] = {"cosine": sim_calib.auc([sims[w][0] for w in ws], [lab[w] for w in ws]),
+                      "fused": sim_calib.auc([sims[w][1] or 0 for w in ws], [lab[w] for w in ws])}
+    return out
+
+
+def _calib_save(conn, pid: int, calib: dict) -> None:
+    """Doğrulama örneklemini adımın verisine yazar (adımın durumu ve diğer verisi değişmez)."""
+    conn.execute("""INSERT INTO research_steps (project_id, step, state, data, updated_at)
+                    VALUES (%s, 'topic_ai', 'draft', %s, now())
+                    ON CONFLICT (project_id, step) DO UPDATE SET data = research_steps.data || EXCLUDED.data,
+                      updated_at = now()""", (pid, Jsonb({"calib": calib})))
+
+
+CALIB_ABSTRACT = 1200
+
+
+def _calib_view(conn, pid: int, rows: dict) -> dict:
+    cal = calib_data(rows)
+    sample = cal.get("sample") or []
+    labels = cal.get("labels") or {}
+    info = _records_info(conn, [x["rid"] for x in sample], CALIB_ABSTRACT)
+    items = [{**info[x["rid"]], "label": labels.get(str(x["rid"])), "stratum": x["stratum"]}
+             for x in sample if x["rid"] in info]
+    return {"size": len(sample), "labeled": sum(1 for x in items if x["label"]), "items": items, "at": cal.get("at")}
+
+
+class SampleIn(BaseModel):
+    criteria: dict = {}
+    size: int = Field(sim_calib.SIZE_DEFAULT, ge=20, le=500)
+
+
+@router.post("/api/research/{pid}/sim/sample")
+def sim_sample(pid: int, body: SampleIn):
+    """Doğrulama örneklemi çeker (katmanlı: aşama × puan dilimi, seçili yöntemin puanlarıyla). Önceki örneklemdeki
+    işaretler örneklemde kalan eserler için korunur; sınıflandırıcı silinir (yeniden eğitilir)."""
+    crit = _crit(body)
+
+    def run():
+        with db.connect() as conn:
+            conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
+            p, rows = _load(conn, pid)
+            s = next(x for x in research.view(p, rows) if x["key"] == "topic_ai")
+            if not s["accessible"]:
+                raise HTTPException(409, "Önceki adımlar tamamlanmadan bu adımda işlem yapılamaz.")
+            if crit["method"] == "classifier":   # örneklem sınıflandırıcıdan bağımsız: birleşik puanla katmanlanır
+                crit["method"] = "fused"
+            sc = sim_screen(conn, pid, rows, crit)
+            scored = [(w, v[0], v[1], v[2]) for w, v in sc["pool"].items() if v[1] is not None]
+            if not scored:
+                raise HTTPException(422, "Önce benzerliği hesaplayın: örneklem puanı olan eserlerden çekilir.")
+            sample = sim_calib.draw(scored, body.size)
+            old = calib_data(rows).get("labels") or {}
+            keep = {str(x["rid"]) for x in sample}
+            from datetime import datetime, timezone
+            cal = {"sample": sample, "labels": {k: v for k, v in old.items() if k in keep},
+                   "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pool": len(scored)}
+            _calib_save(conn, pid, cal)
+            _event(conn, pid, "topic_ai", "calib_sample", {"n": len(sample), "pool": len(scored)})
+            return _calib_view(conn, pid, {**rows, "topic_ai": {**(rows.get("topic_ai") or {}),
+                                                                "data": {**((rows.get("topic_ai") or {}).get("data") or {}), "calib": cal}}})
+    return _db_call(run)
+
+
+@router.get("/api/research/{pid}/sim/sample")
+def sim_sample_view(pid: int):
+    """Doğrulama örneklemindeki eserler (başlık, özet) ve işaretleri."""
+    def run():
+        with db.connect() as conn:
+            _, rows = _load(conn, pid)
+            return _calib_view(conn, pid, rows)
+    return _db_call(run)
+
+
+class CalibLabel(BaseModel):
+    record_id: int
+    label: str | None = Field(None, pattern="^(relevant|irrelevant)$")   # boş: işaret kaldırılır
+
+
+@router.post("/api/research/{pid}/sim/sample/label")
+def sim_sample_label(pid: int, body: CalibLabel):
+    """Doğrulama örnekleminde bir eserin işareti (ilgili / ilgisiz). Karar değildir: eser havuzda olduğu gibi kalır."""
+    def run():
+        with db.connect() as conn:
+            conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
+            _, rows = _load(conn, pid)
+            cal = calib_data(rows)
+            if body.record_id not in {int(x["rid"]) for x in cal.get("sample") or []}:
+                raise HTTPException(404, "Eser doğrulama örnekleminde değil.")
+            labels = {k: v for k, v in (cal.get("labels") or {}).items() if k != str(body.record_id)}
+            if body.label:
+                labels[str(body.record_id)] = body.label
+            cal["labels"] = labels
+            _calib_save(conn, pid, cal)
+            return {"labeled": len(labels), "size": len(cal.get("sample") or [])}
+    return _db_call(run)
+
+
+@router.post("/api/research/{pid}/sim/classifier")
+def sim_classifier(pid: int, body: SimIn):
+    """Sınıflandırıcıyı örneklemin işaretleriyle (ve altın setle: ilgili) eğitir; adımın verisine yazar. Puanlar
+    (model, konu metni, sinyaller) değişirse geçersiz olur."""
+    crit = _crit(body)
+
+    def run():
+        with db.connect() as conn:
+            conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
+            _, rows = _load(conn, pid)
+            cal = calib_data(rows)
+            labels = cal.get("labels") or {}
+            work_of = {str(x["rid"]): x["work"] for x in cal.get("sample") or []}
+            lab = {work_of[k]: v == "relevant" for k, v in labels.items() if k in work_of}
+            golds = {x["work_id"] for x in gold.report(conn, pid)["items"] if x.get("work_id")} - set(lab)
+            qh = _effective(rows, crit)[1]
+            sims = {r["work_id"]: r for r in conn.execute(
+                """SELECT work_id, sparse, parts, fused FROM research_similarity WHERE project_id = %s AND model = %s
+                   AND qhash = %s AND work_id = ANY(%s)""", (pid, crit["model"], qh, sorted(set(lab) | golds)))}
+            data = [(sim_calib.features(sims[w]["parts"], sims[w]["sparse"]), y, "sample") for w, y in lab.items() if w in sims]
+            data += [(sim_calib.features(sims[w]["parts"], sims[w]["sparse"]), True, "gold") for w in golds if w in sims]
+            res = sim_calib.train(data)
+            if res.get("error"):
+                raise HTTPException(422, res["error"])
+            ws = [w for w in lab if w in sims]
+            from datetime import datetime, timezone
+            cal["classifier"] = {**res, "qhash": qh, "model": crit["model"], "gold": sum(1 for x in data if x[2] == "gold"),
+                                 "auc_fused": sim_calib.auc([sims[w]["fused"] or 0 for w in ws], [lab[w] for w in ws]),
+                                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            _calib_save(conn, pid, cal)
+            _event(conn, pid, "topic_ai", "classifier", {k: cal["classifier"][k] for k in ("n_pos", "n_neg", "auc_cv", "auc_fused", "gold")})
+            return {k: cal["classifier"][k] for k in ("n_pos", "n_neg", "auc_cv", "auc_fused", "gold", "at")}
+    return _db_call(run)

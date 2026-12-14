@@ -40,7 +40,7 @@ def _dup_setup(client, db, fake):
 
 def test_records_confidence_and_pending_filters(client, db, fake):
     ids = _dup_setup(client, db, fake)
-    get = lambda **p: client.get("/api/ai/judge/dup/records", params={"band": "le95", **p}).json()
+    get = lambda **p: client.get("/api/ai/judge/dup/records", params=p).json()
     assert get()["total"] == 3
     hi, lo = get(conf="high"), get(conf="low")
     assert hi["total"] == 1 and hi["items"][0]["key"] == f"{ids[0]}-{ids[1]}"
@@ -52,7 +52,7 @@ def test_records_confidence_and_pending_filters(client, db, fake):
 
 def test_apply_only_low_confidence(client, db, fake):
     ids = _dup_setup(client, db, fake)
-    r = client.post("/api/ai/judge/dup/apply", json={"decision": "same", "band": "le95", "min_confidence": 0,
+    r = client.post("/api/ai/judge/dup/apply", json={"decision": "same", "min_confidence": 0,
                                                      "max_confidence": 0.9}).json()
     assert r["changed"] == 1
     with db.connect() as conn:

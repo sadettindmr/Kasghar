@@ -304,6 +304,61 @@ def finalize_ft(g: dict | None, crits: list[dict]) -> tuple[dict, dict]:
     return out, data
 
 
+# --- 4.3.2 n. konu benzerliği: eşik bandında ölçüt başına karar önerisi (v4 tasarımı B9, §7.2 K2) -------------------------
+# Eşiğe yakın eserlerin başlığı ve özeti (yalnızca başlık olabilir) için PICOS öğeleri ve çalışma tipi ayrı ayrı sorulur:
+# yes / no / unclear, yes / no için birebir alıntıyla. Son öneriyi kod verir (asimetrik): doğrulanmış "no" bir PICOS
+# öğesindeyse exclude (sim_ai_topic: Konu uygun değil), yalnızca çalışma tipindeyse exclude (sim_ai_design: Çalışma tipi
+# uygun değil); hepsi yes ise include; diğer durumlarda maybe (eser havuzda kalır). Eksik bilgi hiçbir zaman "no" değildir.
+SIM_PROMPT_VERSION = "4.3.2"
+SIM_ITEM_TOKENS = 520
+
+
+def sim_criteria(proto: dict) -> list[dict]:
+    """Eşik bandında sorulan ölçütler: dolu PICOS öğeleri ve (protokolde tasarım ölçütü varsa) çalışma tipi."""
+    return [c for c in ft_criteria(proto) if c["key"] in FT_EN or c["key"] == "design"]
+
+
+def sim_system(proto: dict, topic: dict, crits: list[dict]) -> str:
+    lines = ["You check whether a record is on topic for a systematic review, using ONLY its title and abstract (the "
+             "abstract may be missing). It scored close to the relevance threshold of a similarity filter.",
+             f"Review topic: {topic.get('title') or topic.get('topic') or ''}"]
+    if proto.get("question"):
+        lines.append(f"Research question: {proto['question']}")
+    lines.append("Judge each criterion separately (key = criterion):")
+    lines += [f"- {c['key']}: {c['text']}" for c in crits]
+    lines.append(
+        "verdict: yes = the title or abstract clearly shows the study meets it; no = they clearly show it does not "
+        "(e.g. another population, another condition, an animal or laboratory study when humans are required); "
+        "unclear = not reported or ambiguous. Missing information is unclear, never no. For yes and no, copy in "
+        "\"quote\" the exact words (verbatim, at most 30 words) from the title or abstract; a verdict without a verifiable "
+        "quote is treated as unclear.")
+    lines.append("decision: include (all criteria yes), exclude (at least one criterion clearly no), maybe (otherwise).")
+    return "\n".join(lines)
+
+
+def sim_spec(proto: dict, topic: dict, crits: list[dict]) -> ai_layer.Spec:
+    item = ai_layer.criteria_item([c["key"] for c in crits], {
+        "decision": {"type": "string", "enum": list(SCREEN_DECISIONS)},
+        "rationale": {"type": ["string", "null"], "maxLength": 300, "description": "max 25 words"}})
+    item["required"] = ["criteria", "decision"]
+    return ai_layer.Spec(task="sim_judge", version=SIM_PROMPT_VERSION, system=sim_system(proto, topic, crits), item=item,
+                         item_tokens=SIM_ITEM_TOKENS, lead="Check this record:", unsure=("maybe",))
+
+
+def finalize_sim(g: dict | None, crits: list[dict]) -> tuple[dict, dict]:
+    """Katman sonucu → (öneri sütunları, data). Dışlama nedeni: PICOS öğesi → sim_ai_topic, çalışma tipi →
+    sim_ai_design (ikisi de "no" ise konu önce)."""
+    out, data = finalize_ft(g, crits)
+    if out["decision"] == "exclude":
+        cr = (g or {}).get("criteria") or {}
+        no = [c for c in crits if (cr.get(c["key"]) or {}).get("verdict") == "no"]
+        topic_no = [c for c in no if c["key"] != "design"]
+        out["reason"] = "sim_ai_topic" if topic_no else "sim_ai_design"
+        first = (topic_no or no)[0]
+        data["quote"], data["criterion"] = (cr.get(first["key"]) or {}).get("quote"), first["key"]
+    return out, data
+
+
 # --- 4.1.4 j. anahtar kelime taraması: kısmi eşleşmelerde karar önerisi ------------------------------------------------
 # Kısmi sınıftaki eser (bazı zorunlu kavram grupları terimlerle eşleşti, en az biri eşleşmedi; çoğunun özeti yok) için
 # eksik kavramın başlıkta / özette başka sözcüklerle bulunup bulunmadığı sorulur. Dışlama yalnızca bir zorunlu kavramın

@@ -2261,6 +2261,8 @@ dialog.ai-rec-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 /* 4.1.9 araştırma adımlarında öneri listesi (k. mükerrer, l. ilişki) */
 .rs-review > summary { cursor: pointer; font-weight: 600; }
 .rs-review-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.rs-review-extra { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.rs-review-extra select { max-width: 100%; }
 .rs-review-item { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid var(--border); padding: 8px 0; overflow-wrap: anywhere; }
 .rs-review-item.is-busy { opacity: .5; }
 .rs-review-body { flex: 1; min-width: 0; }
@@ -2302,3 +2304,9 @@ dialog.ai-rec-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .bk-name { word-break: break-all; margin-right: 6px; }
 .bk-act { white-space: nowrap; text-align: right; }
 .bk-task { margin-top: 12px; }
+/* 4.3.4 artımlı işleme: yeni eserlerin önizlemesi */
+.rs-catchup-table { width: 100%; font-size: .9em; margin: .4rem 0; }
+.rs-catchup-table td, .rs-catchup-table th { padding: .25rem .4rem; vertical-align: top; text-align: left; }
+.rs-catchup-table td.num { text-align: right; white-space: nowrap; }
+.rs-catchup-table tr.has-det td { padding-bottom: 0; }
+.rs-catchup-table tr.rs-catchup-det td { padding-top: 0; padding-left: 1.2rem; border-bottom: 1px solid var(--border); }

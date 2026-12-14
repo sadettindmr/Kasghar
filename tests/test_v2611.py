@@ -53,7 +53,7 @@ def test_english_only_flow(client, db, fake):
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)   # 4.1.2: j. konu taraması k–m'den önce
     # j / k: not alanı yok (gönderilse de saklanmaz)
-    r = _put(client, pid, "dedup", {"note": "x", "skipped": ["duplicates"]}).json()
+    r = _put(client, pid, "dedup", {"note": "x", "skipped": ["enrich_full", "duplicates", "preprints"]}).json()
     assert "note" not in _steps(r)["dedup"]["data"]
     r = _put(client, pid, "relations", {"note": "x", "skipped": ["relations"]}).json()
     assert "note" not in _steps(r)["relations"]["data"] and r["current"] == "language"
@@ -97,7 +97,7 @@ def test_language_criterion_off_excludes_in_language_step(client, db, fake):
     assert _steps(r)["filter"]["data"]["counts"]["excluded"] == 0
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)   # 4.1.2: j. konu taraması k–m'den önce
-    _put(client, pid, "dedup", {"skipped": ["duplicates"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
     _put(client, pid, "relations", {"skipped": ["relations"]})
     lp = client.get(f"/api/research/{pid}/language/preview").json()
     assert (lp["pool"], lp["src_ok"], lp["src_excluded"], lp["uncertain"]) == (4, 1, 1, 2) and lp["by_lang"] == {"de": 1}

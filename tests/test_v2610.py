@@ -1,4 +1,4 @@
-"""2.6.10: otomatik eleme veri tamamlamanın hemen ardından (i); mükerrer önerilerinde yapay zekâ benzerlik bantları."""
+"""2.6.10: otomatik eleme veri tamamlamanın hemen ardından (i); mükerrer önerilerinde yapay zekâ bantları (4.3.1: olasılık)."""
 
 from __future__ import annotations
 
@@ -25,11 +25,11 @@ def test_step_order_and_stage_precedence():
 
 
 def test_dup_band_classification():
-    assert api_ai_judge._dup_band(1.0) == "b100"
-    assert api_ai_judge._dup_band(0.97) == "gt95"
-    assert api_ai_judge._dup_band(0.95) == "le95"
-    assert api_ai_judge._dup_band(0.8) == "le95"
-    assert api_ai_judge._dup_band(None) == "le95"
+    """4.3.1: bantlar "aynı çalışma" olasılığına göre (dup_prob)."""
+    import dup_prob
+    assert dup_prob.band(0.99) == "high" and dup_prob.band(0.95) == "high"
+    assert dup_prob.band(0.6) == "mid" and dup_prob.band(0.3) == "mid" and dup_prob.band(0.1) == "low"
+    assert [b for b, _ in api_ai_judge.DUP_BANDS] == ["high", "mid", "low"]
 
 
 def test_dup_bands_status_records_and_banded_apply(client, db, fake):
@@ -48,20 +48,25 @@ def test_dup_bands_status_records_and_banded_apply(client, db, fake):
                             provider, model, prompt_version, data)
                             VALUES ('dup', %s, %s, %s, NULL, 0.95, 'test', 'p', 'm', %s, %s)""",
                          (key, rec, dec, ai_judge.prompt_version("dup"), Jsonb({"cat": dec, "basis": "title_abstract"})))
+    with db.connect() as conn:
+        band = {(p["record_a"], p["record_b"]): p["band"] for p in db._suggestion_pairs(conn)}
+    b1, b2 = band[(ids[0], ids[1])], band[(ids[2], ids[3])]
     st = client.get("/api/ai/judge/dup/status").json()
-    assert st["bands"]["b100"]["total"] == 1 and st["bands"]["b100"]["decisions"]["same"] == {"n": 1, "high": 1}
-    assert st["bands"]["le95"]["decisions"]["different"]["n"] == 1 and st["bands"]["gt95"]["total"] == 0
-    recs = client.get("/api/ai/judge/dup/records", params={"band": "b100"}).json()
+    assert sum(b["total"] for b in st["bands"].values()) == 2
+    assert st["bands"][b1]["decisions"]["same"] == {"n": 1, "high": 1}
+    assert st["bands"][b2]["decisions"]["different"]["n"] == 1
+    recs = client.get("/api/ai/judge/dup/records", params={"band": b1, "cat": "same"}).json()
     assert recs["total"] == 1 and len(recs["items"][0]["records"]) == 2
     assert recs["items"][0]["judgment"]["decision"] == "same"
-    # bant süzgeciyle uygulama: b100 bandında "different" önerisi yok (404); "same" kayıtları tek esere bağlar
-    assert client.post("/api/ai/judge/dup/apply", json={"decision": "different", "band": "b100"}).status_code == 404
-    r = client.post("/api/ai/judge/dup/apply", json={"decision": "same", "band": "b100", "min_confidence": 0.9}).json()
+    # bant süzgeciyle uygulama: bantta olmayan öneri uygulanmaz; "same" kayıtları tek esere bağlar
+    other = next(b for b in ("high", "mid", "low") if b not in (b1, b2))
+    assert client.post("/api/ai/judge/dup/apply", json={"decision": "same", "band": other}).status_code == 404
+    r = client.post("/api/ai/judge/dup/apply", json={"decision": "same", "band": b1, "min_confidence": 0.9}).json()
     assert r["changed"] == 1
     with db.connect() as conn:
         w = [x["work_id"] for x in conn.execute("SELECT work_id FROM records WHERE id = ANY(%s)", ([ids[0], ids[1]],))]
     assert w[0] == w[1]
-    r = client.post("/api/ai/judge/dup/apply", json={"decision": "different", "band": "le95"}).json()
+    r = client.post("/api/ai/judge/dup/apply", json={"decision": "different", "band": b2}).json()
     assert r["changed"] == 1
 
 
@@ -91,7 +96,8 @@ def test_dup_candidates_scoped_to_research_pool(client, db, fake):
         keys = api_ai_judge.candidates(conn, "dup", pid)
     assert keys == [f"{ids[2]}-{ids[3]}"]
     st = client.get(f"/api/ai/judge/dup/status", params={"research_id": pid}).json()
-    assert st["candidates"] == 1 and st["bands"]["le95"]["total"] == 1 and st["bands"]["b100"]["total"] == 0
+    # 4.3.1: araştırmada yapay zekâya yalnızca orta bant sorulur
+    assert st["candidates"] == 1 and st["bands"]["mid"]["total"] == 1 and st["bands"]["high"]["total"] == 0
 
 
 def test_dup_prompt_includes_issue_and_identifiers():

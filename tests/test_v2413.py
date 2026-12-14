@@ -149,8 +149,9 @@ def test_keyword_screen_classes_leak_and_checkpoint(client, db, fake):
     assert p["topic_reasons"] == {"topic_nomatch": 2, "topic_sparse": 1, "topic_exclude": 1}
     # kullanıcı kararı: dışlananı dahil et → sayılar güncellenir; sonraki tamamlanmış adım güncellenmeli olur
     from helpers import skip_topic_ai
-    for step, sub in (("dedup", "duplicates"), ("relations", "relations"), ("language", "lang")):   # k–m atlanır
-        assert _put(client, pid, step, {"skipped": [sub]}).status_code == 200
+    import research
+    for step, subs in (("dedup", research.STEP_SUBS["dedup"]), ("relations", ["relations"]), ("language", ["lang"])):   # k–m atlanır
+        assert _put(client, pid, step, {"skipped": subs}).status_code == 200
     skip_topic_ai(client, pid)                                            # 3.1.12 n. Konu benzerliği
     _put(client, pid, "edit", {})
     rid = next(x["record_id"] for x in client.get(f"/api/research/{pid}/decisions",

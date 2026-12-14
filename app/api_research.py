@@ -10,7 +10,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
@@ -477,6 +477,8 @@ def save_step(pid: int, step: str, body: StepIn):
                 ctx = _prep_ctx(conn, pid, step=step)
             elif step == "edit":
                 ctx = {"metrics": _prep_metrics(conn, pid)}
+                if body.complete:   # 4.3.2 (B10) havuzun son hâli: değiştiyse yeni sürüm
+                    ctx["pool_version"] = pool_freeze(conn, pid)
             elif step in research.STAGE_OF_STEP and step not in research.AUTO_STAGES.values():
                 ctx = _stage_ctx(conn, pid, step)
             elif step == "prisma":
@@ -498,8 +500,15 @@ def save_step(pid: int, step: str, body: StepIn):
                 res = research.save(p, rows, step, data, body.complete, ctx)
             except research.StepError as e:
                 raise HTTPException(e.status, str(e))
+            if step == "search" and _incremental_search(rows, res["data"]):
+                # 4.3.4 artımlı işleme: yalnızca arama eklendi; g. yeniden birleştirilir, sonraki adımlar geçerli kalır
+                # (yeni eserler geride kaldıkları adımlardan "Yeni eserleri işle" ile geçer)
+                res["stale"] = [k for k in res["stale"] if k == "merge"]
             if step == "merge" and body.complete:
-                _write_works(conn, pid, rows, final)
+                written = _write_works(conn, pid, rows, final)
+                if res["stale"] and not written["removed"] and _chain_started(rows):
+                    res["stale"] = []
+                    _event(conn, pid, step, "incremental", written)
             if step == "filter" and body.complete:
                 # kontrol noktası: önceki onayla çıkarılanlar geri alınır, kararlar yazılır, dışlananlar çalışma
                 # tablosundan çıkarılır (geri getirme: kullanıcının "dahil" kararı)
@@ -518,11 +527,15 @@ def save_step(pid: int, step: str, body: StepIn):
                                                for rid in kw["gold_keep"]], "update")
                 _write_stage(conn, pid, "topic", kw["auto"])
                 res["data"]["checkpoint"] = {"removed": _checkpoint_remove(conn, pid, step)}
-            if step == "topic_ai" and body.complete:   # onaylanan eşikle (atlanırsa otomatik karar yok)
+            if step == "topic_ai" and body.complete:   # onaylanan eşikle (atlanırsa otomatik karar yok); kontrol noktası B
+                _checkpoint_restore(conn, pid, step)
                 if not res["data"].get("skipped") and ctx.get("gold_keep"):   # 4.2.3 eşiğin altındaki altın set eserleri
                     db.insert_decisions(conn, [(pid, rid, "sim", "include", "user", True, "Gold set: kept below the similarity threshold")
                                                for rid in ctx["gold_keep"]], "update")
                 _write_stage(conn, pid, "sim", [] if res["data"].get("skipped") else ctx["auto"])
+                res["data"]["checkpoint"] = {"removed": _checkpoint_remove(conn, pid, step)}
+            if body.complete and step in research.CHAIN:   # 4.3.4 eserlerin geçtiği adım (artımlı işleme)
+                progress_advance(conn, pid, research.view(p, rows), step)
             if body.complete and research.STEP_KEYS.index(step) >= research.STEP_KEYS.index("merge"):
                 # 4.1.0 adımın anlık PRISMA istatistiği (v4 tasarımı §4): adım yeniden tamamlanınca yenilenir, eskisi olay
                 # geçmişinde ("completed") kalır
@@ -552,31 +565,80 @@ def save_step(pid: int, step: str, body: StepIn):
     return {**_db_call(_detail, pid), "stale": res["stale"]}
 
 
-def _write_works(conn, pid: int, rows: dict, counts: dict) -> None:
+def _write_works(conn, pid: int, rows: dict, counts: dict) -> dict:
     """Birleştirmenin sonucu: eser başına temsilci kayıt (bağlı kümelerdeki en küçük kimlikli kayıt). maskelerle
-    tek sorguda, veritabanında (counts["_sql"]); çok kümede eski yol (counts["_final"])."""
+    tek sorguda, veritabanında (counts["_sql"]); çok kümede eski yol (counts["_final"]). 4.3.4: farkla yazılır (önce
+    yeniler eklenir, sonra artık olmayanlar silinir): havuzda kalan eserin satırı ve geçtiği adım (step_done) korunur.
+    Dönüş: {added, removed} (araştırmaya giren / araştırmadan çıkan eser sayısı)."""
+    db.apply_tuning(conn)
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS _rw (rid BIGINT PRIMARY KEY) ON COMMIT DROP")
+    conn.execute("DELETE FROM _rw")
     if "_sql" in counts:
         infos, keys = counts["_sql"]
         mk = counts["_masks"]
         cte, params = _sets_cte(infos, keys)
-        db.apply_tuning(conn)
-        conn.execute("DELETE FROM research_records WHERE project_id = %s", (pid,))
         conn.execute("SET LOCAL work_mem = '128MB'")
         conn.execute(f"""WITH {cte}, wm AS (SELECT w, bit_or(b) AS m, min(rid) AS rid FROM s WHERE w IS NOT NULL GROUP BY w)
-            INSERT INTO research_records (project_id, record_id)
-            SELECT %s, rid FROM wm WHERE (m & %s) <> 0 AND (m & %s) = %s AND (m & %s) = 0""",
-                     params + [pid, mk["U"], mk["I"], mk["I"], mk["E"]])
+            INSERT INTO _rw (rid) SELECT DISTINCT rid FROM wm WHERE (m & %s) <> 0 AND (m & %s) = %s AND (m & %s) = 0""",
+                     params + [mk["U"], mk["I"], mk["I"], mk["E"]])
+    else:
+        final = counts["_final"]
+        reps: dict[int, int] = {}
+        infos = _infos(conn, _linked(rows))
+        for info in infos.values():
+            for rid, w, _ in _rows(conn, info):
+                if w in final and (w not in reps or rid < reps[w]):
+                    reps[w] = rid
+        conn.execute("INSERT INTO _rw (rid) SELECT unnest(%s::bigint[])", (sorted(reps.values()),))
+    conn.execute("ANALYZE _rw")
+    old = conn.execute("SELECT count(*) AS n FROM research_pool WHERE project_id = %s", (pid,)).fetchone()["n"]
+    conn.execute("""INSERT INTO research_records (project_id, record_id)
+                    SELECT %s, rid FROM _rw WHERE NOT EXISTS (SELECT 1 FROM research_records rr
+                                                              WHERE rr.project_id = %s AND rr.record_id = _rw.rid)""",
+                 (pid, pid))
+    mid = conn.execute("SELECT count(*) AS n FROM research_pool WHERE project_id = %s", (pid,)).fetchone()["n"]
+    conn.execute("""DELETE FROM research_records rr WHERE rr.project_id = %s
+                    AND NOT EXISTS (SELECT 1 FROM _rw WHERE _rw.rid = rr.record_id)""", (pid,))
+    new = conn.execute("SELECT count(*) AS n FROM research_pool WHERE project_id = %s", (pid,)).fetchone()["n"]
+    return {"added": mid - old, "removed": mid - new}
+
+
+def _incremental_search(rows: dict, data: dict) -> bool:
+    """f. adımında yalnızca arama eklendiyse (önceki kaynakların hepsi duruyor) ve hazırlık adımlarına başlandıysa."""
+    old = ((rows.get("search") or {}).get("data") or {}).get("sources") or []
+    new = data.get("sources") if isinstance(data.get("sources"), list) else []
+    key = lambda x: json.dumps(x, sort_keys=True)   # noqa: E731
+    return bool(old) and _chain_started(rows) and {key(x) for x in old} <= {key(x) for x in new}
+
+
+def _chain_started(rows: dict) -> bool:
+    return any((rows.get(k) or {}).get("state") in ("done", "stale") for k in research.CHAIN)
+
+
+CHAIN_ARR = "%(chain)s::text[]"
+
+
+def progress_ensure(conn, pid: int, steps: list[dict]) -> None:
+    """4.3.4'ten önce ilerlemiş araştırmalar (ya da yedekten dönen havuz): hiçbir eserde step_done yoksa havuzdaki
+    eserler kesintisiz tamamlanmış son adımı geçmiş sayılır."""
+    last = research.chain_last(steps)
+    if not last:
         return
-    final = counts["_final"]
-    rep: dict[int, int] = {}
-    infos = _infos(conn, _linked(rows))
-    for info in infos.values():
-        for rid, w, _ in _rows(conn, info):
-            if w in final and (w not in rep or rid < rep[w]):
-                rep[w] = rid
-    conn.execute("DELETE FROM research_records WHERE project_id = %s", (pid,))
-    conn.execute("INSERT INTO research_records (project_id, record_id) SELECT %s, unnest(%s::bigint[])",
-                 (pid, sorted(rep.values())))
+    if conn.execute("SELECT 1 FROM research_pool WHERE project_id = %s AND step_done IS NOT NULL LIMIT 1", (pid,)).fetchone():
+        return
+    conn.execute("UPDATE research_pool SET step_done = %s WHERE project_id = %s AND state = 'in'", (last, pid))
+
+
+def progress_advance(conn, pid: int, steps: list[dict], step: str) -> None:
+    """Adım tamamlandı: zincirde önceki adımı geçmiş (ilk adımda: henüz geçmemiş) havuzdaki eserler bu adımı geçer.
+    Önceki adımı geçmemiş eserler (sonradan eklenenler) geride kalır."""
+    progress_ensure(conn, pid, steps)
+    prev = research.chain_prev(steps, step)
+    pos = lambda k: research.chain_pos(k) + 1   # noqa: E731  (array_position 1'den; boş = 0)
+    conn.execute(f"""UPDATE research_pool SET step_done = %(step)s WHERE project_id = %(pid)s AND state = 'in'
+                     AND COALESCE(array_position({CHAIN_ARR}, step_done), 0) < %(s)s
+                     AND COALESCE(array_position({CHAIN_ARR}, step_done), 0) >= %(p)s""",
+                 {"step": step, "pid": pid, "chain": research.CHAIN, "s": pos(step), "p": pos(prev) if prev else 0})
 
 
 class MergeIn(BaseModel):
@@ -974,6 +1036,40 @@ def _run_sub(pid: int, sub: str, progress, cancelled, state: dict) -> dict:
         status = "done" if job.state == "done" else job.state
         return {"status": status, "fresh": not snap["total"],
                 "summary": f"özeti olmayan {snap['done']}/{snap['total']} eser denendi, {snap['added']} yeni kaynak kaydı"}
+    if sub == "enrich_full":   # 4.3.1 k. (B5): kalan küçük havuzda bütün eksik metadata, ardından tekilleştirme ve h.
+        from api_fulltext import _start_enrich_job
+        if not state.get("enriched"):
+            job = enrich_jobs.get(state.get("job") or "")
+            if not job:
+                job = _start_enrich_job({"research_id": pid, "research_included": True, "_in_preprocess": True})
+                state["job"] = job.id
+            while job.state == "running":
+                snap = job.snapshot()
+                progress(snap.get("current") or "", snap["done"], snap["total"])
+                if cancelled():
+                    job.cancel()
+                time.sleep(1)
+            snap = job.snapshot()
+            if job.state != "done":
+                return {"status": job.state, "fresh": False, "summary": None}
+            state["enriched"] = {"done": snap["done"], "total": snap["total"], "added": snap["added"]}
+        en = state["enriched"]
+        progress("Aynı kimliği taşıyan eserler birleştiriliyor", 0, 0)
+        merged = run_exclusive("Kimlikle tekilleştirme", progress, cancelled, db.reconcile_works)
+        if isinstance(merged, dict):
+            return {"status": "cancelled", "fresh": False, "summary": None}
+        progress("Ön eleme ölçütleri yeni bilgilerle yeniden uygulanıyor", 0, 0)
+        rf = _refilter(pid)
+        result = {**en, "merged": merged, **rf}
+        parts = [f"eksik bilgili {en['done']}/{en['total']} eser denendi, {en['added']} yeni kaynak kaydı",
+                 f"{merged} eser kimlikle birleşti"]
+        if rf.get("skipped"):
+            parts.append("ön eleme yeniden uygulanmadı (h. tamamlanmamış)")
+        else:
+            parts.append(f"ön eleme ölçütlerine yeni bilgilerle uymayan {rf['excluded']} eser havuzdan çıkarıldı"
+                         + (f" (altın setteki {rf['gold_kept']} eser tutuldu)" if rf.get("gold_kept") else ""))
+        return {"status": "done", "fresh": not en["total"] and not merged and not rf.get("excluded"),
+                "result": result, "summary": "; ".join(parts)}
     if sub == "dedup_ids":   # 4.1.2 aynı kimliği (DOI, PMID, PMCID…) taşıyıp ayrı kalan eserler birleşir
         progress("Aynı kimliği taşıyan eserler birleştiriliyor", 0, 0)
         before = db.pool_count(pid)
@@ -1024,7 +1120,20 @@ def _run_sub(pid: int, sub: str, progress, cancelled, state: dict) -> dict:
     # 3.1.4: tarama her zaman yalnızca araştırmanın havuzunda (dışlanmamış eserler, iki taraf da havuzda); eskiden
     # kütüphane daha önce tam taranmışsa son taramadan sonra eklenen tüm kayıtlar tüm kütüphaneyle taranıyordu
     r, parts = {}, []
-    if sub == "duplicates":
+    if sub == "preprints":   # 4.3.1 k. (B6): ön baskı ↔ yayımlanmış sürüm (l.'den taşındı)
+        if not fresh:
+            r = run_exclusive(GRAPH_TASKS["relations"], progress, cancelled,
+                              lambda: relations_scan.scan(db, progress, cancelled, research_id=pid,
+                                                          parts=("sources", "preprints")))
+            if r.get("cancelled"):
+                return {"status": "cancelled", "fresh": False, "sig": sig, "summary": None}
+            parts.append(f"havuzdaki {r.get('preprints_scanned', 0)} ön baskı kaydı tarandı: "
+                         f"{r.get('preprints', 0)} aday çift, {r.get('suggested_new', 0)} yeni öneri")
+        result = _auto_relations(pid, progress, group="preprint")
+        parts.append(f"{result['confirmed']} kesin eşleşme onaylandı; yayımlanmış sürümü olan "
+                     f"{result['excluded'].get('preprint_published', 0)} ön baskı havuzdan çıkarıldı; "
+                     f"{result['suggested']} öneri incelemenizi bekliyor")
+    elif sub == "duplicates":
         if not fresh:
             # 3.1.6: kaldığı yerden sürer (yeniden başlatma / çökme sonrası taranmış parçalar yeniden taranmaz)
             r = run_exclusive(GRAPH_TASKS["duplicates"], progress, cancelled,
@@ -1040,50 +1149,88 @@ def _run_sub(pid: int, sub: str, progress, cancelled, state: dict) -> dict:
     else:
         if not fresh:
             r = run_exclusive(GRAPH_TASKS["relations"], progress, cancelled,
-                              lambda: relations_scan.scan(db, progress, cancelled, research_id=pid))
+                              lambda: relations_scan.scan(db, progress, cancelled, research_id=pid,
+                                                          parts=("sources", "notices")))
             if r.get("cancelled"):
                 return {"status": "cancelled", "fresh": False, "sig": sig, "summary": None}
             parts.append(f"havuzdaki {r.get('works', 0)} eser tarandı ({r.get('with_relations', 0)} kaydında kaynak ilişki "
-                         f"bilgisi, {r.get('notices_searched', 0)} bildirim, {r.get('preprints_scanned', 0)} ön baskı): "
+                         f"bilgisi, {r.get('notices_searched', 0)} bildirim): "
                          f"{r.get('confirmed_new', 0)} kaynak ilişkisi, {r.get('suggested_new', 0)} yeni öneri")
-        result = _auto_relations(pid, progress)
+        result = _auto_relations(pid, progress, group="notice")
         parts.append(f"{result['confirmed']} kesin ilişki onaylandı; havuzdan çıkarılan: "
-                     f"{result['excluded'].get('retracted', 0)} geri çekilmiş, "
-                     f"{result['excluded'].get('preprint_published', 0)} yayımlanmış sürümü olan ön baskı; "
-                     f"{result['suggested']} öneri olduğu gibi bırakıldı")
+                     f"{result['excluded'].get('retracted', 0)} geri çekilmiş; "
+                     f"{result['suggested']} öneri (çözülemeyen kalıntı) incelemenizi bekliyor")
     with db.connect() as conn:
         sig = _scope_sig(conn, pid)
     return {"status": "done", "fresh": fresh, "sig": sig, "summary": "; ".join(parts),
             "mode": "research", "result": result}
 
 
-DUP_BANDS = [(0.95, "≥ 0,95"), (0.9, "0,90–0,95"), (0.85, "0,85–0,90"), (0.0, "< 0,85")]
-
-
 def _auto_dedup(pid: int, progress, cancelled) -> dict:
-    """j. adımı: araştırmadaki kesin eşleşen öneri gruplarını otomatik bağlar (aynı eser; Kütüphane'de de geçerli),
-    kalan grupların benzerlik dağılımını döndürür (öneriler olduğu gibi kalır; taramada ayrı eser sayılır)."""
+    """k. adımı: araştırmadaki kesin eşleşen öneri gruplarını otomatik bağlar (aynı eser; Kütüphane'de de geçerli),
+    kalan grupların olasılık bantlarını döndürür (4.3.1, dup_prob; öneriler olduğu gibi kalır, taramada ayrı eser
+    sayılır)."""
     progress("Kesin eşleşenler bağlanıyor", 0, 0)
     r = run_exclusive(GRAPH_TASKS["link_all"], progress, cancelled,
                       lambda: db.link_all_suggestions(True, progress, cancelled, certain_only=True, research_id=pid))
     if r.get("cancelled") and "linked" not in r:
         return {"cancelled": True}
-    groups = db.suggestions(100_000, 0, False, pid)["items"]
-    bands = {label: 0 for _, label in DUP_BANDS}
-    for g in groups:
-        sim = g.get("similarity") or 0
-        bands[next(label for lo, label in DUP_BANDS if sim >= lo)] += 1
-    return {"linked": r.get("linked", 0), "remaining": len(groups), "bands": bands}
+    s = db.suggestions(1, 0, False, pid)
+    return {"linked": r.get("linked", 0), "remaining": s["total"], "bands": s["bands"]}
+
+
+def _refilter(pid: int) -> dict:
+    """4.3.1 k. (B5): tam zenginleştirmeden sonra h. ön elemenin ölçütleri havuzda kalan eserlere yeni bilgilerle
+    yeniden uygulanır. Uymayan eser h.'nin aşamasına (auto) otomatik karar olarak yazılır (h. yeniden yapılırsa aynı
+    sonucu kendisi de verir); kullanıcı kararı korunur, altın setteki eser dışlanmaz. Kontrol noktası yok: eser
+    işaretlenir (havuzda out), fiziksel çıkarma sonraki kontrol noktasında."""
+    with db.connect() as conn:
+        conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
+        _, rows = _load(conn, pid)
+        h = rows.get("filter") or {}
+        if h.get("state") not in ("done", "stale"):
+            return {"skipped": True, "excluded": 0}
+        try:
+            crit = research.screen_criteria((h.get("data") or {}).get("criteria") or {})
+        except research.StepError:
+            return {"skipped": True, "excluded": 0}
+        db.apply_tuning(conn)
+        sc = _screen(conn, pid, rows, crit, keep_gold=True)
+        ex = [(rid, why) for rid, why, out in sc["auto"] if out]
+        reps = [rid for rid, _ in ex]
+        live = {r["id"] for r in conn.execute(
+            """SELECT x.id FROM records x JOIN research_pool p ON p.project_id = %s AND p.work_id = x.work_id
+               AND p.state = 'in' WHERE x.id = ANY(%s)""", (pid, reps))} if reps else set()
+        new = [(pid, rid, "auto", "exclude", why, False, None) for rid, why in ex if rid in live]
+        n = db.insert_decisions(conn, new, "auto")
+        if n:
+            _event(conn, pid, "dedup", "refilter", {"n": n, "reasons": _count_by([w for *_, w, _b, _n in new])})
+    return {"excluded": n, "gold_kept": len(sc.get("gold_keep") or [])}
+
+
+def _count_by(xs) -> dict:
+    out: dict = {}
+    for x in xs:
+        out[x] = out.get(x, 0) + 1
+    return out
 
 
 # kesin ilişki: başlık benzerliğiyle önerilen ilişkilerden çok yüksek benzerlikli olanlar (ön baskıda aynı ilk yazar)
 REL_CERTAIN = 0.95
 
 
-def _auto_relations(pid: int, progress=lambda *a: None) -> dict:
-    """k. adımı: araştırmanın eserlerine dokunan önerilerden kesin olanları onaylar; protokole göre geri çekilmişleri
-    ve yayımlanmış sürümü olan ön baskıları havuzdan çıkarır (research_decisions aşama rel; kullanıcı kararı korunur);
-    diğer öneriler olduğu gibi kalır."""
+def _rel_kinds_sql(group: str | None, alias: str = "rel") -> str:
+    """4.3.1: ilişki grubunun türleri (research.REL_GROUPS: preprint → k., notice → l.); None: hepsi."""
+    if not group:
+        return ""
+    return f" AND {alias}.kind IN (" + ", ".join(f"'{k}'" for k in research.REL_GROUPS[group]) + ")"
+
+
+def _auto_relations(pid: int, progress=lambda *a: None, group: str | None = None) -> dict:
+    """k. (group preprint) / l. (group notice) adımları: araştırmanın eserlerine dokunan, gruptaki önerilerden kesin
+    olanları onaylar; onaylı ilişkilere göre geri çekilmişleri ve yayımlanmış sürümü olan ön baskıları havuzdan çıkarır
+    (research_decisions aşama rel, iki neden birlikte yazılır: rel aşamasının tek yazanı; kullanıcı kararı korunur);
+    diğer öneriler olduğu gibi kalır. suggested: gruptaki bekleyen öneriler."""
     with db.connect() as conn:
         conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
         _, rows = _load(conn, pid)
@@ -1092,7 +1239,7 @@ def _auto_relations(pid: int, progress=lambda *a: None) -> dict:
         confirmed = conn.execute(f"""WITH {WORKS_CTE}, {REL_POOL_CTE}
             UPDATE relations rel SET status = 'confirmed', updated_at = now()
             WHERE rel.status = 'suggested' AND rel.id IN (SELECT id FROM rel_ids)
-              AND COALESCE(rel.score, 0) >= %s
+              AND COALESCE(rel.score, 0) >= %s {_rel_kinds_sql(group)}
               AND (rel.kind <> 'preprint' OR COALESCE((rel.evidence->>'same_author')::boolean, false))""",
                                  (pid, REL_CERTAIN)).rowcount
         reasons = []
@@ -1118,7 +1265,7 @@ def _auto_relations(pid: int, progress=lambda *a: None) -> dict:
                                         WHERE d.project_id = %s AND d.stage = 'rel')
                 GROUP BY x.work_id ON CONFLICT DO NOTHING""", (pid, why, pid, pid, pid)).rowcount
         progress("İlişkiler sayılıyor", 0, 0)
-        suggested = _relation_counts(conn, pid).get("suggested", 0)
+        suggested = _relation_counts(conn, pid, group).get("suggested", 0)
     return {"confirmed": confirmed, "excluded": excluded, "suggested": suggested}
 
 
@@ -1198,18 +1345,19 @@ REL_IN_RESEARCH = f"""WITH {WORKS_CTE}, {REL_POOL_CTE}
       AND (ea.work_id IS NULL OR la.work_id IS NULL OR ea.work_id <> la.work_id) {{extra}}"""
 
 
-def _relation_counts(conn, pid: int) -> dict:
-    rows = conn.execute(REL_IN_RESEARCH.format(cols="rel.status, count(*) AS n", extra="GROUP BY rel.status"),
-                        (pid,)).fetchall()
+def _relation_counts(conn, pid: int, group: str | None = None) -> dict:
+    rows = conn.execute(REL_IN_RESEARCH.format(cols="rel.status, count(*) AS n",
+                                               extra=_rel_kinds_sql(group) + " GROUP BY rel.status"), (pid,)).fetchall()
     return {r["status"]: r["n"] for r in rows}
 
 
 @router.get("/api/research/{pid}/relations")
 def research_relations(pid: int, status: str = "suggested", page: int = Query(1, ge=1),
-                       page_size: int = Query(20, ge=1, le=100)):
+                       page_size: int = Query(20, ge=1, le=100), group: Literal["preprint", "notice"] | None = None):
     """Araştırmanın eserlerine dokunan yayın ilişkileri (ön baskı ↔ yayımlanmış, geri çekme / düzeltme bildirimi…);
     iki tarafı aynı esere bağlanmış olanlar sayılmaz. 4.1.9: eser başına (aynı iki eser ve tür tek satır; ids o çiftin
-    bütün kayıt ilişkileri: bir bildirimin PubMed, OpenAlex, Europe PMC kayıtları ayrı satır olmasın)."""
+    bütün kayıt ilişkileri: bir bildirimin PubMed, OpenAlex, Europe PMC kayıtları ayrı satır olmasın). group (4.3.1):
+    preprint (k.) ya da notice (l.)."""
     if status not in ("suggested", "confirmed", "dismissed"):
         raise HTTPException(422, "Bilinmeyen durum.")
 
@@ -1220,7 +1368,7 @@ def research_relations(pid: int, status: str = "suggested", page: int = Query(1,
                 cols="""rel.kind, COALESCE(ea.work_id, -rel.id) AS ew, COALESCE(la.work_id, -rel.id) AS lw,
                         array_agg(rel.id ORDER BY rel.id) AS ids, max(rel.score) AS score, min(rel.id) AS id,
                         min(rel.origin) AS origin, min(ea.id) AS e_id, min(la.id) AS l_id""",
-                extra="AND rel.status = %s GROUP BY 1, 2, 3")
+                extra="AND rel.status = %s" + _rel_kinds_sql(group) + " GROUP BY 1, 2, 3")
             items = [dict(r) for r in conn.execute(
                 f"""SELECT g.*, count(*) OVER () AS total_n, e.title AS e_title, e.year AS e_year, e.source AS e_source, e.doi AS e_doi,
                            e.is_preprint AS e_preprint, l.title AS l_title, l.year AS l_year, l.source AS l_source,
@@ -1239,7 +1387,7 @@ def research_relations(pid: int, status: str = "suggested", page: int = Query(1,
 
 
 @router.post("/api/research/{pid}/relations/auto")
-def research_relations_auto(pid: int):
+def research_relations_auto(pid: int, group: Literal["preprint", "notice"] | None = None):
     """k. adımında yapay zekâ önerileri uygulandıktan sonra: onaylanan ilişkilere göre geri çekilmişler ve
     yayımlanmış sürümü olan ön baskılar havuzdan yeniden çıkarılır (_auto_relations). Havuz değiştiyse k'den sonraki
     tamamlanmış adımlar güncellenmeli olur."""
@@ -1251,15 +1399,16 @@ def research_relations_auto(pid: int):
         with db.connect() as conn:
             _load(conn, pid)
             before = count(conn)
-        result = _auto_relations(pid)
+        result = _auto_relations(pid, group=group)
+        step = "dedup" if group == "preprint" else "relations"
         with db.connect() as conn:
             conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
             _, rows = _load(conn, pid)
             after = count(conn)
             stale = []
             if after != before:
-                stale = _stale_after(conn, pid, rows, "relations")
-                _event(conn, pid, "relations", "relations_ai", {"before": before, "after": after})
+                stale = _stale_after(conn, pid, rows, step)
+                _event(conn, pid, step, "relations_ai", {"before": before, "after": after})
                 conn.execute("UPDATE research_projects SET updated_at = now() WHERE id = %s", (pid,))
         return {**result, "excluded_before": before, "excluded_after": after, "stale": stale}
     return _db_call(run)
@@ -1269,6 +1418,7 @@ class RelationActionsIn(BaseModel):
     action: str = Field(pattern="^(confirm|dismiss)$")
     ids: list[int] = Field(default_factory=list, max_length=5000)
     all: bool = False   # araştırmanın bütün ilişki önerileri (ids yok sayılır)
+    group: Literal["preprint", "notice"] | None = None   # 4.3.1: k. ön baskı / l. bildirim önerileri
 
 
 @router.post("/api/research/{pid}/relations/actions")
@@ -1283,19 +1433,20 @@ def research_relation_actions(pid: int, body: RelationActionsIn):
     def run():
         with db.connect() as conn:
             _load(conn, pid)
-            scope = [r["id"] for r in conn.execute(REL_IN_RESEARCH.format(cols="rel.id", extra="AND rel.status = 'suggested'"),
-                                                   (pid,))]
+            scope = [r["id"] for r in conn.execute(REL_IN_RESEARCH.format(
+                cols="rel.id", extra="AND rel.status = 'suggested'" + _rel_kinds_sql(body.group)), (pid,))]
             want = scope if body.all else sorted(set(scope) & set(body.ids))
             n = conn.execute("UPDATE relations SET status = %s, updated_at = now() WHERE id = ANY(%s) AND status = 'suggested'",
                              (status, want)).rowcount if want else 0
             if n:
-                _event(conn, pid, "relations", f"relations_{body.action}", {"n": n, "all": body.all, "ids": want[:50]})
+                _event(conn, pid, "dedup" if body.group == "preprint" else "relations", f"relations_{body.action}",
+                       {"n": n, "all": body.all, "ids": want[:50]})
         return n
     changed = _db_call(run)
     log_event("events", f"relations_research_{body.action}",
               f"Araştırma #{pid}: {changed} ilişki önerisi {'onaylandı' if body.action == 'confirm' else 'reddedildi'}",
               {"research_id": pid, "count": changed, "all": body.all})
-    return {"changed": changed, **(research_relations_auto(pid) if changed else {})}
+    return {"changed": changed, **(research_relations_auto(pid, body.group) if changed else {})}
 
 
 # --- h. ön eleme (B2, kontrol noktası) -----------------------------------------------------------------------------
@@ -1366,7 +1517,7 @@ def relabel_preprint_reasons() -> int:
     return n
 
 
-def _screen(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = False) -> dict:
+def _screen(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = False, only: list[int] | None = None) -> dict:
     """Ön eleme: eser başına neden (research.screen_work, tek kural) ve kullanıcının kararları (by_user) ile sayılar.
     keep_gold: altın setteki eserler elenecek olsa da havuzda tutulur (tamamlarken kullanıcı kararı olarak yazılır).
     Dönüş: counts, auto [(temsilci, neden, dışlansın mı)], samples {neden: [temsilci]}, gold_keep [temsilci]."""
@@ -1389,7 +1540,7 @@ def _screen(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = False) -> 
                 relx AS (SELECT DISTINCT dx.work_id FROM research_decisions d JOIN records dx ON dx.id = d.record_id
                          WHERE d.project_id = %s AND d.stage = 'rel' AND d.decision = 'exclude'),
                 pool AS MATERIALIZED (SELECT rep.* FROM rep LEFT JOIN relx ON relx.work_id = rep.work_id
-                                      WHERE relx.work_id IS NULL),
+                                      WHERE relx.work_id IS NULL AND (%s::bigint[] IS NULL OR rep.work_id = ANY(%s))),
                 retr AS MATERIALIZED (SELECT earlier_id AS id FROM relations WHERE kind = 'retraction' AND status = 'confirmed'),
                 ed AS MATERIALIZED (SELECT record_id, max(value #>> '{{}}') FILTER (WHERE field = 'year') AS y,
                                            max(value #>> '{{}}') FILTER (WHERE field = 'language') AS l,
@@ -1412,7 +1563,7 @@ def _screen(conn, pid: int, rows: dict, crit: dict, keep_gold: bool = False) -> 
             LEFT JOIN ed ON ed.record_id = x.id
             LEFT JOIN srcl ON srcl.id = x.id
             LEFT JOIN record_annotations la ON la.record_id = x.id AND la.kind = 'lang'
-            GROUP BY pool.work_id, pool.rep""", (pid, pid))]
+            GROUP BY pool.work_id, pool.rep""", (pid, pid, only, only))]
     user = {r["work_id"]: r for r in conn.execute(
         """SELECT x.work_id, d.decision, d.reason FROM research_decisions d JOIN records x ON x.id = d.record_id
            WHERE d.project_id = %s AND d.stage = 'auto' AND d.by_user""", (pid,))}
@@ -1465,7 +1616,7 @@ def _norm_langs(values) -> list[str]:
     return sorted({c for c in (lang.normalize(v[4:] if v.startswith("src:") else v) for v in values or [] if v) if c})
 
 
-def _lang_stage(conn, pid: int, rows: dict) -> dict:
+def _lang_stage(conn, pid: int, rows: dict, only: set[int] | None = None) -> dict:
     """m. Dil tespiti (yalnızca İngilizce) — havuzda kalan eserler. Dili kesin bilinen (elle
     düzeltilen / seçilen ya da kaynağın bildirdiği) eser buna göre kalır ya da dışlanır (i'de dil ölçütü kapatıldıysa
     kaynağa göre burada dışlanır; onay gerekmez). Kaynakta dili olmayan eserler fastText ve yapay zekâ önerisiyle
@@ -1487,6 +1638,8 @@ def _lang_stage(conn, pid: int, rows: dict) -> dict:
         return {w: sorted(v) for w, v in g.items()}
 
     cand = conn.execute(f"WITH {_rep_cte('lang')} SELECT work_id, rid FROM cand ORDER BY rid", (pid, pid)).fetchall()
+    if only is not None:   # 4.3.4 artımlı işleme: yalnızca yeni eserler
+        cand = [r for r in cand if r["work_id"] in only]
     explicit = groups(f"""SELECT x.work_id, CASE WHEN COALESCE({ev}, '') <> '' THEN {ev} WHEN la.label = 'manual' THEN la.value END AS v
         FROM records x LEFT JOIN record_annotations la ON la.record_id = x.id AND la.kind = 'lang'
         WHERE x.id IN (SELECT record_id FROM record_edits WHERE field = 'language'
@@ -1626,19 +1779,76 @@ def _checkpoint_restore(conn, pid: int, step: str) -> int:
         "DELETE FROM research_removed WHERE project_id = %s AND step = %s RETURNING work_id", (pid, step))]
     if works:
         conn.execute("SELECT pool_refresh(%s, %s::bigint[])", (pid, works))
+        _progress_restored(conn, pid, step, works)
     return len(works)
 
 
-def _checkpoint_remove(conn, pid: int, step: str) -> int:
+def _progress_restored(conn, pid: int, step: str, works: list[int]) -> None:
+    """4.3.4 kontrol noktasında çıkarılıp havuza dönen eserler (satırları yeniden oluştu): o noktadan önceki adımı
+    geçmiş sayılır."""
+    i = research.chain_pos(step)
+    if works and i > 0:
+        conn.execute("UPDATE research_pool SET step_done = %s WHERE project_id = %s AND work_id = ANY(%s) AND step_done IS NULL",
+                     (research.CHAIN[i - 1], pid, works))
+
+
+def _checkpoint_remove(conn, pid: int, step: str, works: list[int] | None = None) -> int:
     """Kontrol noktasında onaylanan dışlamalar: research_pool'da "out" olan eserler research_removed'a taşınır
-    (aşama ve neden PRISMA için saklanır; karar günlüğü değişmez)."""
+    (aşama ve neden PRISMA için saklanır; karar günlüğü değişmez). works (4.3.4 artımlı işleme): yalnızca bu eserler."""
     return conn.execute(
         """WITH m AS (INSERT INTO research_removed (project_id, work_id, step, stage, reason)
                       SELECT project_id, work_id, %s, stage, reason FROM research_pool
-                      WHERE project_id = %s AND state = 'out'
+                      WHERE project_id = %s AND state = 'out' AND (%s::bigint[] IS NULL OR work_id = ANY(%s))
                       ON CONFLICT (project_id, work_id) DO NOTHING RETURNING work_id)
            DELETE FROM research_pool p USING m WHERE p.project_id = %s AND p.work_id = m.work_id""",
-        (step, pid, pid)).rowcount
+        (step, pid, works, works, pid)).rowcount
+
+
+def pool_freeze(conn, pid: int) -> dict:
+    """4.3.2 (B10, v4 tasarımı §2) havuzun son hâli: o. adımı tamamlanınca havuzdaki eserler tarihli sürüm olarak
+    saklanır (research_pool_versions). Havuz son sürümden beri değişmediyse yeni sürüm açılmaz. Dönüş: {version, at,
+    works, added, removed} (added / removed: önceki sürüme göre)."""
+    works = [r["work_id"] for r in conn.execute(
+        "SELECT work_id FROM research_pool WHERE project_id = %s AND state = 'in' ORDER BY work_id", (pid,))]
+    last = conn.execute("""SELECT version, created_at, work_ids FROM research_pool_versions WHERE project_id = %s
+                           ORDER BY version DESC LIMIT 1""", (pid,)).fetchone()
+    if last and list(last["work_ids"]) == works:
+        return {"version": last["version"], "at": last["created_at"].isoformat(timespec="seconds"), "works": len(works),
+                "added": 0, "removed": 0, "new": False}
+    prev = set(last["work_ids"]) if last else set()
+    cur = set(works)
+    v = (last["version"] + 1) if last else 1
+    r = conn.execute("""INSERT INTO research_pool_versions (project_id, version, works, work_ids, prisma)
+                        VALUES (%s, %s, %s, %s, %s) RETURNING created_at""",
+                     (pid, v, len(works), works, Jsonb(prisma_snapshot(conn, pid)))).fetchone()
+    out = {"version": v, "at": r["created_at"].isoformat(timespec="seconds"), "works": len(works),
+           "added": len(cur - prev) if last else 0, "removed": len(prev - cur), "new": True}
+    _event(conn, pid, "edit", "pool_version", out)
+    return out
+
+
+def pool_versions(conn, pid: int) -> dict:
+    """Havuzun sürümleri (yeniden eskiye) ve güncel havuzun son sürümden farkı."""
+    rows = conn.execute("""SELECT version, created_at, works, work_ids FROM research_pool_versions WHERE project_id = %s
+                           ORDER BY version DESC""", (pid,)).fetchall()
+    cur = {r["work_id"] for r in conn.execute(
+        "SELECT work_id FROM research_pool WHERE project_id = %s AND state = 'in'", (pid,))}
+    diff = None
+    if rows:
+        last = set(rows[0]["work_ids"])
+        diff = {"added": len(cur - last), "removed": len(last - cur)}
+    return {"versions": [{"version": r["version"], "at": r["created_at"].isoformat(timespec="seconds"), "works": r["works"]}
+                         for r in rows], "current": len(cur), "diff": diff}
+
+
+@router.get("/api/research/{pid}/pool/versions")
+def research_pool_versions(pid: int):
+    """4.3.2 havuzun dondurulmuş sürümleri (o. adımı) ve güncel havuzun farkı (p. adımı bunu gösterir)."""
+    def run():
+        with db.connect() as conn:
+            _load(conn, pid)
+            return pool_versions(conn, pid)
+    return _db_call(run)
 
 
 def _stale_after(conn, pid: int, rows: dict, step: str) -> list[str]:
@@ -1910,7 +2120,8 @@ def _kw_sig(crit: dict) -> str:
     return hashlib.sha1(json.dumps(crit, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _kw_screen(conn, pid: int, crit: dict, keep_gold: bool = False) -> dict:
+def _kw_screen(conn, pid: int, crit: dict, keep_gold: bool = False, only: set[int] | None = None,
+               cut: float | None = None) -> dict:
     """j. anahtar kelime taraması (v4 tasarımı §3 B4): her kavram grubunun terimleri başlıkta (A) ve anahtar kelime /
     özette (B, C) ayrı aranır, eser research.keyword_class ile sınıflanır; hariç tutma sorgusu ve derleme işaretleri
     havuzda kalanlara uygulanır. Kullanıcının kararları (yapay zekâ önerisinden uygulananlar dahil) önce gelir.
@@ -1920,6 +2131,8 @@ def _kw_screen(conn, pid: int, crit: dict, keep_gold: bool = False) -> dict:
     Bilgisiz sıralaması (4.1.5): puanı en benzer dilimde (research.sparse_cut) olan Bilgisiz eser havuzda kalır ve
     yapay zekâ bandına girer; puanı olmayan eleme adayı kalır (tamamlamak için sıralama tamamlanmalı)."""
     pool = _topic_pool(conn, pid)
+    if only is not None:   # 4.3.4 artımlı işleme: yalnızca yeni eserler; Bilgisiz sıralamasının sınırı adımdaki (cut)
+        pool = {w: v for w, v in pool.items() if w in only}
     universe = frozenset(pool)
     leaf = _leaf_sig(conn)
     db.apply_tuning(conn)
@@ -1950,7 +2163,8 @@ def _kw_screen(conn, pid: int, crit: dict, keep_gold: bool = False) -> dict:
             "SELECT work_id, score FROM research_kw_scores WHERE project_id = %s AND model = %s AND qhash = %s",
             (pid, crit["rank"]["model"], crit["rank"]["qhash"]))}
         got = [scores[w] for w in sparse if w in scores]
-        cut = research.sparse_cut(got, crit["sparse_top"])
+        if only is None or cut is None:
+            cut = research.sparse_cut(got, crit["sparse_top"])
         top = 0
         if cut is not None:
             for w in sparse:
@@ -2804,9 +3018,11 @@ def stage_summary(pid: int, stage: str):
 
 @router.get("/api/research/{pid}/screen/{stage}/items")
 def stage_items(pid: int, stage: str, filter: str = "undecided", page: int = Query(1, ge=1),
-                page_size: int = Query(20, ge=1, le=100), q: str | None = None):
+                page_size: int = Query(20, ge=1, le=100), q: str | None = None,
+                order: str = Query("id", pattern="^(id|active)$")):
     """Aşamanın eserleri (temsilci kayıt: başlık, yazarlar, özet, dergi…; elle düzeltmeler uygulanmaz, özet eserin en
-    uzun özetidir). filter: undecided | include | exclude | maybe | all; retrieval için missing | fulltext | not_retrieved."""
+    uzun özetidir). filter: undecided | include | exclude | maybe | all; retrieval için missing | fulltext | not_retrieved.
+    4.3.3 order=active (p., karar bekleyenler): aktif öğrenme sırası (api_active.ranking; en olası ilgili önce)."""
     if stage not in SCREEN_STAGES:
         raise HTTPException(404, "Bilinmeyen aşama.")
 
@@ -2825,10 +3041,31 @@ def stage_items(pid: int, stage: str, filter: str = "undecided", page: int = Que
             cond = (f"({cond}) AND EXISTS (SELECT 1 FROM records r0 WHERE r0.id = cand.rid "
                     "AND (r0.title ILIKE %s OR lower(r0.doi) = lower(%s)))")
             params += [f"%{q.strip()}%", q.strip()]
+        active = stage == "ta" and order == "active" and filter == "undecided" and not (q or "").strip()
         with db.connect() as conn:
             _load(conn, pid)
+            if active:
+                import api_active
+                rk = api_active.ranking(conn, pid)
+                ids = rk["order"][(page - 1) * page_size: page * page_size]
+                prob = {w: p for w, _, p in ids}
+                rows = _items_rows(conn, pid, stage, cte, j, f"({cond}) AND cand.work_id = ANY(%s)",
+                                   params + [[w for w, _, _ in ids]], len(ids), 0)
+                pos = {w: i for i, (w, _, _) in enumerate(ids)}
+                rows.sort(key=lambda x: pos.get(x["work_id"], 1e9))
+                for x in rows:
+                    x["al_prob"] = prob.get(x["work_id"])
+                return {"total": len(rk["order"]), "items": rows, "page": page, "page_size": page_size, "order": "active",
+                        "mode": rk["mode"]}
             total = conn.execute(f"WITH {cte} SELECT count(*) AS n FROM {j} WHERE {cond}", params).fetchone()["n"]
-            rows = [dict(r) for r in conn.execute(
+            rows = _items_rows(conn, pid, stage, cte, j, cond, params, page_size, (page - 1) * page_size)
+        return {"total": total, "items": rows, "page": page, "page_size": page_size}
+    return _db_call(run)
+
+
+def _items_rows(conn, pid: int, stage: str, cte: str, j: str, cond: str, params: list, limit: int, offset: int) -> list[dict]:
+    """stage_items'ın satırları (eser sırasıyla)."""
+    return [dict(r) for r in conn.execute(
                 f"""WITH {cte}, pg AS (SELECT cand.*, ds.decision, ds.reason, ds.note FROM {j} WHERE {cond}
                                        ORDER BY cand.work_id LIMIT %s OFFSET %s)
                     SELECT pg.work_id, r.id AS record_id, r.title, r.authors, r.year, r.container, r.doi, r.source,
@@ -2851,9 +3088,7 @@ def stage_items(pid: int, stage: str, filter: str = "undecided", page: int = Que
                            (SELECT array_agg(DISTINCT y.design_label) FROM records y WHERE y.work_id = pg.work_id
                                AND y.design_reliable AND y.design_label IS NOT NULL) AS designs_reliable
                     FROM pg JOIN records r ON r.id = pg.rid ORDER BY pg.work_id""",
-                params + [page_size, (page - 1) * page_size])]
-        return {"total": total, "items": rows, "page": page, "page_size": page_size}
-    return _db_call(run)
+                params + [limit, offset])]
 
 
 class StageDecision(BaseModel):
@@ -2931,6 +3166,7 @@ def _flow_counts(conn, pid: int) -> dict:
                       max(dec.decision) FILTER (WHERE dec.stage = 'topic') AS tp,
                       max(dec.reason) FILTER (WHERE dec.stage = 'topic') AS tpr,
                       max(dec.decision) FILTER (WHERE dec.stage = 'sim') AS sm,
+                      max(dec.reason) FILTER (WHERE dec.stage = 'sim') AS smr,
                       max(dec.decision) FILTER (WHERE dec.stage = 'ta') AS ta, max(dec.reason) FILTER (WHERE dec.stage = 'ta') AS tar,
                       max(dec.decision) FILTER (WHERE dec.stage = 'retrieval') AS rt,
                       max(dec.decision) FILTER (WHERE dec.stage = 'ft') AS ft, max(dec.reason) FILTER (WHERE dec.stage = 'ft') AS ftr,
@@ -2959,6 +3195,7 @@ def _flow_counts(conn, pid: int) -> dict:
                count(*) FILTER (WHERE in_lang AND lg = 'exclude') AS lang_excluded,
                count(*) FILTER (WHERE in_topic AND tp = 'exclude' AND mv IS NULL) AS topic_excluded,
                count(*) FILTER (WHERE in_sim AND sm = 'exclude' AND mv IS NULL) AS sim_excluded,
+               count(*) FILTER (WHERE in_sim AND sm = 'exclude' AND smr = 'sim_ai_design' AND mv IS NULL) AS sim_design_excluded,
                count(*) FILTER (WHERE rl = 'exclude' AND rlr = 'retracted') AS rel_retracted,
                count(*) FILTER (WHERE rl = 'exclude' AND rlr = 'preprint_published') AS rel_preprint,
                count(*) FILTER (WHERE in_ta AND mv IS NULL) AS screened,
@@ -3044,6 +3281,8 @@ def _prisma(conn, pid: int, rows: dict) -> dict:
         # PRISMA "otomatik araçla dışlanan": h. ön eleme + j. anahtar kelime taraması
         "automation_excluded": c["auto_excluded"] + c["topic_excluded"] + c["sim_excluded"], "automation_reasons": reasons_auto,
         "auto_excluded": c["auto_excluded"], "topic_excluded": c["topic_excluded"], "sim_excluded": c["sim_excluded"],
+        # 4.3.2 Tarama kutusunda B9'un iki satırı: konu uygun değil / çalışma tipi uygun değil (YZ destekli)
+        "sim_topic_excluded": c["sim_excluded"] - c["sim_design_excluded"], "sim_design_excluded": c["sim_design_excluded"],
         # PRISMA aşamaları kullanıcının kurallarıyla (research.PRISMA_STAGES): Tanımlama = aramalar, kümelerin
         # birleştirilmesi ve mükerrerlerin çıkarılması; Tarama = başlık / özet ve üst veriyle yapılan bütün elemeler
         # (geri çekilmiş, otomatik eleme ölçütleri, konu taraması ve derlemeler, başlık-özet taraması); Uygunluk = tam
@@ -3226,7 +3465,8 @@ def research_prisma_csv(pid: int):
     rows += [("Tarama", "Taranan kayıtlar", d["records_screened"]),
              ("Tarama", "Dışlanan kayıtlar (toplam)", d["screening_excluded"]),
              ("Tarama", "Anahtar kelime taramasında dışlanan", d["topic_excluded"]),
-             ("Tarama", "Konu benzerliğinde dışlanan (yapay zekâ, onaylı)", d.get("sim_excluded", 0))]
+             ("Tarama", "Konu uygun değil", d.get("sim_topic_excluded", d.get("sim_excluded", 0))),
+             ("Tarama", "Çalışma tipi uygun değil", d.get("sim_design_excluded", 0))]
     rows += [("Tarama", f"Anahtar kelime taraması nedeni: {reasons.get(k, k)}", n) for k, n in d["topic_reasons"].items()]
     rows += [("Tarama", "Başlık ve özet taramasında dışlanan", d["screen_excluded"])]
     rows += [("Tarama", f"Dışlama nedeni: {research.TA_REASONS.get(k, k[5:] if k.startswith('crit:') else k)}", n)
@@ -3362,8 +3602,9 @@ def restart_research(pid: int, body: RestartIn):
             p, _ = _load(conn, pid)
             n = {}
             # 4.1.2 kontrol noktalarında çıkarılanlar çalışma tablosuna döner (kararlar aşağıda silinir)
-            n["removed"] = conn.execute("DELETE FROM research_removed WHERE project_id = %s AND step = ANY(%s)",
-                                        (pid, plan["checkpoints"])).rowcount
+            back = conn.execute("DELETE FROM research_removed WHERE project_id = %s AND step = ANY(%s) RETURNING work_id, step",
+                                (pid, plan["checkpoints"])).fetchall()
+            n["removed"] = len(back)
             n["step_rows"] = conn.execute("DELETE FROM research_steps WHERE project_id = %s AND step = ANY(%s)",
                                       (pid, plan["steps"])).rowcount
             n["decisions"] = conn.execute("DELETE FROM research_decisions WHERE project_id = %s AND stage = ANY(%s)",
@@ -3378,6 +3619,16 @@ def restart_research(pid: int, body: RestartIn):
                                    (pid, plan["ai_stages"])).rowcount
             n["files"] = conn.execute("DELETE FROM research_files WHERE project_id = %s",
                                       (pid,)).rowcount if plan["files"] else 0
+            # 4.3.4 eserlerin geçtiği adım: yeniden başlatılan adımdan önceki adıma döner; kontrol noktasından dönenler
+            # o noktadan önceki adımı geçmiştir
+            for st in {b["step"] for b in back}:
+                _progress_restored(conn, pid, st, [b["work_id"] for b in back if b["step"] == st])
+            first = next((k for k in plan["steps"] if k in research.CHAIN), None)
+            if first:
+                prev = research.chain_prev(research.view(p, _), first) if first != research.CHAIN[0] else None
+                conn.execute(f"""UPDATE research_pool SET step_done = %(prev)s WHERE project_id = %(pid)s
+                                 AND COALESCE(array_position({CHAIN_ARR}, step_done), 0) >= %(f)s""",
+                             {"prev": prev, "pid": pid, "chain": research.CHAIN, "f": research.chain_pos(first) + 1})
             # havuz satırları kararlar ve kayıtlar silinirken tetikleyicilerle güncellendi (research_pool)
             conn.execute("UPDATE research_projects SET updated_at = now() WHERE id = %s", (pid,))
             _event(conn, pid, body.step, "restarted", n)

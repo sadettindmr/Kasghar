@@ -28,8 +28,11 @@ router = APIRouter()
 # yapay zekâ önerisi açık aşamalar → adım (ft: s. tam metin taraması, 4.2.3). topic: j. anahtar kelime taramasının yapay
 # zekâ bandı (adaylar ölçütlerden hesaplanır; açık = kullanıcı kararı olmayan); leak (4.1.5): j. kaçak denetimi
 # örneklemi (ikinci görüş: karar yazılmaz, işaretleri kullanıcı koyar)
-AI_STAGES = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_screen"}
-AI_TASKS = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_leak"}   # görev yönlendirme anahtarı
+# simai (4.3.2): n. konu benzerliğinin eşik bandı (adaylar kaydedilmiş eşiklerden; açık = kullanıcı kararı olmayan;
+# kararlar aşama sim'e yazılır)
+AI_STAGES = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_screen", "simai": "topic_ai"}
+AI_TASKS = {"ta": "ta_screen", "ft": "ft_screen", "topic": "topic_screen", "leak": "topic_leak",   # görev yönlendirme anahtarı
+            "simai": "sim_judge"}
 BATCH_MAX = 10
 FAILS_MAX = 5                            # art arda başarısız istek: görev durur
 
@@ -188,17 +191,30 @@ def _topic_open(conn, pid: int) -> tuple[dict, list[tuple[int, int]]]:
     return crit, (_kw_screen(conn, pid, crit)["band"] if crit["groups"] else [])
 
 
-def _topic_suggestions(conn, pid: int) -> dict[int, dict]:
+def _sim_open(conn, pid: int) -> tuple[dict, list[tuple[int, int]]]:
+    """4.3.2 n. adımının kaydedilmiş ölçütleriyle eşik bandında kullanıcı kararı olmayan eserler [(eser, temsilci)]
+    (eşik ve bant kaydedilmiş olmalı: öneriler kaydedilen ölçütlerle istenir)."""
+    import api_topic_sim
+    _, rows = _load(conn, pid)
+    crit = research.sim_criteria(_step_data(rows, "topic_ai").get("criteria") or {})
+    return crit, api_topic_sim.sim_screen(conn, pid, rows, crit)["band"]
+
+
+def _open_band(conn, pid: int, stage: str):
+    return _topic_open(conn, pid) if stage == "topic" else _sim_open(conn, pid)
+
+
+def _topic_suggestions(conn, pid: int, stage: str = "topic") -> dict[int, dict]:
     return {r["work_id"]: dict(r) for r in conn.execute(
-        """SELECT DISTINCT ON (sx.work_id) sx.work_id, s.decision, s.reason, s.confidence, s.model, s.rationale
+        """SELECT DISTINCT ON (sx.work_id) sx.work_id, s.decision, s.reason, s.confidence, s.model, s.rationale, s.data
            FROM research_ai_suggestions s JOIN records sx ON sx.id = s.record_id
-           WHERE s.project_id = %s AND s.stage = 'topic' ORDER BY sx.work_id, s.created_at DESC""", (pid,))}
+           WHERE s.project_id = %s AND s.stage = %s ORDER BY sx.work_id, s.created_at DESC""", (pid, stage))}
 
 
-def _topic_summary(conn, pid: int) -> dict:
-    """_ai_summary'nin j. karşılığı: açık eserler yapay zekâ bandında kullanıcı kararı olmayanlardır."""
-    _, part = _topic_open(conn, pid)
-    sug = _topic_suggestions(conn, pid)
+def _topic_summary(conn, pid: int, stage: str = "topic") -> dict:
+    """_ai_summary'nin j. (ve 4.3.2 n. eşik bandı) karşılığı: açık eserler bantta kullanıcı kararı olmayanlardır."""
+    _, part = _open_band(conn, pid, stage)
+    sug = _topic_suggestions(conn, pid, stage)
     out = {"suggested": len(sug), "open": {d: 0 for d in ai_tasks.SCREEN_DECISIONS},
            "open_high": {d: 0 for d in ai_tasks.SCREEN_DECISIONS}, "models": sorted({x["model"] for x in sug.values() if x["model"]}),
            "pending": 0, "band": len(part)}
@@ -272,7 +288,7 @@ def ai_screen_status(pid: int, stage: str):
             if hit and hit[0] == sig:
                 return hit[2]
             db.apply_tuning(conn)
-            out = (_topic_summary(conn, pid) if stage == "topic" else _leak_summary(conn, pid) if stage == "leak"
+            out = (_topic_summary(conn, pid, stage) if stage in ("topic", "simai") else _leak_summary(conn, pid) if stage == "leak"
                    else _ai_summary(conn, pid, stage))
             _sum_cache[key] = (sig, time.time(), out)
             return out
@@ -335,9 +351,9 @@ def _queue(conn, pid: int, stage: str, n: int | None) -> list[int]:
         rids = _leak_rids(rows)
         have = _leak_suggestions(conn, pid, rids)
         return [r for r in rids if r not in have]
-    if stage == "topic":
-        sug = _topic_suggestions(conn, pid)
-        rids = [rid for w, rid in sorted(_topic_open(conn, pid)[1]) if w not in sug]
+    if stage in ("topic", "simai"):
+        sug = _topic_suggestions(conn, pid, stage)
+        rids = [rid for w, rid in sorted(_open_band(conn, pid, stage)[1]) if w not in sug]
         return rids[:n] if n else rids
     q = f"WITH {_pending_cte(stage)} SELECT rid FROM pend ORDER BY work_id" + (" LIMIT %s" if n else "")
     return [r["rid"] for r in conn.execute(q, (pid, pid, pid, *([n] if n else [])))]
@@ -359,7 +375,8 @@ def ai_screen_resume(pid: int, stage: str):
 def _batch_items(conn, pid: int, stage: str, rids: list[int]) -> list[dict]:
     """Gruptaki eserler (bu arada kullanıcının karar verdiği ya da önerisi yazılan eserler atlanır; j. aşamasında
     otomatik kararlar sayılmaz; kaçak denetiminde karar yoktur, öneri kayıt başına)."""
-    by_user = " AND d.by_user" if stage == "topic" else ""
+    by_user = " AND d.by_user" if stage in ("topic", "simai") else ""
+    dstage = "sim" if stage == "simai" else stage   # kararın aşaması (n. eşik bandının önerisi aşama sim'e yazılır)
     if stage == "leak":
         return [dict(r) for r in conn.execute("""SELECT r.id, r.title, r.year, r.container, r.type_label,
                    (SELECT y.meta->>'abstract' FROM records y WHERE y.work_id = r.work_id
@@ -379,7 +396,7 @@ def _batch_items(conn, pid: int, stage: str, rids: list[int]) -> list[dict]:
                           WHERE y.work_id = r.work_id AND d.project_id = %s AND d.stage = %s{by_user})
           AND NOT EXISTS (SELECT 1 FROM records y JOIN research_ai_suggestions s ON s.record_id = y.id
                           WHERE y.work_id = r.work_id AND s.project_id = %s AND s.stage = %s)
-        ORDER BY r.work_id""", (rids, pid, stage, pid, stage))]
+        ORDER BY r.work_id""", (rids, pid, dstage, pid, stage))]
 
 
 class _FtFinder:
@@ -447,6 +464,12 @@ def _task_ai_screen(params, progress, cancelled, state):
         spec, finalize, version = ai_tasks.keyword_spec(crit["groups"], topic, proto), ai_tasks.finalize_keyword, ai_tasks.KEYWORD_PROMPT_VERSION
     elif stage == "leak":
         spec, finalize, version = ai_tasks.leak_spec(topic, proto), ai_tasks.finalize_leak, ai_tasks.LEAK_PROMPT_VERSION
+    elif stage == "simai":
+        crits = ai_tasks.sim_criteria(proto)
+        if not crits:
+            raise RuntimeError("c. adımında PICOS öğesi ya da çalışma tipi ölçütü yok: eşik bandında sorulacak ölçüt yok.")
+        spec, version = ai_tasks.sim_spec(proto, topic, crits), ai_tasks.SIM_PROMPT_VERSION
+        finalize = lambda g: ai_tasks.finalize_sim(g, crits)
     elif stage == "ft":
         crits = ai_tasks.ft_criteria(proto)
         spec, version = ai_tasks.ft_spec(proto, topic, crits), ai_tasks.FT_PROMPT_VERSION
@@ -568,7 +591,8 @@ def ai_screen_records(pid: int, stage: str, cat: str | None = Query(None, patter
         return {"total": len(sel), "items": [
             {"key": r["rid"], "records": [info.get(r["rid"])],
              "judgment": {"decision": r["decision"], "confidence": r["confidence"], "rationale": r.get("rationale"),
-                          "model": r["model"], "reason": r.get("reason")}} for r in chunk]}
+                          "model": r["model"], "reason": r.get("reason"),
+                          "quote": (r.get("data") or {}).get("quote")}} for r in chunk]}
     return _db_call(run)
 
 
@@ -578,9 +602,9 @@ _rec_cache: dict[tuple, tuple] = {}
 
 def _open_rows(conn, pid: int, stage: str) -> list[dict]:
     """Karar bekleyen eserlerin son yapay zekâ önerileri [{rid, decision, reason, confidence, model, rationale}]."""
-    if stage == "topic":
-        _, part = _topic_open(conn, pid)
-        sug = _topic_suggestions(conn, pid)
+    if stage in ("topic", "simai"):
+        _, part = _open_band(conn, pid, stage)
+        sug = _topic_suggestions(conn, pid, stage)
         rows = [{"rid": rid, **sug[w]} for w, rid in part if w in sug]
     else:
         rows = [dict(r) for r in conn.execute(f"""WITH {_rep_cte(stage)},
@@ -607,8 +631,11 @@ def ai_screen_apply(pid: int, stage: str, body: ApplyIn):
         raise HTTPException(422, "Uygulanacak öneri türünü seçin.")
     if stage == "leak":
         raise HTTPException(422, "Kaçak denetiminde yapay zekâ görüşü uygulanmaz: her eseri siz işaretlersiniz.")
-    if stage == "topic" and body.decision == "maybe":
+    if stage in ("topic", "simai") and body.decision == "maybe":
         raise HTTPException(422, "Belirsiz öneri uygulanmaz: eser havuzda kalır, başlık-özet taramasında değerlendirilir.")
+    if stage == "ta" and not body.record_ids:   # 4.3.3 aktif öğrenme: öneri ikinci gözden geçiren, toplu uygulanmaz
+        raise HTTPException(422, "Başlık-özet taramasında yapay zekâ önerileri toplu uygulanmaz (aktif öğrenme): öneriyi "
+                                 "kartta ya da tek tek seçerek uygulayın.")
     if stage == "ft" and body.decision == "maybe":
         raise HTTPException(422, "Tam metin taramasında belirsiz karar yok: belirsiz önerili eserlere siz karar verin.")
     step = AI_STAGES[stage]
@@ -622,6 +649,8 @@ def ai_screen_apply(pid: int, stage: str, body: ApplyIn):
                 raise HTTPException(409, "Önceki adımlar tamamlanmadan bu aşamada karar verilemez.")
             if stage == "topic":
                 return _topic_apply(conn, pid, rows, body)
+            if stage == "simai":
+                return _sim_apply(conn, pid, rows, body)
             conds, params = ["ds.work_id IS NULL", "COALESCE(s.confidence, 0) >= %s"], [body.min_confidence]
             if stage == "ft":   # tam metinde belirsiz karar yok: seçilenler arasındaki belirsiz öneriler uygulanmaz
                 conds.append("s.decision <> 'maybe'")
@@ -671,3 +700,27 @@ def _topic_apply(conn, pid: int, rows: dict, body: ApplyIn) -> dict:
             "records": [rid for rid, _ in picked][:20]}
     counts = _recompute_auto(conn, pid, rows, "topic", info)
     return {**_topic_summary(conn, pid), "counts": counts, "changed": len(picked)}
+
+
+def _sim_apply(conn, pid: int, rows: dict, body: ApplyIn) -> dict:
+    """4.3.2 n. eşik bandındaki önerilerin uygulanması: yalnızca kaydedilmiş ölçütlere göre hâlâ bantta ve kullanıcı
+    kararı olmayan eserlerde; dışla (sim_ai_topic / sim_ai_design) ya da dahil (eşiğin altında olsa da havuzda kalır).
+    Belirsiz öneri uygulanmaz: eser eşiğe göre kalır ya da dışlanır."""
+    _, part = _sim_open(conn, pid)
+    sug = _topic_suggestions(conn, pid, "simai")
+    want = None
+    if body.record_ids:
+        want = {r["work_id"] for r in conn.execute("SELECT work_id FROM records WHERE id = ANY(%s)", (body.record_ids,))}
+    picked = [(rid, sug[w]) for w, rid in part if w in sug and sug[w]["decision"] != "maybe"
+              and (sug[w]["confidence"] or 0) >= body.min_confidence
+              and (not body.decision or sug[w]["decision"] == body.decision) and (want is None or w in want)]
+    if not picked:
+        raise HTTPException(404, "Uygulanacak öneri bulunamadı.")
+    note = lambda x: f"AI suggestion accepted ({x['model']}" + (f", confidence {x['confidence']:.2f}" if x["confidence"] is not None else "") + ")"
+    db.insert_decisions(conn, [(pid, rid, "sim", x["decision"], (x["reason"] or "sim_ai_topic") if x["decision"] == "exclude" else None,
+                                True, note(x)) for rid, x in picked], "update")
+    info = {"stage": "sim", "decision": body.decision or "ai", "ai": True, "n": len(picked),
+            "min_confidence": body.min_confidence, "models": sorted({x["model"] for _, x in picked if x["model"]}),
+            "records": [rid for rid, _ in picked][:20]}
+    counts = _recompute_auto(conn, pid, rows, "sim", info)
+    return {**_topic_summary(conn, pid, "simai"), "counts": counts, "changed": len(picked)}

@@ -100,7 +100,7 @@ def complete_topic(client, pid, query="sepsis", skip_sim=True, skip_rest=True, *
     d = r.json()
     if not skip_rest:   # k–m çalıştırılacak (sıradaki adım k. Mükerrer kayıtlar)
         return d
-    skips = {"dedup": ["duplicates"], "relations": ["relations"], "language": ["lang"]}
+    skips = {"dedup": ["enrich_full", "duplicates", "preprints"], "relations": ["relations"], "language": ["lang"]}
     while d.get("current") in skips:
         r = client.put(f"/api/research/{pid}/steps/{d['current']}",
                        json={"data": {"skipped": skips[d["current"]]}, "complete": True})

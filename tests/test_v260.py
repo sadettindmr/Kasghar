@@ -133,13 +133,15 @@ def test_screening_suggestions_task_and_apply(client, db, fake, fake_ai):
     client.post(base, json={})
     wait_for(lambda: client.get(base).json()["task"]["state"] != "running")
     assert client.get(base).json()["pending"] == 0
-    # toplu uygulama: yalnızca yüksek güvenli Hariç önerileri
-    r = client.post(f"{base}/apply", json={"decision": "exclude", "min_confidence": 0.9}).json()
+    # 4.3.3: p.'de toplu uygulama yok (aktif öğrenme); seçilen eserlerde yüksek güvenli Hariç önerileri uygulanır
+    assert client.post(f"{base}/apply", json={"decision": "exclude", "min_confidence": 0.9}).status_code == 422
+    sel = [x["record_id"] for x in client.get(f"/api/research/{pid}/screen/ta/items").json()["items"]]
+    r = client.post(f"{base}/apply", json={"record_ids": sel, "decision": "exclude", "min_confidence": 0.9}).json()
     assert r["changed"] == 4 and r["exclude"] == 4 and r["reasons"] == {"population": 4}
     with db.connect() as conn:
         notes = {x["note"] for x in conn.execute("SELECT note FROM research_decisions WHERE project_id = %s AND stage = 'ta'", (pid,))}
     assert all(n.startswith("AI suggestion accepted (fake-model") for n in notes)
-    assert client.post(f"{base}/apply", json={"decision": "exclude", "min_confidence": 0.9}).status_code == 404   # kalmadı
+    assert client.post(f"{base}/apply", json={"record_ids": sel, "decision": "exclude", "min_confidence": 0.9}).status_code == 404   # kalmadı
     # tek eser: kart üzerinden
     one = next(x for x in client.get(f"/api/research/{pid}/screen/ta/items").json()["items"] if x["ai"])
     r = client.post(f"{base}/apply", json={"record_ids": [one["record_id"]]}).json()

@@ -27,8 +27,8 @@ def test_restart_plan_order_and_limits():
     assert p["stages"] == research.STAGES                               # bütün karar aşamaları
     p = research.restart_plan("topic_screen")                           # j'den: g'nin eserleri ve h kararları kalır
     assert not p["records"] and p["stages"] == ["rel", "topic", "lang", "sim", "ta", "retrieval", "ft"]   # 4.1.2 sıra
-    assert p["checkpoints"] == ["topic_screen"] and research.restart_plan("filter")["checkpoints"] == ["filter", "topic_screen"]   # 4.1.4 A
-    assert p["similarity"] and p["kw_scores"] and p["ai_stages"] == ["topic", "leak", "ta", "ft"]   # 4.1.5 j. öneriler
+    assert p["checkpoints"] == ["topic_screen", "topic_ai"] and research.restart_plan("filter")["checkpoints"] == ["filter", "topic_screen", "topic_ai"]   # 4.1.4 A, 4.3.2 B
+    assert p["similarity"] and p["kw_scores"] and p["ai_stages"] == ["topic", "leak", "simai", "ta", "ft"]   # 4.1.5 j. öneriler
     for bad in ("type", "keywords", "nope"):
         with pytest.raises(research.StepError):
             research.restart_plan(bad)

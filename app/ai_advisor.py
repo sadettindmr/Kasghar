@@ -21,6 +21,7 @@ PROFILES = {
     "topic_screen": ("medium", 4096),
     "topic_leak": ("large", 8192),
     "topic_ai": ("embed", 8192),
+    "sim_judge": ("medium", 8192),
     "ta_screen": ("medium", 8192),
     "ft_screen": ("large", 32768),
     "charms": ("large", 32768),

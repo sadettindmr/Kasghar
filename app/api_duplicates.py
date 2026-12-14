@@ -34,10 +34,11 @@ def duplicates_summary():
 @router.get("/api/duplicates/{kind}")
 def duplicates_list(kind: Literal["suggested", "merged", "dismissed"],
                     page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=50), certain: bool = False,
-                    research_id: int | None = None):
-    """certain: önerilenlerden yalnızca kesin eşleşen gruplar; research_id: yalnızca araştırmadaki eserler arasındakiler."""
+                    research_id: int | None = None, band: Literal["high", "mid", "low"] | None = None):
+    """certain: önerilenlerden yalnızca kesin eşleşen gruplar; research_id: yalnızca araştırmadaki eserler arasındakiler;
+    band: olasılık bandı (4.3.1, dup_prob; yanıttaki bands süzgeçten önceki sayılar)."""
     if kind == "suggested":
-        return {**_db_call(db.suggestions, page_size, (page - 1) * page_size, certain, research_id),
+        return {**_db_call(db.suggestions, page_size, (page - 1) * page_size, certain, research_id, band),
                 "page": page, "page_size": page_size}
     fn = {"merged": db.merged_works, "dismissed": db.dismissed_pairs}[kind]
     return {**_db_call(fn, page_size, (page - 1) * page_size), "page": page, "page_size": page_size}
@@ -86,6 +87,7 @@ class LinkAllRequest(BaseModel):
     skip_warned: bool = True
     certain_only: bool = False   # yalnızca kesin eşleşen gruplar (aynı başlık, yıl, ilk yazar; dergi / sayfa çelişmiyor)
     research_id: int | None = None  # yalnızca bu araştırmadaki eserler arasındaki öneriler
+    band: Literal["high", "mid", "low"] | None = None   # 4.3.1: yalnızca bu olasılık bandındaki gruplar
 
 
 @router.post("/api/duplicates/link-all")
@@ -93,14 +95,15 @@ def duplicates_link_all(req: LinkAllRequest):
     """Tüm öneri gruplarını arka planda bağlar (arayüzde onay alınır); ilerleme /api/scans/{id}."""
     _db_call(lambda: db.status())
     return start_graph_task("link_all", {"skip_warned": req.skip_warned, "certain_only": req.certain_only,
-                                         "research_id": req.research_id})
+                                         "research_id": req.research_id, "band": req.band})
 
 
 @task("link_all")
 def _task_link_all(params, progress, cancelled, state):
     r = run_exclusive(GRAPH_TASKS["link_all"], progress, cancelled,
                       lambda: db.link_all_suggestions(params.get("skip_warned", True), progress, cancelled,
-                                                      params.get("certain_only", False), params.get("research_id")))
+                                                      params.get("certain_only", False), params.get("research_id"),
+                                                      params.get("band")))
     if r.get("cancelled") and "linked" not in r:
         return r
     log_event("events", "dup_link_all", f"Tüm öneriler bağlandı: {r['linked']} grup"

@@ -43,13 +43,13 @@ STEPS = [
     ("filter", "h", "Ön eleme (yıl, dil, yayın türü, geri çekilmiş)", 3, REVIEW, True),
     ("enrich_light", "i", "Hafif tamamlama (özet ve kimlik)", 3, BOTH, True),
     ("topic_screen", "j", "Anahtar kelime taraması (YZ destekli)", 3, REVIEW, True),
-    ("dedup", "k", "Mükerrer kayıtlar", 3, BOTH, True),
+    ("dedup", "k", "Tam zenginleştirme ve mükerrer kayıtlar", 3, BOTH, True),
     ("relations", "l", "İlişkili kayıtlar", 3, BOTH, True),
     # dil tespiti ayrı adım; yalnızca kaynakta dili olmayan eserler (fastText, sonra yapay zekâ; aşama lang)
     ("language", "m", "Dil tespiti", 3, BOTH, True),
     # 3.1.12 araştırma sorusuna anlamsal benzerlik (gömme modeli); eşiğin altındakiler kullanıcı onayıyla dışlanır
     ("topic_ai", "n", "Konu benzerliği (yapay zekâ)", 3, BOTH, True),
-    ("edit", "o", "Son düzeltmeler", 3, BOTH, True),
+    ("edit", "o", "Son düzeltmeler ve havuzun son hâli", 3, BOTH, True),
     ("ta_screen", "p", "Başlık ve özet taraması", 4, REVIEW, True),
     # tam metinlere erişim (açık erişim, eşleştirme sihirbazı) başlık-özetten sonra, bu adımda (2.4.14'te
     # ayrı bir n adımıydı; 14–18 bin eserin tam metnini taramadan önce indirmek saatler ve onlarca GB sürüyordu)
@@ -416,16 +416,23 @@ PREP_SUBS = [
     ("ids", "Kimlik tamamlama (PMC ID Converter)", True),
     ("dedup_ids", "Kimlikle tekilleştirme", True),
     ("lang", "Dil tespiti", True),
+    ("enrich_full", "Tam zenginleştirme (eksik metadata) ve yeniden ön eleme", True),
     ("duplicates", "Mükerrer kayıt taraması", True),
-    ("relations", "Yayın ilişkileri taraması", True),
+    ("preprints", "Ön baskı ↔ yayımlanmış sürüm eşleşmesi", True),
+    ("relations", "Yayın ilişkileri taraması (düzeltme, geri çekme, endişe bildirimleri)", True),
 ]
 PREP_KEYS = [x[0] for x in PREP_SUBS]
 # hangi araştırma adımının alt adımları. h. ön elemede Retraction Watch filtreden önce (geri çekilme işareti güncel
-# olsun); i. hafif tamamlama özetsiz eserlere özet ve kimlik arar, ardından aynı kimliği taşıyan eserler birleşir
+# olsun); i. hafif tamamlama özetsiz eserlere özet ve kimlik arar, ardından aynı kimliği taşıyan eserler birleşir.
+# 4.3.1 k. (B5 + B6): kalan küçük havuzda tam zenginleştirme (ardından kimlikle tekilleştirme ve h. ölçütleri yeniden),
+# mükerrer taraması ve ön baskı ↔ yayımlanmış sürüm (l.'den taşındı); l. (B7) yalnızca bildirim ilişkileri
 STEP_SUBS = {"filter": ["retraction"], "enrich_light": ["abstracts", "ids", "dedup_ids"], "language": ["lang"],
-             "dedup": ["duplicates"], "relations": ["relations"]}
+             "dedup": ["enrich_full", "duplicates", "preprints"], "relations": ["relations"]}
 SUB_STEP = {sub: step for step, subs in STEP_SUBS.items() for sub in subs}
-# İlişki adımında havuzdan otomatik çıkarılanlar (aşama rel)
+# İlişkiler nedeniyle havuzdan otomatik çıkarılanlar (aşama rel; 4.3.1'den yayımlanmış sürümü olan ön baskı k.'da,
+# geri çekilmiş l.'de bulunur, ikisini de api_research._auto_relations yazar)
+# 4.3.1: ilişki türlerinin adımları: ön baskı ↔ yayımlanmış sürüm k.'da (B6), bildirimler l.'de (B7)
+REL_GROUPS = {"preprint": ("preprint", "version"), "notice": ("correction", "retraction", "concern")}
 REL_REASONS = {"retracted": "Geri çekilmiş yayın", "preprint_published": "Yayımlanmış sürümü olan ön baskı"}
 
 
@@ -455,7 +462,11 @@ def _clean_prep(d: dict, complete: bool, ctx=None) -> dict:
 
 
 def _clean_edit(d: dict, complete: bool, ctx=None) -> dict:
-    return {"metrics": (ctx or {}).get("metrics") or {}, "note": _text(d.get("note"), 1000)}
+    """o. son düzeltmeler; 4.3.2 (B10) tamamlanınca havuzun son hâli sürüm olarak dondurulur (ctx.pool_version, api)."""
+    out = {"metrics": (ctx or {}).get("metrics") or {}, "note": _text(d.get("note"), 1000)}
+    if (ctx or {}).get("pool_version"):
+        out["pool_version"] = ctx["pool_version"]
+    return out
 
 
 # --- 4.1.2 eser düzeyinde yıl ve dil (v4 tasarımı §10, C2 / C3) ------------------------------------------------------
@@ -670,8 +681,9 @@ def _clean_filter(d: dict, complete: bool, ctx=None) -> dict:
 # --- 4.1.2 kontrol noktaları (v4 tasarımı §5) ------------------------------------------------------------------------
 # Kontrol noktasında onaylanan dışlamalar çalışma tablosundan (research_pool) fiziksel olarak çıkarılır
 # (research_removed'a taşınır; günlük research_decisions'da kalır). Geri getirme: kullanıcının "dahil" kararı; eser
-# havuza "in" olarak döner (tetikleyici). Noktalar: h. ön eleme (B2), Faz 4'te kontrol noktası A, Faz 6'da B.
-CHECKPOINTS = ("filter", "topic_screen")   # 4.1.4: j. kontrol noktası A
+# havuza "in" olarak döner (tetikleyici). Noktalar: h. ön eleme (B2), j. kontrol noktası A (4.1.4), n. kontrol noktası B
+# (4.3.2: konu benzerliği tamamlanınca o ana kadar dışlanan bütün eserler çıkarılır).
+CHECKPOINTS = ("filter", "topic_screen", "topic_ai")
 
 
 # --- j. anahtar kelime taraması (4.1.4, v4 tasarımı B4 / §3) --------------------------------------------------------
@@ -866,7 +878,12 @@ def _clean_topic_screen(d: dict, complete: bool, ctx=None) -> dict:
 SIM_REASONS = {"sim_low": "Konu benzerliği eşiğin altında (başlık ve özet)",
                "sim_low_title": "Konu benzerliği eşiğin altında (yalnızca başlık)",
                # 4.2.2 öncesi kararlarda kalan neden (yalnızca başlığı olan, elle karara bırakılan)
-               "review_sim": "Konu benzerliği eşiğin altında, yalnızca başlığı var (elle karar)"}
+               "review_sim": "Konu benzerliği eşiğin altında, yalnızca başlığı var (elle karar)",
+               # 4.3.2 eşik bandında yapay zekâ önerisi (onayla uygulanır): PICOS öğesi ya da çalışma tipi açıkça uymuyor
+               "sim_ai_topic": "Konu uygun değil (yapay zekâ: PICOS ölçütü karşılanmıyor)",
+               "sim_ai_design": "Çalışma tipi uygun değil (yapay zekâ)"}
+SIM_AI_BAND = 0.05        # eşik bandı: eşiğin iki yanında bu kadar puan farkındaki eserler yapay zekâya sorulur
+SIM_TARGET_RECALL = 0.95  # doğrulama örnekleminde hedef duyarlılık (eşik önerisi)
 SIM_DEFAULT_MODEL = "bge-m3"
 SIM_TEXT_MAX = 3000
 
@@ -905,11 +922,16 @@ def sim_criteria(d: dict) -> dict:
     # 4.2.3 puanlama: fused (birleşik: konu metni + PICOS öğeleri + kavram gruplarının kelime puanı, aşama içi sıra
     # ortalaması) ya da cosine (yalnızca konu metninin kosinüs benzerliği). Yöntemi olmayan eski kayıtta eşik kosinüstür.
     method = d.get("method") if d.get("method") in SIM_METHODS else ("cosine" if th is not None or tt is not None else "fused")
+    # 4.3.2 eşik bandının genişliği (yapay zekâya sorulan eserler) ve doğrulama örnekleminde hedef duyarlılık
+    band = _threshold(d.get("ai_band"), "Eşik bandı")
+    target = _threshold(d.get("target_recall"), "Hedef duyarlılık")
     return {"query": _text(d.get("query"), SIM_TEXT_MAX), "model": model, "method": method, "threshold": th,
-            "threshold_title": tt, "keep_gold": d.get("keep_gold") is not False}
+            "threshold_title": tt, "keep_gold": d.get("keep_gold") is not False,
+            "ai_band": SIM_AI_BAND if band is None else min(0.3, max(0.005, band)),
+            "target_recall": SIM_TARGET_RECALL if target is None else min(0.995, max(0.8, target))}
 
 
-SIM_METHODS = ("fused", "cosine")
+SIM_METHODS = ("fused", "cosine", "classifier")   # 4.3.2 classifier: doğrulama örnekleminde eğitilen sınıflandırıcı
 SIM_ELEMENTS = ("population", "intervention", "comparison", "outcome")
 SIM_ELEMENT_EN = {"population": "Population", "intervention": "Intervention / exposure", "comparison": "Comparison",
                   "outcome": "Outcome"}
@@ -948,11 +970,15 @@ def _clean_topic_ai(d: dict, complete: bool, ctx=None) -> dict:
     ctx = ctx or {}
     counts = ctx.get("counts") or {}
     if d.get("skipped"):
-        return {"skipped": True, "counts": {}, "note": _text(d.get("note"), 1000)}
+        return {"skipped": True, "counts": {}, "note": _text(d.get("note"), 1000),
+                **({"calib": ctx["calib"]} if ctx.get("calib") else {})}
     crit = sim_criteria(d.get("criteria") if isinstance(d.get("criteria"), dict) else d)
     if complete:
         if ctx.get("running"):
             raise StepError("Konu benzerliği hesaplanıyor; bitince tamamlayın.")
+        if crit["method"] == "classifier" and not ctx.get("classifier"):
+            raise StepError("Sınıflandırıcı eğitilmemiş ya da puanlar değiştiği için geçersiz: doğrulama örnekleminden "
+                            "yeniden eğitin ya da başka bir puanlama seçin.")
         if not counts.get("total"):
             raise StepError("Bu aşamada değerlendirilecek eser yok.")
         if not counts.get("scored"):
@@ -962,7 +988,10 @@ def _clean_topic_ai(d: dict, complete: bool, ctx=None) -> dict:
             raise StepError("En az bir aşamanın eşiğini seçin (ya da adımı atlayın).")
         if counts.get("excluded") and d.get("confirm") != counts["excluded"]:
             raise StepError(f"Eşiğin altında kalan {counts['excluded']} eserin dışlanmasını onaylayın.")
-    return {"criteria": crit, "counts": counts, "note": _text(d.get("note"), 1000)}
+    out = {"criteria": crit, "counts": counts, "note": _text(d.get("note"), 1000)}
+    if ctx.get("calib"):   # 4.3.2 doğrulama örneklemi yalnızca kendi uçlarıyla yazılır (istekteki alınmaz)
+        out["calib"] = ctx["calib"]
+    return out
 
 
 # PRISMA 2020 aşamaları ve sihirbaz adımlarının hangi aşamaya yazıldığı (kullanıcının kuralları). Arayüzde
@@ -977,11 +1006,12 @@ PRISMA_STAGES = [
      ["f. Aramalar", "g. Aramaların birleştirilmesi (ilk kesin mükerrerler, kesişim / fark kümeleri)",
       "h. Ön eleme: geri çekilmiş yayınlar ve bildirimler, tarih (eserin yılı), kaynağın bildirdiği dil, yayın türü (güvenilir üst veriyle), yalnızca ön baskı",
       "i. Hafif tamamlama: kimlikle birleşen eserler", "j. Anahtar kelime taraması (kavram grupları, kaçak denetimi, derlemeler; kontrol noktası A)",
-      "k. Mükerrer kayıtlar", "l. Yayımlanmış sürümü olan ön baskılar, geri çekilmiş yayınlar",
+      "k. Tam zenginleştirmeden sonra ön eleme ölçütleri, mükerrer kayıtlar, yayımlanmış sürümü olan ön baskılar",
+      "l. Geri çekilmiş yayınlar (düzeltme, geri çekme, endişe bildirimleri)",
       "m. Dil (kaynakta dili olmayanlar; fastText ve yapay zekâ önerisiyle)"]),
     ("screening", "Tarama", "Taramadan önceki çıkarmalardan sonra kalan çalışmaların başlık ve özeti incelenir; "
      "konu ayrıntısı (ikincil arama) ve araştırma sorusuyla ilgisi olmayanlar elenir.",
-     ["n. Konu benzerliği (yapay zekâ: araştırma sorusuna benzerliği eşiğin altında kalanlar, onayınızla; önce başlık ve özeti olanlar, sonra yalnızca başlığı olanlar)",
+     ["n. Konu benzerliği (yapay zekâ destekli: araştırma sorusuna benzerliği eşiğin altında kalanlar ve eşik bandında yapay zekânın PICOS öğesi ya da çalışma tipi uymuyor dediği eserler, onayınızla; kontrol noktası B)",
       "p. Başlık ve özet taraması"]),
     ("eligibility", "Uygunluk", "Taramayı geçen makalelerin tam metinleri temin edilir ve okunur; yöntem, örneklem, "
      "müdahale, kontrol grubu ve sonuçlar önceden belirlenmiş dahil etme / dışlama ölçütlerine göre denetlenir.",
@@ -1000,7 +1030,8 @@ MATCH_METHODS = {"doi": "DOI", "pmid": "PMID", "pmcid": "PMCID", "title": "Başl
 # Eser kararlarının aşamaları (research_decisions.stage), sırayla: bir aşamada "exclude" kararı olan eser sonraki
 # aşamalara girmez. auto: h. ön eleme, topic: j. konu özelinde tarama, ta: p. başlık-özet, retrieval: r. tam
 # metin bulunamadı, ft: s. tam metin
-# rel: l. İlişkili kayıtlar (geri çekilmiş, yayımlanmış ön baskı).
+# rel: l. İlişkili kayıtlar (geri çekilmiş) ve 4.3.1'den k. (yayımlanmış sürümü olan ön baskı); tek yazan
+# api_research._auto_relations, iki adım da çağırır. auto: h. ve 4.3.1'den k. tam zenginleştirmeden sonra yeniden eleme.
 # Aşama önceliği adım sırasından bağımsızdır: rel dışlaması (geri çekilmiş, h'de de yazılabilir) her zaman önce sayılır
 # 4.1.2: topic (j) lang (m)'dan önce: konu taramasında dışlanan eser dil adımına girmez
 STAGES = ["rel", "auto", "topic", "lang", "sim", "ta", "retrieval", "ft"]   # lang = m. Dil tespiti, sim = n. Konu benzerliği
@@ -1012,7 +1043,9 @@ DECISIONS = ("include", "exclude", "maybe")   # maybe: belirsiz (başlık-özett
 # Hazır dışlama nedenleri (protokoldeki hariç tutma ölçütleri de seçenek olarak eklenir)
 TA_REASONS = {"off_topic": "Konu dışı", "population": "Popülasyon uygun değil", "intervention": "Müdahale / maruziyet uygun değil",
               "outcome": "Sonuç uygun değil", "design": "Çalışma tasarımı uygun değil", "publication": "Yayın türü uygun değil",
-              "other": "Diğer"}
+              "other": "Diğer",
+              # 4.3.3 aktif öğrenme: durma kuralı sağlanınca kalanlar taranmadan dışlanır (onayla; api_active)
+              "stopped": "Taranmadı: aktif öğrenmede durma kuralı"}
 FT_REASONS = {"population": "Popülasyon uygun değil", "intervention": "Müdahale / maruziyet uygun değil",
               "comparison": "Karşılaştırma uygun değil", "outcome": "Sonuç uygun değil / raporlanmamış",
               "design": "Çalışma tasarımı uygun değil", "review_article": "Konuyla ilgili derleme (ayrı sınıflandırıldı)",
@@ -1028,6 +1061,7 @@ PRISMA_LINES = {
     "duplicate": "Mükerrer kayıt", "date": "Tarih aralığı dışında", "language": "Dil uygun değil",
     "pubtype": "Yayın türü uygun değil", "preprint": "Yalnızca ön baskı", "retracted": "Geri çekilmiş / düzeltme / itiraz",
     "keyword": "Anahtar kelime ölçütünü karşılamıyor", "topic_ai": "Konu uygun değil",
+    "design_ai": "Çalışma tipi uygun değil",
     "not_retrieved": "Tam metne erişilemedi", "other": "Diğer",
 }
 # (aşama, neden) → (kutu, satır); "*" aşamanın diğer nedenleri. ta / ft satırları neden başına (TA_REASONS / FT_REASONS).
@@ -1039,12 +1073,12 @@ PRISMA_MAP = {
     ("lang", "*"): ("removed", "language"),
     ("topic", "topic_review"): ("removed", "pubtype"), ("topic", "topic_ai"): ("removed", "keyword"),
     ("topic", "*"): ("removed", "keyword"),
-    ("sim", "*"): ("screening", "topic_ai"),
+    ("sim", "sim_ai_design"): ("screening", "design_ai"), ("sim", "*"): ("screening", "topic_ai"),
     ("retrieval", "*"): ("retrieval", "not_retrieved"),
 }
 
 
-PRISMA_RULE = "4.1.13"   # PRISMA sayım kuralının sürümü: değişince önbellekteki sayılar (_stats_sig) yeniden hesaplanır
+PRISMA_RULE = "4.3.2"   # PRISMA sayım kuralının sürümü: değişince önbellekteki sayılar (_stats_sig) yeniden hesaplanır
 # 4.1.13 PRISMA ölçüte göre (kullanıcı): sonraki aşamalarda ön eleme ölçütleriyle aynı türden yapılan dışlamalar o
 # ölçütün "taramadan önce çıkarılan" satırında sayılır (her ölçüt şemada tek satır); akış toplamları buna göre.
 # (aşama, neden) → _prisma removed anahtarı.
@@ -1268,10 +1302,49 @@ def restart_plan(step: str) -> dict:
             "records": "merge" in steps,                                  # g: araştırmanın eserleri (research_records)
             "similarity": "topic_ai" in steps,                            # n: puanlar (vektörler kütüphanenindir)
             "kw_scores": "topic_screen" in steps,                         # j: Bilgisiz eserlerin benzerlik puanları
-            "ai_stages": [st for st, k in (("topic", "topic_screen"), ("leak", "topic_screen"), ("ta", "ta_screen"),
-                                           ("ft", "ft_screen")) if k in steps],
+            "ai_stages": [st for st, k in (("topic", "topic_screen"), ("leak", "topic_screen"), ("simai", "topic_ai"),
+                                           ("ta", "ta_screen"), ("ft", "ft_screen")) if k in steps],
             "files": "fulltext" in steps,                                 # r: eşleştirilecek dosyalar
             "checkpoints": [k for k in CHECKPOINTS if k in steps]}        # 4.1.2 çalışma tablosundan çıkarılanlar
+
+
+# --- 4.3.4 artımlı işleme (v4 tasarımı §5, Faz 7) -------------------------------------------------------------------
+# research_pool.step_done: eserin geçtiği son hazırlık adımı (h–o). Adım tamamlanınca bir önceki adımı geçmiş eserler
+# ilerler; sonradan eklenen aramaların eserleri (step_done boş ya da geride) yalnızca geride kaldıkları adımların onaylı
+# ölçütlerinden geçer (önizleme + tek onay, api_catchup). Otomatik kararı olan adımlar CATCHUP_AUTO; diğerlerinin
+# (i, k, l, o) yeni eserler için yapılacak işi ilgili adımda kalır.
+CHAIN = STEP_KEYS[STEP_KEYS.index("filter"):STEP_KEYS.index("edit") + 1]
+CATCHUP_AUTO = {"filter": "auto", "topic_screen": "topic", "language": "lang", "topic_ai": "sim"}
+
+
+def chain_pos(step: str | None) -> int:
+    """Zincirdeki sıra (-1: hiçbir adımı geçmemiş)."""
+    return CHAIN.index(step) if step in CHAIN else -1
+
+
+def chain_steps(steps: list[dict]) -> list[str]:
+    """Araştırma türünde uygulanan zincir adımları (sırayla)."""
+    return [s["key"] for s in steps if s["key"] in CHAIN and s["ready"] and s["applicable"]]
+
+
+def chain_last(steps: list[dict]) -> str | None:
+    """Kesintisiz tamamlanmış son zincir adımı (g. Birleştirme tamamlanmamışsa ya da h. tamamlanmamışsa None)."""
+    by = {s["key"]: s for s in steps}
+    if by["merge"]["state"] != "done":
+        return None
+    last = None
+    for k in chain_steps(steps):
+        if by[k]["state"] != "done":
+            break
+        last = k
+    return last
+
+
+def chain_prev(steps: list[dict], step: str) -> str | None:
+    """Zincirde step'ten önce uygulanan adım (yoksa None)."""
+    ks = chain_steps(steps)
+    i = ks.index(step) if step in ks else 0
+    return ks[i - 1] if i > 0 else None
 
 
 def catalog() -> dict:

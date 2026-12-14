@@ -28,11 +28,12 @@ function aiCount(v, open) {
 }
 function aiJudge(kind, opts = {}) {
   const rid = opts.researchId || null;
+  const grp = opts.group || null;   // 4.3.1 ilişkilerde araştırma adımının grubu (preprint: k., notice: l.)
   // 4.1.11 dilde seçili model: Görev yönlendirme'deki dil satırının üç modelinden biri ya da yerleşik model (MillID,
   // Lingua: builtin, yapay zekâ değil; seçilince onunla tarama alanı gösterilir)
   let sel = null, builtin = false;
   const aiSel = () => (builtin ? null : sel);
-  const qs = (extra = {}) => { const p = new URLSearchParams(); if (rid) p.set("research_id", rid); if (aiSel() && kind === "lang") p.set("provider", aiSel()); for (const [k, v] of Object.entries(extra)) if (v != null && v !== "") p.set(k, v); const s = String(p); return s ? `?${s}` : ""; };
+  const qs = (extra = {}) => { const p = new URLSearchParams(); if (rid) p.set("research_id", rid); if (grp) p.set("group", grp); if (aiSel() && kind === "lang") p.set("provider", aiSel()); for (const [k, v] of Object.entries(extra)) if (v != null && v !== "") p.set(k, v); const s = String(p); return s ? `?${s}` : ""; };
   const WORD = { confirm: "Onayla", dismiss: "Reddet", same: "Aynı eser", different: "Mükerrer değil", unsure: "Kararsız", und: "Belirlenemedi", undecided: "Belirlenemedi" };
   const CLS = { confirm: "ok", same: "ok", dismiss: "err", different: "err" };
   const BASIS = { title_only: "Yalnızca başlıktan", title_abstract: "Başlık ve özetten" };
@@ -69,7 +70,7 @@ function aiJudge(kind, opts = {}) {
     try { return (await api(`/api/ai/judge/${kind}/items${qs({ keys: keys.join(",") })}`)).items; } catch { return {}; }
   }
   async function applyOne(key, action) {
-    try { const r = await api(`/api/ai/judge/${kind}/apply`, { keys: [String(key)], research_id: rid, action: action || null, provider: aiSel() }); toast("ok", t(`Öneri uygulandı (${nf.format(r.changed)}).`)); load(); opts.onApplied?.(); }
+    try { const r = await api(`/api/ai/judge/${kind}/apply`, { keys: [String(key)], research_id: rid, group: grp, action: action || null, provider: aiSel() }); toast("ok", t(`Öneri uygulandı (${nf.format(r.changed)}).`)); load(); opts.onApplied?.(); }
     catch (err) { toast("err", err.message); }
   }
   // sınıf × dayanak sayıları (güven ≥ %90 olanlar parantezde); dilde hücre tıklanınca liste o kayıtlara geçer
@@ -93,9 +94,10 @@ function aiJudge(kind, opts = {}) {
       el("tbody", {}, ...rows.map((c) => el("tr", {}, head(c), cell(c, "title_only"), cell(c, "title_abstract"), cell(c, null))))),
       el("p", { class: "hint", text: t("Parantezde güveni %90 ve üstü olanlar.") + " " + t("Sınıfın adına ya da sayısına tıklayınca kayıtlar açılır pencerede listelenir.") + " " + t("Parantezdeki sayıya tıklayınca yalnızca güveni %90 ve üstü olanlar listelenir; pencerede güveni %90'ın altında kalanları da süzebilirsiniz.") }));
   }
-  // mükerrer önerileri benzerlik bandına göre (%100 / > %95 / ≤ %95); her bant için ayrı toplu karar.
+  // 4.3.1 mükerrer önerileri "aynı çalışma" olasılığının bandına göre (yüksek ≥ %95 / orta / düşük < %30); her bant için
+  // ayrı toplu karar (araştırmada yalnızca orta bant yapay zekâya sorulur).
   // Uygulama kullanıcının işlemidir: Aynı eser → kayıtlar tek esere bağlanır (mükerrer havuzdan çıkar), Mükerrer değil → öneri kapatılır.
-  const BANDS = { b100: "%100", gt95: "> %95", le95: "≤ %95" };
+  const BANDS = { high: "Yüksek olasılık (≥ %95)", mid: "Orta olasılık (%30–95)", low: "Düşük olasılık (< %30)" };
   function dupBands(st) {
     const rows = Object.entries(st.bands || {}).map(([key, b]) => {
       if (!b.total) return null;
@@ -109,14 +111,14 @@ function aiJudge(kind, opts = {}) {
       dec.addEventListener("change", updN); conf.addEventListener("change", updN); updN();
       app.addEventListener("click", async () => {
         if (!(await confirmDialog({ title: t("Yapay zekâ önerilerini uygula"), confirmText: t("Uygula"), danger: dec.value === "same",
-          message: t(`Benzerlik ${BANDS[key]} bandında (${conf.selectedOptions[0].textContent}) ${nf.format(num())} çifte “${dec.selectedOptions[0].textContent}” uygulanacak. “Aynı eser” kayıtları tek esere bağlar (mükerrer havuzdan çıkar); “Mükerrer değil” öneriyi kapatır. Önce bir örneği listeden denetleyin.`) }))) return;
+          message: t(`${BANDS[key]} bandında (${conf.selectedOptions[0].textContent}) ${nf.format(num())} çifte “${dec.selectedOptions[0].textContent}” uygulanacak. “Aynı eser” kayıtları tek esere bağlar (mükerrer havuzdan çıkar); “Mükerrer değil” öneriyi kapatır. Önce bir örneği listeden denetleyin.`) }))) return;
         app.disabled = true;
-        try { const r = await api("/api/ai/judge/dup/apply", { decision: dec.value, band: key, ...aiConfBody(conf.value), research_id: rid }); toast("ok", t(`${nf.format(r.changed)} çifte uygulandı.`)); load(); opts.onApplied?.(); }
+        try { const r = await api("/api/ai/judge/dup/apply", { decision: dec.value, band: key, ...aiConfBody(conf.value), research_id: rid, group: grp }); toast("ok", t(`${nf.format(r.changed)} çifte uygulandı.`)); load(); opts.onApplied?.(); }
         catch (err) { toast("err", err.message); app.disabled = false; }
       });
-      const lbl = el("button", { type: "button", class: "link small ai-cat-link", text: t(`Benzerlik ${BANDS[key]}`) });
+      const lbl = el("button", { type: "button", class: "link small ai-cat-link", text: t(BANDS[key]) });
       // bant penceresinde öneriye ve güvene göre süzme; sayılar (parantez içi: güven ≥ %90) ayrı ayrı tıklanır
-      const openBand = (cat = "", conf = null) => aiRecordsDialog(t(`Mükerrer önerileri · benzerlik ${BANDS[key]}`),
+      const openBand = (cat = "", conf = null) => aiRecordsDialog(t("Mükerrer önerileri") + " · " + t(BANDS[key]),
         `/api/ai/judge/dup/records?band=${key}${rid ? `&research_id=${rid}` : ""}`, (x) => tag(x.judgment),
         { conf, cat, cats: [["", "Tüm çiftler"], ["same", WORD.same], ["different", WORD.different], ["unsure", WORD.unsure], ["pending", "Önerisi yok"]] }, pickApply);
       lbl.addEventListener("click", () => openBand());
@@ -131,7 +133,7 @@ function aiJudge(kind, opts = {}) {
     }).filter(Boolean);
     if (!rows.length) return null;
     return el("div", { class: "ai-matrix-wrap" }, el("table", { class: "about-table ai-matrix ai-dup-bands" },
-      el("thead", {}, el("tr", {}, el("th", { text: t("Benzerlik bandı") }), el("th", { text: t("Çift") }),
+      el("thead", {}, el("tr", {}, el("th", { text: t("Olasılık bandı") }), el("th", { text: t("Çift") }),
         el("th", { text: t("Aynı eser") }), el("th", { text: t("Mükerrer değil") }), el("th", { text: t("Kararsız") }),
         el("th", { text: t("Önerisi yok") }), el("th", { text: t("Bant için karar") }))),
       el("tbody", {}, ...rows)),
@@ -191,13 +193,14 @@ function aiJudge(kind, opts = {}) {
     const p = new URLSearchParams({ cat: c });
     if (b) p.set("basis", b);
     if (rid) p.set("research_id", rid);
+    if (grp) p.set("group", grp);
     if (aiSel() && kind === "lang") p.set("provider", aiSel());
     aiRecordsDialog(catLabel(c) + (b ? ` · ${t(BASIS[b])}` : ""), `/api/ai/judge/${kind}/records?${p}`, (x) => tag(x.judgment), { conf }, pickApply);
   }
   // 4.1.9 pencerede tek tek seçip uygulama (yalnızca uygulanabilir öneriler: kararsız / belirlenemeyen / "karar sizin" hariç)
   const pickApply = {
     can: (x) => x.judgment && !["unsure", "und", "undecided", "review"].includes(x.judgment.decision),
-    run: (keys) => api(`/api/ai/judge/${kind}/apply`, { keys: keys.map(String), research_id: rid, provider: aiSel() }),
+    run: (keys) => api(`/api/ai/judge/${kind}/apply`, { keys: keys.map(String), research_id: rid, group: grp, provider: aiSel() }),
     onDone: () => { load(); opts.onApplied?.(); },
   };
   // açık bir açılır liste / kutu varken (kullanıcı seçim yaparken) yoklamayla yeniden çizilmez; odak çıkınca çizilir
@@ -330,7 +333,7 @@ function aiJudge(kind, opts = {}) {
         if (!(await confirmDialog({ title: t("Yapay zekâ önerilerini hazırla"), confirmText: t("Başlat"),
           message: t(`${nf.format(n)} öğe sorulacak (${p.name} · ${p.model}). Tahmini süre: ~${aiDuration(n * spi)} (öğe başına ~${spi.toFixed(1)} sn, ${st.speed?.measured ? "bu bilgisayarda ölçülen" : "varsayılan; ilk istekten sonra ölçülür"}). Görev arka planda çalışır ve kaldığı yerden sürer: istediğiniz zaman durdurup sonra devam edebilirsiniz; uygulama ya da bilgisayar yeniden başlarsa görev yarıda kalır, “Kaldığı yerden devam et” ile sürdürülür.`) }))) return;
         go.disabled = true;
-        try { const r = await api(`/api/ai/judge/${kind}`, { limit: lim.value ? Number(lim.value) : null, batch: Number(batch.value) || null, research_id: rid, provider: aiSel() }); draw({ ...st, task: r.task }); watch(); }
+        try { const r = await api(`/api/ai/judge/${kind}`, { limit: lim.value ? Number(lim.value) : null, batch: Number(batch.value) || null, research_id: rid, group: grp, provider: aiSel() }); draw({ ...st, task: r.task }); watch(); }
         catch (err) { toast("err", err.message); go.disabled = false; }
       });
       if (st.skipped) items.push(el("p", { class: "hint", text: t(`Yapay zekâya gönderilmeyenler: kaynağın bildirdiği dil İngilizce ${nf.format(st.skipped.src_en)} · kaynağın bildirdiği dil İngilizce dışı ${nf.format(st.skipped.src_other)} · elle seçilen ${nf.format(st.skipped.manual)} · desteklenmeyen dil olarak dışlanan ${nf.format(st.skipped.excluded)} eser.`) }));
@@ -345,8 +348,8 @@ function aiJudge(kind, opts = {}) {
         st.models.length ? el("p", { class: "hint", text: t(`Öneriyi üreten model(ler): ${st.models.join(", ")}`) }) : null);
     } else if (st.suggested) {
       items.push(el("h4", { class: "wiz-sub", text: t("Sonuçlar") }), matrix(st));
-      if (kind === "dup" && st.bands) {   // toplu uygulama benzerlik bandına göre
-        items.push(el("h4", { class: "wiz-sub", text: t("Benzerlik bantlarına göre uygula") }), dupBands(st),
+      if (kind === "dup" && st.bands) {   // toplu uygulama olasılık bandına göre
+        items.push(el("h4", { class: "wiz-sub", text: t("Olasılık bantlarına göre uygula") }), dupBands(st),
           st.models.length ? el("p", { class: "hint", text: t(`Öneriyi üreten model(ler): ${st.models.join(", ")}`) }) : null);
         box.replaceChildren(...items.filter(Boolean)); box.open = open; return;
       }
@@ -370,7 +373,7 @@ function aiJudge(kind, opts = {}) {
         if (!(await confirmDialog({ title: t("Yapay zekâ önerilerini uygula"), confirmText: t("Uygula"), danger: (kind === "dup" && dec.value === "same") || act?.value === "exclude",
           message: t(`${nf.format(n())} öğeye “${dec.selectedOptions[0].textContent}${act ? " → " + act.selectedOptions[0].textContent : ""}” uygulanacak. Önce bir örneği listede denetleyin.`) }))) return;
         app.disabled = true;
-        try { const r = await api(`/api/ai/judge/${kind}/apply`, { decision: dec.value, basis: bas.value || null, ...aiConfBody(conf.value), research_id: rid, action: act?.value || null }); toast("ok", t(`${nf.format(r.changed)} öğeye uygulandı.`)); load(); opts.onApplied?.(); }
+        try { const r = await api(`/api/ai/judge/${kind}/apply`, { decision: dec.value, basis: bas.value || null, ...aiConfBody(conf.value), research_id: rid, group: grp, action: act?.value || null }); toast("ok", t(`${nf.format(r.changed)} öğeye uygulandı.`)); load(); opts.onApplied?.(); }
         catch (err) { toast("err", err.message); app.disabled = false; }
       });
       items.push(el("h4", { class: "wiz-sub", text: t("Önerileri toplu uygula") }), el("div", { class: "rs-gap-edit" }, dec, bas, conf, cnt, app),

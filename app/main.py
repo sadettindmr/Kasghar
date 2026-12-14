@@ -37,6 +37,8 @@ import api_multi
 import api_records
 import api_search
 import api_research
+import api_active
+import api_catchup
 import api_research_ai
 import api_topic_sim
 import api_ai_judge
@@ -280,7 +282,7 @@ async def lifespan(_app):
 app = FastAPI(title="Kasghar", version=__version__, lifespan=lifespan)
 # Sıra önemlidir: sabit yollar (ör. /api/jobs/active) değişkenli yollardan (/api/jobs/{job_id}) önce
 for _module in (api_search, api_records, api_admin, api_import, api_fulltext, api_duplicates, api_citations, api_multi,
-                api_analysis, api_research, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
+                api_analysis, api_research, api_active, api_catchup, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
     app.include_router(_module.router)
 
 

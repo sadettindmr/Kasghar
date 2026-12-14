@@ -172,7 +172,7 @@ def _research(client, db, fake):
     put_filter(client, pid)
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)
-    _put(client, pid, "dedup", {"skipped": ["duplicates"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
     _put(client, pid, "relations", {"skipped": ["relations"]})
     client.post(f"/api/research/{pid}/prep/lang")
     wait_for(lambda: not client.get(f"/api/research/{pid}/prep").json()["task"])

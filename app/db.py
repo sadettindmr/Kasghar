@@ -42,6 +42,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+import dup_prob
 import query as query_lang
 from lang import record_language
 
@@ -886,6 +887,17 @@ DELETE FROM ai_judgments WHERE kind = 'lang';
 -- aşama içi yüzdelikleri (konu metni, PICOS öğeleri, kavram gruplarının kelime puanı; sırası ölçütlerden kurulur)
 ALTER TABLE research_similarity ADD COLUMN IF NOT EXISTS fused REAL;
 ALTER TABLE research_similarity ADD COLUMN IF NOT EXISTS parts REAL[];
+-- 4.3.2 (B10) havuzun son hâli: o. adımı tamamlanınca havuzdaki eserler tarihli sürüm olarak dondurulur (değiştiyse
+-- yeni sürüm). prisma: o anki PRISMA kutuları. Kullanıcının adım onayıyla oluşur, günlükten yeniden kurulamaz: yedeğe girer.
+CREATE TABLE IF NOT EXISTS research_pool_versions (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    version    INT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    works      INT NOT NULL,
+    work_ids   BIGINT[] NOT NULL,
+    prisma     JSONB,
+    PRIMARY KEY (project_id, version)
+);
 """
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"
@@ -1948,7 +1960,8 @@ class Database:
                       p.same_year, p.same_author, p.score,
                       a.norm_title AS ta, b.norm_title AS tb, a.year AS ya, b.year AS yb,
                       a.first_author AS fa, b.first_author AS fb, a.container AS ca, b.container AS cb,
-                      a.meta->>'pages' AS pa, b.meta->>'pages' AS pb
+                      a.meta->>'pages' AS pa, b.meta->>'pages' AS pb, a.type_label AS xa, b.type_label AS xb,
+                      a.has_abstract AS aba, b.has_abstract AS abb
                FROM dup_pairs p JOIN records a ON a.id = p.record_a JOIN records b ON b.id = p.record_b
                WHERE a.work_id <> b.work_id""").fetchall()
         blocked = {(r["x"], r["y"]) for r in conn.execute(
@@ -1996,9 +2009,16 @@ class Database:
             certain = bool(p["ta"] and p["ta"] == p["tb"] and len(p["ta"]) >= self.CERTAIN_TITLE_LEN
                            and p["ta"] not in generic and p["ya"] and p["ya"] == p["yb"] and p["fa"] and p["fa"] == p["fb"]
                            and same(p["ca"], p["cb"]) and same(p["pa"], p["pb"]))
+            # 4.3.1 (B6): "aynı çalışma" olasılığı ve bandı (dup_prob; DOI'ler eser düzeyinde)
+            prob = round(dup_prob.probability({
+                "sim": p["sim"], "ta": p["ta"], "tb": p["tb"], "ya": p["ya"], "yb": p["yb"], "fa": p["fa"], "fb": p["fb"],
+                "ca": p["ca"], "cb": p["cb"], "pa": p["pa"], "pb": p["pb"], "xa": p["xa"], "xb": p["xb"],
+                "da": ids.get(wa, {}).get("doi"), "db": ids.get(wb, {}).get("doi"), "aba": p["aba"], "abb": p["abb"],
+                "generic": p["ta"] in generic or p["tb"] in generic}), 3)
             result.append({"work_a": wa, "work_b": wb, "record_a": p["record_a"], "record_b": p["record_b"],
                            "similarity": round(p["sim"], 3), "same_year": p["same_year"],
-                           "same_author": p["same_author"], "score": p["score"], "certain": certain})
+                           "same_author": p["same_author"], "score": p["score"], "certain": certain,
+                           "prob": 1.0 if certain else prob, "band": "high" if certain else dup_prob.band(prob)})
         result.sort(key=lambda x: -x["score"])
         self._suggest_cache = (sig, result)
         self._suggest_hidden = hidden
@@ -2050,7 +2070,9 @@ class Database:
         out = []
         for g in groups.values():
             best = max(g["pairs"], key=lambda x: x["score"])
+            prob = min(x.get("prob", 0.0) for x in g["pairs"])   # grubun en zayıf bağı
             out.append({"works": sorted(g["works"]), "pairs": g["pairs"], "score": best["score"],
+                        "prob": prob, "band": dup_prob.band(prob) if prob < 1 else "high",
                         "certain": all(x.get("certain") for x in g["pairs"]),
                         "similarity": min(x["similarity"] for x in g["pairs"]),
                         "same_year": all(x["same_year"] for x in g["pairs"]),
@@ -2058,7 +2080,7 @@ class Database:
         return sorted(out, key=lambda x: -x["score"])
 
     def suggestions(self, limit: int, offset: int, certain_only: bool = False,
-                    research_id: int | None = None) -> dict:
+                    research_id: int | None = None, band: str | None = None) -> dict:
         """Öneri grupları. Her grupta eserler (kayıtlarıyla), grubu oluşturan çiftler ve
         uyarılar: eserlerin DOI'leri veya dergileri farklıysa aynı başlıklı ayrı yayınlar
         (ör. aynı yazının farklı dergilerde yayımlanması) olabilir. research_id: yalnızca iki eseri de o araştırmada
@@ -2070,6 +2092,11 @@ class Database:
                 pairs = [p for p in pairs if p["work_a"] in works and p["work_b"] in works]
             # kesin eşleşenler: yalnızca kesin çiftlerden kurulan gruplar (karışık bir grubun kesin kısmı da bağlanabilsin)
             clusters = self._clusters([p for p in pairs if p["certain"]] if certain_only else pairs)
+            bands = {b: 0 for b, _ in dup_prob.BANDS}
+            for c in clusters:
+                bands[c["band"]] += 1
+            if band:   # 4.3.1: olasılık bandı (grubun en zayıf bağına göre)
+                clusters = [c for c in clusters if c["band"] == band]
             page = clusters[offset: offset + limit]
             members = self._members(conn, sorted({w for c in page for w in c["works"]}))
         items = []
@@ -2084,19 +2111,20 @@ class Database:
                 warnings.append("different_doi")
             if len(journals) > 1:
                 warnings.append("different_journal")
-            items.append({**{k: c[k] for k in ("score", "similarity", "same_year", "same_author", "certain")},
+            items.append({**{k: c[k] for k in ("score", "similarity", "same_year", "same_author", "certain", "prob",
+                                               "band")},
                           "works": works, "warnings": warnings,
                           "pairs": [{"record_a": p["record_a"], "record_b": p["record_b"]} for p in c["pairs"]]})
-        return {"total": len(clusters), "items": items}
+        return {"total": len(clusters), "items": items, "bands": bands}
 
     def link_all_suggestions(self, skip_warned: bool, progress=None, cancelled=None, certain_only: bool = False,
-                             research_id: int | None = None) -> dict:
+                             research_id: int | None = None, band: str | None = None) -> dict:
         """Tüm öneri gruplarını bağlar (arka plan görevi; ilerleme ve iptal). skip_warned: DOI'leri
         veya dergileri farklı (ayrı yayın olabilecek) grupları atlar. İptalde o ana kadar
         bağlananlar korunur. research_id: yalnızca o araştırmadaki eserler arasındaki öneriler."""
         progress = progress or (lambda *a: None)
         progress("Öneri grupları hazırlanıyor", 0, 0)
-        groups = self.suggestions(100_000, 0, certain_only, research_id=research_id)["items"]
+        groups = self.suggestions(100_000, 0, certain_only, research_id=research_id, band=band)["items"]
         linked = skipped = 0
         for i, g in enumerate(groups, 1):
             if cancelled and cancelled():

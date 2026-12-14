@@ -143,7 +143,7 @@ cache = _Cache()
 
 # Öğe başına süre: görev başlamadan önce tahmini süre için. Ölçülen değer (görev × model, üstel ortalama)
 # app_state ai_speed'de; ölçüm yoksa varsayılan (16 GB M1 Pro'da qwen3.5:9b ile ölçülen değerler).
-SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
+SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0, "simai": 8.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
 SPEED_KEY = "ai_speed"
 
 

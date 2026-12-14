@@ -32,7 +32,7 @@ TABLE_ORDER = ["searches", "works", "records", "search_records", "record_identif
                "citation_networks", "citation_nodes", "citation_edges", "citation_steps",
                "trash", "trash_rows", "type_overrides", "multi_searches", "multi_exclusions",
                "retraction_watch", "dup_scan_rows", "record_annotations", "prep_checks",
-               "research_projects", "research_steps", "research_events", "research_records", "research_removed", "research_decisions", "research_collections",
+               "research_projects", "research_steps", "research_events", "research_records", "research_removed", "research_pool_versions", "research_decisions", "research_collections",
                "research_collection_records", "work_search", "research_files",
                "research_ai_suggestions", "ai_judgments", "research_pool",
                "work_embeddings", "research_similarity", "research_kw_scores", "ai_cache", "lang_votes"]

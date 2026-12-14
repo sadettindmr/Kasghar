@@ -43,14 +43,22 @@ from db import research_pool_sql
 RESEARCH_WORKS = "SELECT work_id FROM rel_pool"
 
 
-def scan(db, progress, cancelled, full: bool = False, research_id: int | None = None) -> dict:
+PARTS = ("sources", "notices", "preprints")
+
+
+def scan(db, progress, cancelled, full: bool = False, research_id: int | None = None,
+         parts: tuple = PARTS) -> dict:
     """full=False (varsayılan): artımlı. Son taramadan (state relations_scan: max_id, at) sonra eklenen ya da güncellenen
     kayıtlar: 1) bunların bildirdiği ilişkiler + karşı tarafı sonradan veritabanına gelmiş dış ilişkilerin kayıtları,
     2) yeni bildirimler tüm veritabanında, eski (eşleşmemiş) bildirimler yalnızca yeni kayıtlar arasında,
     3) en az bir tarafı yeni olan ön baskı çiftleri. İlk tarama ya da full=True: tüm kayıtlar (1 milyon kayıtta ~13 dk).
     meta JSONB yerine aynı bilgiyi taşıyan sütunlar (notice, is_preprint) kullanılır.
     research_id: yalnızca araştırmanın eserleri: kaynakların bildirdiği ilişkiler araştırmanın kayıtlarından,
-    bildirimler ve ön baskı çiftleri iki tarafı da araştırmada olanlar arasında; artımlı durum güncellenmez."""
+    bildirimler ve ön baskı çiftleri iki tarafı da araştırmada olanlar arasında; artımlı durum güncellenmez.
+    parts (4.3.1): yalnızca araştırmada; sources (kaynakların bildirdiği), notices (bildirimler), preprints (ön baskı ↔
+    yayımlanmış sürüm; araştırmanın k. adımı). Kütüphane taraması her zaman üçünü birden yapar."""
+    if research_id is None:
+        parts = PARTS
     stats = {"confirmed_new": 0, "external": 0, "suggested_new": 0, "notices": 0, "preprints": 0}
     if research_id is not None:
         full = True
@@ -77,7 +85,9 @@ def scan(db, progress, cancelled, full: bool = False, research_id: int | None = 
         # değişen kayıtlar önce ucuz sütunlarla bulunur, meta JSONB yalnızca onlarda açılır (koşul tek WHERE'de
         # iken planlayıcı 1 milyon kaydın meta'sını açıyordu: değişen kayıt yokken bile 41 sn)
         progress("1/3 Kaynakların bildirdiği ilişkiler: kayıtlar bulunuyor", 0, 0)
-        if research_id is not None:   # 3.1.6: ilişki bilgisi olan kayıtlar kısmi dizinden (records_relations_idx)
+        if "sources" not in parts:
+            rows = []
+        elif research_id is not None:   # 3.1.6: ilişki bilgisi olan kayıtlar kısmi dizinden (records_relations_idx)
             rows = conn.execute(
                 f"""SELECT r.id, r.source, r.meta->'relations' AS rels FROM records r
                     WHERE r.meta ? 'relations' AND {changed}""", q).fetchall()
@@ -127,7 +137,7 @@ def scan(db, progress, cancelled, full: bool = False, research_id: int | None = 
         any_new = since_id is None or conn.execute(
             "SELECT EXISTS (SELECT 1 FROM records WHERE id > %s) AS x", (since_id,)).fetchone()["x"]
         # 2) bildirimler (geri çekme / düzeltme / endişe) için özgün makale önerisi
-        notices = conn.execute(
+        notices = [] if "notices" not in parts else conn.execute(
             f"""SELECT r.id, r.work_id, r.year, r.title, r.notice AS kind, {changed} AS fresh FROM records r
                WHERE r.notice IS NOT NULL {"AND " + changed if research_id is not None else ""} AND NOT EXISTS (
                    SELECT 1 FROM relations rel JOIN records x ON x.id = rel.later_id
@@ -179,6 +189,8 @@ def scan(db, progress, cancelled, full: bool = False, research_id: int | None = 
 
         # 3) ön baskı ↔ yayımlanmış sürüm (artımlı: en az bir tarafı yeni)
         scope = f"AND work_id IN ({RESEARCH_WORKS})" if research_id is not None else ""
+        if "preprints" not in parts:
+            scope += " AND false"
         n_pre = conn.execute(f"SELECT count(*) AS n FROM records WHERE is_preprint {scope}").fetchone()["n"]
         stats["preprints_scanned"] = n_pre
         progress("3/3 Ön baskıların yayımlanmış sürümleri aranıyor ({} ön baskı)".format(_n(n_pre)), 0, 0)
