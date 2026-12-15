@@ -39,6 +39,11 @@ import api_search
 import api_research
 import api_active
 import api_catchup
+import api_charms
+import api_refpool
+import api_reffiles
+import api_refscores
+import api_writing
 import api_research_ai
 import api_topic_sim
 import api_ai_judge
@@ -171,7 +176,7 @@ def _dedupe_tasks(rows: list[dict]) -> list[dict]:
     return keep
 
 
-NO_AUTO_RESUME = {"ai_judge", "ai_screen"}   # yapay zekâ görevleri (yerel model) açılışta sürdürülmez
+NO_AUTO_RESUME = {"ai_judge", "ai_screen", "charms", "ref_match", "writing"}   # yapay zekâ görevleri (yerel model) açılışta sürdürülmez
 
 
 def _resume_interrupted_jobs():
@@ -282,7 +287,7 @@ async def lifespan(_app):
 app = FastAPI(title="Kasghar", version=__version__, lifespan=lifespan)
 # Sıra önemlidir: sabit yollar (ör. /api/jobs/active) değişkenli yollardan (/api/jobs/{job_id}) önce
 for _module in (api_search, api_records, api_admin, api_import, api_fulltext, api_duplicates, api_citations, api_multi,
-                api_analysis, api_research, api_active, api_catchup, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
+                api_analysis, api_research, api_active, api_catchup, api_charms, api_refpool, api_reffiles, api_refscores, api_writing, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
     app.include_router(_module.router)
 
 

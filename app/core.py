@@ -885,7 +885,9 @@ class ScanJob:
               "enrich_ids": "Kimlik ve kurum bilgilerini tamamlama",
               "lang_detect": "Dil tespiti ve doğrulaması", "lang_votes": "Dil tespiti: hızlı modeller", "research_prep": "Araştırmanın ön işlemi",
               "search_index": "Arama dizini (anahtar kelime taraması)", "research_files": "Tam metin dosyalarını eşleştirme",
-              "ai_screen": "Yapay zekâ tarama önerileri", "ai_judge": "Yapay zekâ karar önerileri",
+              "ai_screen": "Yapay zekâ tarama önerileri", "charms": "Veri çıkarımı (CHARMS)", "ref_files": "Kaynakların tam metinleri",
+              "ref_match": "Tam metinlerin yapay zekâyla eşleştirilmesi", "ref_scores": "Kaynak puanları",
+              "writing": "Makale yazımı", "ai_judge": "Yapay zekâ karar önerileri",
               "topic_sim": "Konu benzerliği (yapay zekâ)", "kw_rank": "Bilgisiz eserlerin sıralaması (anahtar kelime taraması)", "backup": "Yedek alma", "restore": "Yedekten geri yükleme"}
     LINKS = {"duplicates": "/duplicates", "relations": "/relations", "import_metadata": "/library", "import_pdfs": "/library",
              "link_all": "/duplicates#merged", "citations": "/citations", "citation_import": "/citations",
@@ -893,7 +895,7 @@ class ScanJob:
              "multi_search": "/", "retraction_watch": "/relations",
              "enrich_ids": "/library", "lang_detect": "/language", "lang_votes": "/language",
              "research_prep": "/research", "search_index": "/research",
-             "research_files": "/research", "ai_screen": "/research", "topic_sim": "/research", "kw_rank": "/research", "backup": "/admin#backup", "restore": "/admin#backup",
+             "research_files": "/research", "ai_screen": "/research", "charms": "/research", "ref_files": "/research", "ref_match": "/research", "ref_scores": "/research", "writing": "/research", "topic_sim": "/research", "kw_rank": "/research", "backup": "/admin#backup", "restore": "/admin#backup",
              "ai_judge": "/research"}
 
     def __init__(self, kind: str, fn, log: bool = True, detail: str | None = None,

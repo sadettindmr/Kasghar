@@ -898,6 +898,75 @@ CREATE TABLE IF NOT EXISTS research_pool_versions (
     prisma     JSONB,
     PRIMARY KEY (project_id, version)
 );
+-- 4.4.1 u. Veri çıkarımı (CHARMS): geçerli değerler (kullanıcı girer ya da bir modelin yanıtını onaylar; batch / prev:
+-- son toplu onayın geri alınması için önceki değer) ve modellerin yanıtları (model başına; karar değildir). Kayıt =
+-- eserin temsilci kaydı (eser başına okunur). İkisi de yedeğe girer (yanıtlar uzun süren yerel model işinin ürünü).
+CREATE TABLE IF NOT EXISTS charms_values (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id  BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    field      TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'user',      -- user | ai
+    model      TEXT,
+    batch      TEXT,
+    prev       JSONB,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id, field)
+);
+CREATE INDEX IF NOT EXISTS charms_values_record_idx ON charms_values (record_id);
+CREATE TABLE IF NOT EXISTS charms_ai (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id  BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    field      TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    provider   TEXT,
+    prompt_version TEXT,
+    value      TEXT,
+    quote      TEXT,
+    quote_ok   BOOLEAN,
+    flags      TEXT[] NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id, field, model)
+);
+CREATE INDEX IF NOT EXISTS charms_ai_record_idx ON charms_ai (record_id);
+-- 4.4.2 v. Referans havuzu: s. adımında dahil edilen çalışmalara (canlı okunur, burada tutulmaz) ek olarak kullanıcının
+-- seçtiği kaynaklar (eser başına bir satır, temsilci kayıt). role: background / methods / discussion / other;
+-- origin: reviews / research / library (nereden eklendiği). Kullanıcı verisidir: yedeğe girer.
+CREATE TABLE IF NOT EXISTS research_refs (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id  BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL DEFAULT 'background',
+    note       TEXT,
+    origin     TEXT,
+    added_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS research_refs_record_idx ON research_refs (record_id);
+-- 4.4.3 y. Kaynak puanları: referans havuzundaki eserin (temsilci kaydı) konuya yakınlık ve önem puanı (0–100) ve
+-- kullanıcının sabitlemesi (always: yazımda her zaman kaynak, never: hiç). Puanlar hesaplanır, sabitleme kullanıcı verisi
+CREATE TABLE IF NOT EXISTS research_ref_scores (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id  BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    relevance  REAL,
+    importance REAL,
+    score      REAL,
+    method     TEXT,
+    pinned     TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS research_ref_scores_record_idx ON research_ref_scores (record_id);
+-- 4.4.3 z. Makale yazımı: bölüm metinleri (yapay zekâ taslağı ya da kullanıcının düzenlediği), durum, sorunlar
+CREATE TABLE IF NOT EXISTS research_writing (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    section    TEXT NOT NULL,
+    text       TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'draft',
+    model      TEXT,
+    issues     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, section)
+);
 """
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"

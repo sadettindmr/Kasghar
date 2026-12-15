@@ -77,7 +77,7 @@ def test_title_abstract_fulltext_and_prisma(client, db, fake):
     csv = client.get(f"/api/research/{pid}/prisma.csv")
     assert csv.status_code == 200 and "Derlemeye dahil edilen" in csv.text
     r = _put(client, pid, "prisma", {}).json()
-    assert _steps(r)["prisma"]["data"]["prisma"]["included"] == 1 and r["current"] is None
+    assert _steps(r)["prisma"]["data"]["prisma"]["included"] == 1 and r["current"] == "charms"   # 4.4.1
     # tamamlanmış başlık-özet aşamasında karar değişince sonrakiler güncellenmeli
     c = client.post(f"{base}/ta/decide", json={"record_ids": [ids[3]], "decision": "exclude", "reason": "design"}).json()
     assert c["exclude"] == 3

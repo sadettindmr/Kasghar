@@ -25,6 +25,8 @@ PROFILES = {
     "ta_screen": ("medium", 8192),
     "ft_screen": ("large", 32768),
     "charms": ("large", 32768),
+    "ref_match": ("medium", 8192),
+    "writing": ("large", 32768),
     "lang": ("small", 4096),
     "lang_filter": ("medium", 4096),
     "relations": ("small", 4096),

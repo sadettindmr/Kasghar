@@ -425,10 +425,11 @@ class _FtFinder:
             out += [np.frombuffer(topic_sim.pack(v), dtype=np.float32) for v in r["vectors"]]
         return np.vstack(out)
 
-    def passages(self, x: dict, budget: int) -> list[str]:
+    def scored(self, x: dict) -> tuple[list[str], list[list[float]]]:
+        """Tam metnin parçaları ve parça × sorgu benzerlikleri (4.4.1: u. adımında alan grupları sütun alt kümesiyle)."""
         parts = ft_passages.chunks(ft_passages.strip_references(x.get("fulltext") or ""))
         if not parts:
-            return []
+            return [], []
         scores = None
         if self.qv is not None:
             try:
@@ -437,7 +438,11 @@ class _FtFinder:
                 scores = None
         if scores is None:
             scores = ft_passages.lexical_scores(parts, self.queries)
-        return ft_passages.select(parts, scores, budget)
+        return parts, scores
+
+    def passages(self, x: dict, budget: int) -> list[str]:
+        parts, scores = self.scored(x)
+        return ft_passages.select(parts, scores, budget) if parts else []
 
     def unload(self):
         if self.p:

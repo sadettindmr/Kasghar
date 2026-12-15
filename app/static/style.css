@@ -2310,3 +2310,44 @@ dialog.ai-rec-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .rs-catchup-table td.num { text-align: right; white-space: nowrap; }
 .rs-catchup-table tr.has-det td { padding-bottom: 0; }
 .rs-catchup-table tr.rs-catchup-det td { padding-top: 0; padding-left: 1.2rem; border-bottom: 1px solid var(--border); }
+
+/* 4.4.1 u. Veri çıkarımı (CHARMS) */
+.rs-charms-fields { width: 100%; border-collapse: collapse; }
+.rs-charms-fields td, .rs-charms-fields th { padding: 3px 4px; text-align: left; vertical-align: top; }
+.rs-charms-fields input.rs-charms-in { width: 100%; min-width: 7em; }
+.rs-charms-fields input.rs-charms-in.wide { min-width: 14em; }
+.rs-charms-nav { flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.rs-charms-nav select.rs-charms-work { flex: 1 1 240px; min-width: 0; max-width: 100%; }
+.rs-charms-nav select { flex: 0 1 auto; max-width: 100%; }
+.rs-charms-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.rs-charms-table th, .rs-charms-table td { padding: 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.rs-charms-table td { min-width: 11em; overflow-wrap: anywhere; }
+.rs-charms-table td.rs-charms-label { min-width: 9em; max-width: 16em; }
+.rs-charms-table td.rs-charms-val textarea { width: 100%; min-width: 12em; font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.rs-charms-table tr.rs-charms-domain th { background: var(--accent-soft); color: var(--page-accent); font-size: .85rem; }
+.rs-charms-ans { white-space: pre-wrap; }
+.rs-charms-quote { font-size: .85em; margin: 2px 0; }
+
+/* 4.4.2 v. Referans havuzu */
+.rs-ref-list { margin: 6px 0; padding-left: 22px; }
+.rs-ref-item { margin: 6px 0; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.rs-ref-main { min-width: 0; }
+.rs-ref-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.rs-ref-edit select { flex: 0 1 auto; max-width: 100%; }
+.rs-ref-edit input.rs-ref-note { flex: 1 1 200px; min-width: 0; }
+.rs-ref-check { display: inline-flex; gap: 6px; align-items: center; margin-top: 4px; }
+.rs-ref-add .rs-gap-edit, .rs-ref-out .rs-gap-edit, .rs-ref-pool .rs-gap-edit { flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.rs-ref-add .rs-gap-edit select, .rs-ref-out .rs-gap-edit select, .rs-ref-pool .rs-gap-edit select { flex: 0 1 auto; max-width: 100%; }
+/* 4.4.3 y. kaynak puanları, z. makale yazımı */
+.rs-score-wrap { overflow-x: auto; max-width: 100%; }
+.rs-score-table { width: 100%; border-collapse: collapse; font-size: .92em; }
+.rs-score-table th, .rs-score-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.rs-score-table td:nth-child(2) { min-width: 220px; overflow-wrap: anywhere; }
+.rs-score-table td.num { text-align: right; white-space: nowrap; }
+.rs-ref-pool label { display: inline-flex; gap: 6px; align-items: center; }
+input.rs-num { width: 6em; }
+.rs-wr-sections { display: grid; gap: 6px; margin: 10px 0; }
+.rs-wr-sec { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.rs-wr-sec > summary { cursor: pointer; font-weight: 600; }
+.rs-wr-sec textarea { width: 100%; box-sizing: border-box; font-family: inherit; line-height: 1.5; margin: 6px 0; }
+.rs-wr-sec .rs-gap-edit { flex-wrap: wrap; align-items: center; }

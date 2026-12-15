@@ -483,6 +483,24 @@ def save_step(pid: int, step: str, body: StepIn):
                 ctx = _stage_ctx(conn, pid, step)
             elif step == "prisma":
                 ctx = {"prisma": _prisma(conn, pid, rows)}
+            elif step == "charms":   # 4.4.1 u. veri çıkarımı
+                import api_charms
+                ctx = api_charms.step_ctx(conn, pid, rows)
+            elif step == "refpool":   # 4.4.2 v. referans havuzu
+                import api_refpool
+                ctx = api_refpool.step_ctx(conn, pid)
+            elif step == "ref_fulltext":   # 4.4.3 w. eksik tam metinler
+                import api_reffiles
+                ctx = api_reffiles.step_ctx(conn, pid, rows)
+            elif step == "base_articles":   # 4.4.3 x. base makaleler
+                import api_reffiles
+                ctx = api_reffiles.base_ctx(conn, pid)
+            elif step == "ref_scores":   # 4.4.3 y. kaynak puanları
+                import api_refscores
+                ctx = api_refscores.step_ctx(conn, pid)
+            elif step == "writing":   # 4.4.3 z. makale yazımı
+                import api_writing
+                ctx = api_writing.step_ctx(conn, pid, rows)
             elif step == "topic_ai":   # 3.1.12 n. Konu benzerliği
                 import api_topic_sim
                 try:
@@ -2622,9 +2640,13 @@ def _link_file(conn, pid: int, fid: int, record_id: int, method: str | None = No
     row = conn.execute("SELECT * FROM research_files WHERE id = %s AND project_id = %s", (fid, pid)).fetchone()
     if not row:
         raise HTTPException(404, "Dosya bulunamadı.")
+    # 4.4.3: araştırmanın eserleri ya da referans havuzuna (v.) Kütüphane'den eklenmiş kaynaklar
     ok = conn.execute("""SELECT 1 FROM records x JOIN records y ON y.work_id = x.work_id
-                         JOIN research_records rr ON rr.record_id = y.id AND rr.project_id = %s
-                         WHERE x.id = %s LIMIT 1""", (pid, record_id)).fetchone()
+                         WHERE x.id = %s AND (EXISTS (SELECT 1 FROM research_records rr WHERE rr.record_id = y.id
+                                                      AND rr.project_id = %s)
+                                              OR EXISTS (SELECT 1 FROM research_refs f WHERE f.record_id = y.id
+                                                         AND f.project_id = %s)) LIMIT 1""",
+                      (record_id, pid, pid)).fetchone()
     if not ok:
         raise HTTPException(404, "Kayıt araştırmada bulunamadı.")
     try:

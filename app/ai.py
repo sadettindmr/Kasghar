@@ -63,7 +63,7 @@ PRESETS = {
 }
 
 # Yapay zekâ görevleri (yönlendirme tablosu). READY: uygulamada çalışan görevler; diğerleri sırayla gelecek.
-READY = {"keywords", "topic_screen", "topic_leak", "ta_screen", "ft_screen", "lang", "lang_filter", "relations", "duplicates", "prisma_report", "topic_ai", "sim_judge"}
+READY = {"keywords", "topic_screen", "topic_leak", "ta_screen", "ft_screen", "lang", "lang_filter", "relations", "duplicates", "prisma_report", "topic_ai", "sim_judge", "charms", "ref_match", "writing"}
 TASKS = {
     "keywords": "Anahtar kelime ve arama sorgusu önerisi (d)",
     "topic_screen": "Anahtar kelime taramasında yapay zekâ bandına karar önerisi (j)",
@@ -72,7 +72,9 @@ TASKS = {
     "sim_judge": "Konu benzerliğinde eşik bandına karar önerisi: PICOS ve çalışma tipi (n)",
     "ta_screen": "Başlık-özet taramasında karar önerisi (p)",
     "ft_screen": "Tam metin taramasında karar önerisi (s)",
-    "charms": "Tam metinden veri çıkarımı (CHARMS)",
+    "charms": "Tam metinden veri çıkarımı: CHARMS (u); üç model",
+    "ref_match": "Eksik tam metinlerde PDF ile kaynak eşleştirme önerisi (w)",
+    "writing": "Makale yazımı: bölüm taslakları (z)",
     "lang": "Dil kararı: tespit edilemeyen ve kaynakla uyuşmayan kayıtlar",
     "lang_filter": "Dil karşılaştırmasında düz metinden süzgeç",
     "relations": "İlişki önerilerinde karar önerisi (ön baskı, düzeltme…)",

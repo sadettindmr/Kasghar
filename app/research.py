@@ -25,6 +25,7 @@ KINDS = {
 }
 BOTH = ("review", "original")
 REVIEW = ("review",)
+ORIGINAL = ("original",)
 
 # (anahtar, harf, başlık, aşama, uygulandığı türler, hazır mı)
 STEPS = [
@@ -56,9 +57,14 @@ STEPS = [
     ("fulltext", "r", "Tam metinlerin bulunması", 4, BOTH, True),
     ("ft_screen", "s", "Tam metin taraması", 4, REVIEW, True),
     ("prisma", "t", "Analizler ve PRISMA akış şeması", 4, REVIEW, True),
-    ("charms", "u", "Veri çıkarımı (CHARMS)", 5, REVIEW, False),
-    ("refpool", "v", "Referans havuzu", 5, BOTH, False),
-    ("writing", "y–z", "Makale yazımı", 6, BOTH, False),
+    ("charms", "u", "Veri çıkarımı (CHARMS)", 5, REVIEW, True),
+    ("refpool", "v", "Referans havuzu", 5, BOTH, True),
+    # 4.4.3 makale yazımından önce: havuzun eksik tam metinleri, base makaleler (derleme), kaynak puanları
+    ("ref_fulltext", "w", "Eksik tam metinler", 5, BOTH, True),
+    ("base_articles", "x", "Base makaleler", 5, REVIEW, True),
+    ("ref_scores", "y", "Kaynak puanları", 5, BOTH, True),
+    ("writing", "z", "Makale yazımı (derleme)", 6, REVIEW, True),
+    ("writing_original", "z", "Makale yazımı (araştırma makalesi)", 6, ORIGINAL, False),
 ]
 STEP_KEYS = [s[0] for s in STEPS]
 PHASES = {1: "Protokol", 2: "Kaynaklar ve aramalar", 3: "Ön eleme ve hazırlık", 4: "Tarama ve PRISMA",
@@ -1149,7 +1155,79 @@ def _clean_prisma(d: dict, complete: bool, ctx=None) -> dict:
     return {"prisma": (ctx or {}).get("prisma") or {}, "note": _text(d.get("note"), 2000)}
 
 
-CLEANERS = {"topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
+def _clean_charms(d: dict, complete: bool, ctx=None) -> dict:
+    """u. Veri çıkarımı (CHARMS, 4.4.1): form (alanlar), şablon; ctx = {works, fields, cells, filled, empty_works,
+    running}. Tamamlamak için dahil edilen eser olmalı ve çıkarım görevi sürmemeli; boş hücreler engellemez
+    (bildirilmeyen bilgi boş kalır)."""
+    import charms
+    ctx = ctx or {}
+    try:
+        fields = charms.clean_fields(d.get("fields")) if d.get("fields") is not None else charms.template(d.get("template"))
+    except charms.FieldError as e:
+        raise StepError(str(e))
+    if complete:
+        if not fields:
+            raise StepError("Veri çıkarım formunda alan yok.")
+        if not ctx.get("works"):
+            raise StepError("s. Tam metin taramasında dahil edilen eser yok.")
+        if ctx.get("running"):
+            raise StepError("Yapay zekâ veri çıkarımı sürüyor; bitince ya da durdurunca tamamlayın.")
+    tpl = d.get("template") if d.get("template") in charms.TEMPLATES else charms.DEFAULT_TEMPLATE
+    return {"template": tpl, "fields": fields, "counts": {k: v for k, v in ctx.items() if k != "running"},
+            "note": _text(d.get("note"), 1000)}
+
+
+def _clean_refpool(d: dict, complete: bool, ctx=None) -> dict:
+    """v. Referans havuzu (4.4.2): ctx = {included, refs, total, roles}. Tamamlamak için havuzda en az bir kaynak
+    olmalı. Kaynaklar adımın verisinde değil research_refs'te; burada yalnızca sayılar ve not saklanır."""
+    ctx = ctx or {}
+    if complete and not ctx.get("total"):
+        raise StepError("Referans havuzunda kaynak yok: dahil edilen çalışma ya da eklenmiş kaynak olmalı.")
+    return {"counts": ctx, "note": _text(d.get("note"), 1000)}
+
+
+def _clean_ref_fulltext(d: dict, complete: bool, ctx=None) -> dict:
+    """w. Eksik tam metinler (4.4.3): ctx = api_reffiles.step_ctx (sayılar; "Erişilemedi" listesi sunucudan, istemciden
+    değil). Tamamlamak için havuzun tam metni olmayan her eseri ya bulunmuş ya da "Erişilemedi" işaretlenmiş olmalı."""
+    ctx = ctx or {}
+    if complete and ctx.get("running"):
+        raise StepError("Eşleştirme işi sürüyor; bitince tamamlayın.")
+    if complete and ctx.get("missing"):
+        raise StepError(f"Tam metni olmayan {ctx['missing']} kaynak var: PDF'ini ekleyin ya da “Erişilemedi” işaretleyin.")
+    return {"counts": {k: v for k, v in ctx.items() if k not in ("unavailable_ids",)},
+            "unavailable": ctx.get("unavailable_ids") or [], "note": _text(d.get("note"), 1000)}
+
+
+def _clean_base(d: dict, complete: bool, ctx=None) -> dict:
+    """x. Base makaleler (4.4.3, derleme): ctx = {base, with_fulltext}. Base makale eklemek isteğe bağlıdır."""
+    return {"counts": ctx or {}, "note": _text(d.get("note"), 1000)}
+
+
+def _clean_ref_scores(d: dict, complete: bool, ctx=None) -> dict:
+    """y. Kaynak puanları (4.4.3): ctx = {total, scored, running}. Tamamlamak için havuzun her kaynağı puanlanmış olmalı."""
+    ctx = ctx or {}
+    if complete and ctx.get("running"):
+        raise StepError("Puan hesabı sürüyor; bitince tamamlayın.")
+    if complete and (not ctx.get("total") or ctx.get("scored", 0) < ctx["total"]):
+        raise StepError("Kaynakların puanı hesaplanmadı (ya da havuza sonradan kaynak eklendi): “Puanları hesapla”.")
+    return {"counts": ctx, "note": _text(d.get("note"), 1000)}
+
+
+def _clean_writing(d: dict, complete: bool, ctx=None) -> dict:
+    """z. Makale yazımı (4.4.3): ayarlar (kaynak sayısı, biçim, kaynak listesi) sunucuda yazımı başlatırken saklanır
+    (ctx["settings"]); tamamlamak için bütün bölümler onaylanmış olmalı."""
+    ctx = ctx or {}
+    if complete and ctx.get("running"):
+        raise StepError("Yazım sürüyor; bitince tamamlayın.")
+    if complete and ctx.get("approved", 0) < ctx.get("sections", 1):
+        raise StepError(f"Onaylanmamış bölüm var ({ctx.get('approved', 0)} / {ctx.get('sections')} onaylı).")
+    s = ctx.get("settings") or {}
+    return {"refs": s.get("refs"), "style": s.get("style"), "ref_ids": s.get("ref_ids") or [],
+            "counts": {k: v for k, v in ctx.items() if k != "settings"}, "note": _text(d.get("note"), 1000)}
+
+
+CLEANERS = {"ref_fulltext": _clean_ref_fulltext, "base_articles": _clean_base, "ref_scores": _clean_ref_scores,
+            "writing": _clean_writing, "refpool": _clean_refpool, "charms": _clean_charms, "topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
             "fulltext": _clean_fulltext, "prisma": _clean_prisma, "enrich_light": _clean_prep, "edit": _clean_edit, "filter": _clean_filter,
             "type": _clean_type, "topic": _clean_topic, "question": _clean_question, "keywords": _clean_keywords,
             "search": _clean_search, "merge": _clean_merge}

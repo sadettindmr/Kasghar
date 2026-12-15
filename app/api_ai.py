@@ -54,7 +54,7 @@ def provider(pid: str | None = None, task: str | None = None) -> dict:
 
 
 # 4.1.1 ortak katmanın kademeli görevleri (üst kademe ve ikinci hakem seçilebilir)
-LAYERED = ("lang", "relations", "duplicates", "ta_screen")
+LAYERED = ("lang", "relations", "duplicates", "ta_screen", "charms")
 
 
 # Dil kararının üç modeli (4.1.11): Görev yönlendirme'deki dil satırının üç sütunu (Sağlayıcı · model = Model 1,
@@ -62,6 +62,10 @@ LAYERED = ("lang", "relations", "duplicates", "ta_screen")
 # dil görevinde üst kademe / ikinci hakem zinciri yoktur, Dil tespiti sayfasında modellerden biri seçilip çalıştırılır.
 LANG_TASK = "lang"
 LANG_SLOTS = ("tasks", "upper", "second")
+# 4.4.1 u. Veri çıkarımı (CHARMS) da üç modellidir (aynı sütunlar Model 1–3; yerleşik model yok): u. adımında modellerden
+# biri seçilip çalıştırılır, yanıtlar model başına saklanıp yan yana karşılaştırılır.
+CHARMS_TASK = "charms"
+MULTI_TASKS = (LANG_TASK, CHARMS_TASK)
 
 
 def lang_builtins() -> list[dict]:
@@ -73,11 +77,16 @@ def lang_builtins() -> list[dict]:
 def lang_models() -> list[dict]:
     """Dil kararının modelleri, sütun sırasıyla (slot 1–3): sağlayıcı (modeli seçilmiş ve açık) ya da yerleşik model
     ({builtin: True}). Model 1 seçilmemişse varsayılan sağlayıcı. Aynı model bir kez."""
+    return slot_models(LANG_TASK, {b["id"]: b for b in lang_builtins()})
+
+
+def slot_models(task: str, builtins: dict | None = None) -> list[dict]:
+    """Üç modelli görevin (MULTI_TASKS) modelleri, sütun sırasıyla (slot 1–3)."""
     c = _cfg()
-    builtins = {b["id"]: b for b in lang_builtins()}
+    builtins = builtins or {}
     out, seen = [], set()
     for i, key in enumerate(LANG_SLOTS, 1):
-        v = c[key].get(LANG_TASK) or (c["default"] if key == "tasks" else None)
+        v = c[key].get(task) or (c["default"] if key == "tasks" else None)
         m = builtins.get(v) or next((x for x in c["providers"] if x["id"] == v), None)
         if not m or (not m.get("builtin") and not (m.get("model") and m.get("enabled", True))):
             continue
@@ -100,7 +109,7 @@ def chain_ids(task: str) -> dict:
     main = provider(task=task)["id"]
     ids = {x["id"] for x in c["providers"]}
     pick = lambda k: (lambda v: v if v in ids and v != main else None)(c[k].get(task))
-    if task == LANG_TASK:   # dilde üst kademe / ikinci hakem sütunları Model 2 / 3'tür, zincir değil
+    if task in MULTI_TASKS:   # dilde ve CHARMS'ta üst kademe / ikinci hakem sütunları Model 2 / 3'tür, zincir değil
         return {"main": main, "upper": None, "second": None}
     return {"main": main, "upper": pick("upper"), "second": pick("second")}
 
@@ -143,7 +152,7 @@ cache = _Cache()
 
 # Öğe başına süre: görev başlamadan önce tahmini süre için. Ölçülen değer (görev × model, üstel ortalama)
 # app_state ai_speed'de; ölçüm yoksa varsayılan (16 GB M1 Pro'da qwen3.5:9b ile ölçülen değerler).
-SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0, "simai": 8.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
+SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0, "simai": 8.0, "charms": 90.0, "writing": 120.0, "refmatch": 12.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
 SPEED_KEY = "ai_speed"
 
 
@@ -278,7 +287,7 @@ def _view() -> dict:
     presets = {k: {x: v for x, v in p.items() if x != "limits"} | {"limits": [list(x) for x in p.get("limits", [])]}
                for k, p in ai.PRESETS.items()}
     return {"presets": presets, "kinds": ai.KINDS, "tasks": ai.TASKS, "ready": sorted(ai.READY), "default": c["default"], "routing": c["tasks"],
-            "layered": list(LAYERED), "upper": c["upper"], "second": c["second"], "lang_task": LANG_TASK, "lang_builtins": lang_builtins(),
+            "layered": list(LAYERED), "upper": c["upper"], "second": c["second"], "lang_task": LANG_TASK, "multi_tasks": list(MULTI_TASKS), "lang_builtins": lang_builtins(),
             "providers": [{**ai.public(p), "used_today": used[p["id"]]} for p in c["providers"]]}
 
 

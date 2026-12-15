@@ -17,7 +17,7 @@ def test_languages_and_step_letters():
     assert research.protocol_languages([]) == ["en"] and research.protocol_languages(["de", "tr"]) == ["en"]
     letters = {k: l for k, l, *_ in research.STEPS}
     assert (letters["filter"], letters["enrich_light"], letters["dedup"], letters["relations"], letters["language"]) == ("h", "i", "k", "l", "m")   # 4.1.2
-    assert (letters["ta_screen"], letters["fulltext"], letters["prisma"], letters["writing"]) == ("p", "r", "t", "y–z")
+    assert (letters["ta_screen"], letters["fulltext"], letters["prisma"], letters["writing"]) == ("p", "r", "t", "z")
     assert research.STEP_SUBS["language"] == ["lang"] and research.STEP_SUBS["filter"] == ["retraction"]
     assert research.STEP_SUBS["enrich_light"] == ["abstracts", "ids", "dedup_ids"]
 

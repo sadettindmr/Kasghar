@@ -32,6 +32,10 @@ RECORD_TABLES = [
     ("lang_votes", ("record_id",)),
     ("research_collection_records", ("record_id",)),
     ("record_annotations", ("record_id",)),
+    ("charms_values", ("record_id",)),
+    ("charms_ai", ("record_id",)),
+    ("research_refs", ("record_id",)),
+    ("research_ref_scores", ("record_id",)),
 ]
 # Geri yükleme sırası ve her tablonun yabancı anahtar koşulları (alias d = geri yüklenen satır)
 RESTORE_ORDER = [
@@ -65,6 +69,14 @@ RESTORE_ORDER = [
     ("research_collection_records", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                                     "AND EXISTS (SELECT 1 FROM research_collections c WHERE c.id = d.collection_id)"),
     ("record_annotations", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id)"),
+    ("charms_values", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                      "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("charms_ai", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                  "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("research_refs", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                      "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("research_ref_scores", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                            "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
     ("citation_nodes", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),
     ("citation_edges", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),
     ("citation_steps", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),
