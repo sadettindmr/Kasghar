@@ -1,5 +1,10 @@
 # Changelog / Sürüm notları
 
+## 4.4.4 — 2026-12-15
+
+- **Research article writing (step z, original studies) / Araştırma makalesi yazımı (z. adımı, özgün çalışmalar):** you choose a reporting guideline (STROBE, TRIPOD+AI or CONSORT); its items are both the study data form and the Methods / Results subsections. Statistical outputs and tables are added as CSV / TSV or text files and assigned to a subsection: CSV files go into the article as tables, text files are given to the model as information. AI writes methods and results only from your study data and the introduction and discussion from the selected sources (base articles first); numbers not in the study data are flagged under the section. Every section is a draft you edit and approve; Word (.docx) and Markdown export as in review writing. / Bir raporlama kılavuzu seçersiniz (STROBE, TRIPOD+AI ya da CONSORT); maddeleri hem çalışma verisi formu hem de Methods / Results alt başlıklarıdır. İstatistik çıktıları ve tablolar CSV / TSV ya da metin dosyası olarak eklenip bir alt başlığa atanır: CSV makaleye tablo olarak girer, metin dosyası modele bilgi olarak verilir. Yapay zekâ yöntem ve bulguları yalnızca çalışma verinizden, giriş ve tartışmayı seçilen kaynaklardan (önce base makaleler) yazar; çalışma verisinde olmayan sayılar bölümün altında işaretlenir. Her bölüm taslaktır, düzenler ve onaylarsınız; Word (.docx) ve Markdown çıktısı derlemedeki gibidir.
+- **Base articles (step x) / Base makaleler (x. adımı):** now available for original studies too. / Artık özgün çalışmalarda da açık.
+
 ## 4.4.3 — 2026-12-15
 
 Includes 4.4.1 and 4.4.2. / 4.4.1 ve 4.4.2'yi içerir.

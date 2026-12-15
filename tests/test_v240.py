@@ -37,7 +37,7 @@ def test_wizard_flow_and_stale(client, db):
     d = client.get(f"/api/research/{pid}").json()
     st = _steps(d)
     assert d["current"] == "type" and st["type"]["accessible"] and not st["topic"]["accessible"]
-    assert st["search"]["ready"] and not st["search"]["accessible"] and not st["writing_original"]["ready"]
+    assert st["search"]["ready"] and not st["search"]["accessible"] and st["writing_original"]["ready"] and not st["writing_original"]["accessible"]   # 4.4.4
     # sıra atlanamaz
     assert _put(client, pid, "topic", TOPIC).status_code == 409
     # zorunlu alan
@@ -108,7 +108,7 @@ def test_kind_decides_steps_and_manual_query(client):
     r = _put(client, pid, "keywords", {"manual": True, "query": "sepsis AND ml", "groups": KEYWORDS["groups"]}).json()
     assert _steps(r)["keywords"]["data"]["query"] == "sepsis AND ml"
     assert _put(client, pid, "search", {"sources": []}).status_code == 422   # bağlı arama yok
-    assert _put(client, pid, "writing_original", {}).status_code == 409      # henüz hazır değil (4.4.3: araştırma makalesi)
+    assert _put(client, pid, "writing_original", {}).status_code == 409      # önceki adımlar tamamlanmadı (4.4.4: araştırma makalesi hazır)
     assert client.put(f"/api/research/{pid}/steps/nope", json={"data": {}}).status_code == 404
 
 

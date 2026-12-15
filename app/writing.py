@@ -1,4 +1,6 @@
-"""4.4.3 z. Makale yazımı (derleme): bölümler, istemler, atıf denetimi ve numaralandırma, tablolar (saf; veritabanı yok).
+"""4.4.3 z. Makale yazımı (derleme) ve 4.4.4 araştırma makalesi yazımı: bölümler, istemler, atıf denetimi ve
+numaralandırma, tablolar (saf; veritabanı yok). Bölüm listesi türe göre bir plandır (plan): derlemede sabit (PRISMA
+düzeni), araştırma makalesinde IMRaD + seçilen raporlama kılavuzunun (STROBE, TRIPOD+AI, CONSORT) alt başlıkları.
 
 Yazım bölüm bölüm yapay zekâyla yapılır; model yalnızca verilen bilgileri (protokol / PICOS, arama, tarama, PRISMA
 sayıları, veri çıkarımı değerleri) ve numaralı kaynak listesini kullanır. Atıflar köşeli parantezde numara ([3], [2, 5],
@@ -9,9 +11,10 @@ kaynakça bu sırayla, seçilen biçimde (APA 7 varsayılan) yazılır."""
 
 from __future__ import annotations
 
+import dataclasses
 import re
 
-PROMPT_VERSION = "4.4.3"
+PROMPT_VERSION = "4.4.4"
 REFS_DEFAULT, REFS_MIN, REFS_MAX = 50, 5, 300
 SECTION_MAX = 20000            # bölüm metni (karakter)
 PLACEHOLDER = re.compile(r"\{\{\s*to be completed:[^}]*\}\}", re.I)
@@ -19,7 +22,7 @@ PLACEHOLDER = re.compile(r"\{\{\s*to be completed:[^}]*\}\}", re.I)
 # (anahtar, numara, başlık, düzey, yönerge, kullanılan bilgi blokları, hedef kelime)
 _S = lambda key, num, title, level, guide, facts, words: {"key": key, "num": num, "title": title, "level": level,
                                                          "guide": guide, "facts": facts, "words": words}
-SECTIONS = [
+REVIEW_SECTIONS = [
     _S("abstract", "0", "Abstract", 1,
        "Structured abstract (Background, Objectives, Methods, Results, Conclusions) of the whole review, based on the "
        "sections already written. No citations in the abstract.", ("protocol", "prisma", "sections"), 300),
@@ -87,15 +90,140 @@ SECTIONS = [
     _S("conclusions", "5", "Conclusions", 1, "Concise conclusions supported by the results; no new data.",
        ("protocol", "sections"), 150),
 ]
-KEYS = [s["key"] for s in SECTIONS]
-BY_KEY = {s["key"]: s for s in SECTIONS}
-# yazım sırası: önce yöntem ve bulgular, sonra tartışma ve sonuç, en son giriş ve özet
-ORDER = [k for k in KEYS if k.startswith(("m_", "r_"))] + ["methods", "results", "discussion", "conclusions",
-                                                           "introduction", "abstract"]
-# sonradan yazılan bölümlerin gördüğü önceki bölümler
-SEES = {"discussion": ("r_", "results"), "conclusions": ("r_", "discussion"), "introduction": ("m_previous", "r_reviews"),
-        "abstract": ("m_", "r_", "conclusions")}
-TABLES = {"r_selection": "prisma", "r_characteristics": "characteristics", "r_performance": "performance"}
+# derlemede tablolar bulundukları bölümün sonunda (adları api_writing._facts'te)
+REVIEW_TABLES = {"r_selection": ["prisma"], "r_characteristics": ["characteristics"], "r_performance": ["performance"]}
+REVIEW_SEES = {"discussion": ("r_", "results"), "conclusions": ("r_", "discussion"),
+               "introduction": ("m_previous", "r_reviews"), "abstract": ("m_", "r_", "conclusions")}
+
+# --- 4.4.4 araştırma makalesi: raporlama kılavuzları ----------------------------------------------------------------
+# Her alt başlık hem makalenin bölümü hem de çalışma verisi formunun alanıdır (alan anahtarı = bölüm anahtarı); açıklama
+# kılavuzun maddesidir (İngilizce, model ve form için).
+_G = lambda key, title, item: {"key": key, "title": title, "item": item}
+GUIDELINES = {
+    "strobe": {"label": "STROBE (observational: cohort, case-control, cross-sectional)", "methods": [
+        _G("m_design", "Study Design", "Key elements of the study design (cohort, case-control or cross-sectional; prospective or retrospective)."),
+        _G("m_setting", "Setting", "Setting, locations and relevant dates (recruitment, exposure, follow-up, data collection)."),
+        _G("m_participants", "Participants", "Eligibility criteria, sources and methods of selection of participants; follow-up methods; matching criteria if applicable."),
+        _G("m_variables", "Variables", "All outcomes, exposures, predictors, potential confounders and effect modifiers; diagnostic criteria."),
+        _G("m_sources", "Data Sources and Measurement", "Sources of data and details of methods of assessment (measurement) for each variable of interest."),
+        _G("m_bias", "Bias", "Efforts to address potential sources of bias."),
+        _G("m_size", "Study Size", "How the study size was arrived at."),
+        _G("m_quant", "Quantitative Variables", "How quantitative variables were handled in the analyses; which groupings were chosen and why."),
+        _G("m_stats", "Statistical Methods", "All statistical methods, including control for confounding, subgroups and interactions, missing data, loss to follow-up, sensitivity analyses; software."),
+        _G("m_ethics", "Ethics", "Ethics committee approval (name, number, date) and informed consent.")], "results": [
+        _G("r_participants", "Participants", "Numbers of individuals at each stage (eligible, included, completing follow-up, analysed); reasons for non-participation."),
+        _G("r_descriptive", "Descriptive Data", "Characteristics of participants (demographic, clinical); number with missing data for each variable; follow-up time."),
+        _G("r_outcome", "Outcome Data", "Numbers of outcome events or summary measures."),
+        _G("r_main", "Main Results", "Unadjusted and confounder-adjusted estimates with their precision (e.g. 95% CI); which confounders were adjusted for."),
+        _G("r_other", "Other Analyses", "Other analyses done: subgroups, interactions, sensitivity analyses.")]},
+    "tripod_ai": {"label": "TRIPOD+AI (prediction model / machine learning)", "methods": [
+        _G("m_design", "Study Design and Data Source", "Source of data (cohort, registry, trial, routine care data), study dates, centres; development and evaluation data."),
+        _G("m_participants", "Participants", "Eligibility criteria, setting, treatments received; how participants were selected."),
+        _G("m_data", "Data Preparation", "Data pre-processing, cleaning, quality checks, harmonisation and splitting (training / validation / test)."),
+        _G("m_outcome", "Outcome", "Outcome definition, how and when it was assessed, blinding to predictors; prediction horizon."),
+        _G("m_predictors", "Predictors", "Candidate predictors, definitions, timing of measurement; feature engineering and selection."),
+        _G("m_size", "Sample Size", "Sample size and number of outcome events; how the study size was decided."),
+        _G("m_missing", "Missing Data", "How missing data were handled (complete case, imputation method) and why."),
+        _G("m_analysis", "Model Development", "Modelling approach and algorithms, hyperparameter tuning, internal validation (cross-validation, bootstrap), software."),
+        _G("m_evaluation", "Model Evaluation", "Performance measures (discrimination, calibration, clinical utility) and how they were estimated; external validation."),
+        _G("m_fairness", "Class Imbalance and Fairness", "Handling of class imbalance; assessment of fairness and performance across subgroups."),
+        _G("m_ethics", "Ethics, Data and Code Availability", "Ethics approval and consent; availability of data, code and the model.")], "results": [
+        _G("r_participants", "Participants", "Flow of participants, number with and without the outcome, characteristics of the development and evaluation data, missing data."),
+        _G("r_development", "Model Development", "Number of predictors and events per data set, the final model or its structure, important predictors."),
+        _G("r_performance", "Model Performance", "Performance measures with confidence intervals (AUC, calibration, sensitivity / specificity…) in each data set and subgroup."),
+        _G("r_other", "Model Updating and Other Analyses", "Model updating, sensitivity analyses, interpretability or explainability results.")]},
+    "consort": {"label": "CONSORT (randomised trial)", "methods": [
+        _G("m_design", "Trial Design", "Trial design (parallel, crossover…), allocation ratio; important changes after commencement."),
+        _G("m_participants", "Participants", "Eligibility criteria; settings and locations where data were collected."),
+        _G("m_interventions", "Interventions", "The interventions for each group with enough detail to allow replication."),
+        _G("m_outcomes", "Outcomes", "Pre-specified primary and secondary outcomes, how and when they were assessed."),
+        _G("m_size", "Sample Size", "How the sample size was determined; interim analyses and stopping guidelines."),
+        _G("m_random", "Randomisation and Blinding", "Sequence generation, allocation concealment, implementation; who was blinded and how."),
+        _G("m_stats", "Statistical Methods", "Statistical methods for primary and secondary outcomes; additional analyses."),
+        _G("m_ethics", "Ethics and Registration", "Ethics approval, consent, trial registration number and registry, protocol access, funding.")], "results": [
+        _G("r_flow", "Participant Flow", "Numbers randomly assigned, receiving the intended treatment and analysed for the primary outcome in each group; losses and exclusions with reasons."),
+        _G("r_recruitment", "Recruitment", "Dates of recruitment and follow-up; why the trial ended or was stopped."),
+        _G("r_baseline", "Baseline Data", "Baseline demographic and clinical characteristics of each group."),
+        _G("r_outcomes", "Outcomes and Estimation", "For each outcome, results for each group and the estimated effect size with its precision (95% CI)."),
+        _G("r_harms", "Harms", "All important harms or unintended effects in each group.")]},
+}
+GUIDELINE_DEFAULT = "strobe"
+# kılavuzdan bağımsız çalışma verisi alanları
+STUDY_EXTRA = [_G("overview", "Study overview", "Two to four sentences: what was studied, in whom, with which design and aim."),
+               _G("key_findings", "Key findings", "The main findings in your own words (used in the abstract, discussion and conclusions)."),
+               _G("limitations", "Strengths and limitations", "Strengths and limitations of the study."),
+               _G("funding", "Funding and conflicts of interest", "Funding sources, role of funders, conflicts of interest.")]
+STUDY_FIELD_MAX = 6000
+ORIGINAL_SEES = {"discussion": ("r_", "results"), "conclusions": ("r_", "discussion"), "introduction": ("discussion",),
+                 "abstract": ("m_", "r_", "conclusions")}
+
+
+def study_fields(guideline: str | None) -> list[dict]:
+    g = GUIDELINES.get(guideline or "") or GUIDELINES[GUIDELINE_DEFAULT]
+    return [*STUDY_EXTRA[:1], *g["methods"], *g["results"], *STUDY_EXTRA[1:]]
+
+
+def _original_sections(guideline: str) -> list[dict]:
+    g = GUIDELINES[guideline]
+    gl = g["label"].split(" (")[0]
+    sub = lambda items, n, part: [
+        _S(x["key"], f"{n}{chr(97 + i)}", x["title"], 2,
+           f"{x['item']} Write it from the STUDY DATA for this subsection ({gl} item); use placeholders for what is missing.",
+           ("study", "section"), 300 if part == "r" else 180) for i, x in enumerate(items)]
+    return [
+        _S("abstract", "0", "Abstract", 1,
+           "Structured abstract (Background, Methods, Results, Conclusions) based on the sections already written and the "
+           "key findings; numbers exactly as in the results. No citations in the abstract.", ("study", "key_findings", "sections"), 300),
+        _S("introduction", "1", "Introduction", 1,
+           "Background of the clinical problem from the literature, what is known and the gap, and the objective of this "
+           "study (aim and hypothesis). Cite the references; base articles first.", ("protocol", "study", "sections"), 600),
+        _S("methods", "2", "Methods", 1,
+           f"One or two sentences introducing the methods and stating that the study is reported according to {gl}.",
+           ("study",), 80),
+        *sub(g["methods"], "2", "m"),
+        _S("results", "3", "Results", 1, "One or two sentences introducing the results (the subsections follow).",
+           ("study",), 60),
+        *sub(g["results"], "3", "r"),
+        _S("discussion", "4", "Discussion", 1,
+           "Principal findings, comparison with previous studies (cite them), possible explanations, clinical implications, "
+           "strengths and limitations, future research. Do not report new results.",
+           ("study", "key_findings", "limitations", "sections"), 900),
+        _S("conclusions", "5", "Conclusions", 1, "Concise conclusions supported by the results; no new data.",
+           ("key_findings", "sections"), 150),
+    ]
+
+
+@dataclasses.dataclass
+class Plan:
+    kind: str
+    sections: list
+    sees: dict
+    system: str
+    guideline: str | None = None
+    tables: dict = dataclasses.field(default_factory=dict)   # bölüm → sabit tablo adları (derleme)
+
+    @property
+    def keys(self) -> list[str]:
+        return [s["key"] for s in self.sections]
+
+    @property
+    def by_key(self) -> dict:
+        return {s["key"]: s for s in self.sections}
+
+    @property
+    def order(self) -> list[str]:
+        """Yazım sırası: önce yöntem ve bulgular, sonra tartışma ve sonuç, en son giriş ve özet."""
+        return [k for k in self.keys if k.startswith(("m_", "r_"))] + ["methods", "results", "discussion", "conclusions",
+                                                                         "introduction", "abstract"]
+
+
+def plan(kind: str | None, guideline: str | None = None) -> Plan:
+    if kind == "original":
+        g = guideline if guideline in GUIDELINES else GUIDELINE_DEFAULT
+        return Plan("original", _original_sections(g), ORIGINAL_SEES, SYSTEM_ORIGINAL, g)
+    return Plan("review", REVIEW_SECTIONS, REVIEW_SEES, SYSTEM, None, REVIEW_TABLES)
+
+
 # tablo sütunları: (alan anahtarı, başlık); formda olan ilk bulunanlar
 TABLE_COLS = {
     "characteristics": [("setting", "Setting / country"), ("country", "Country / setting"), ("source_data", "Data source"),
@@ -107,8 +235,7 @@ TABLE_COLS = {
 }
 CELL_MAX = 160
 
-SYSTEM = ("You are an experienced academic writer drafting one section of a systematic review manuscript in English "
-          "for a peer-reviewed journal. Rules: (1) Use ONLY the facts and the numbered reference list given; never invent "
+_RULES = ("Rules: (1) Use ONLY the facts and the numbered reference list given; never invent "
           "numbers, study details, results or references. (2) Cite with the reference numbers in square brackets, e.g. "
           "[3] or [2, 5] or [4–6]; cite only numbers from the list, and only for statements the reference supports (its "
           "title / abstract / text). (3) Base articles are the authors' key sources: prefer them where relevant. (4) When "
@@ -116,6 +243,13 @@ SYSTEM = ("You are an experienced academic writer drafting one section of a syst
           "(5) Formal academic style, past tense for methods and results, paragraphs (no bullet lists unless the section "
           "needs a list); you may add a small Markdown table only when it clearly helps. (6) Do not write the section "
           "heading; do not add a reference list. Output only the section text.")
+SYSTEM = ("You are an experienced academic writer drafting one section of a systematic review manuscript in English "
+          "for a peer-reviewed journal. " + _RULES)
+SYSTEM_ORIGINAL = ("You are an experienced academic writer drafting one section of an original research article in "
+                   "English for a peer-reviewed journal, following the stated reporting guideline. The study's own "
+                   "methods and results come ONLY from the STUDY DATA given (the authors' notes and files): report every "
+                   "number exactly as given and never add numbers, analyses or results that are not there; the reference "
+                   "list is for background, comparison and methods sources. " + _RULES)
 
 
 def clamp_refs(n) -> int:
@@ -148,11 +282,17 @@ def ref_block(refs: list[dict], budget: int, full_for_base: int = 2500) -> str:
 def prompt(sec: dict, facts: dict[str, str], refs_text: str, previous: str = "") -> str:
     parts = [f"Section to write: {sec['num']}. {sec['title']}", f"What it must cover: {sec['guide']}",
              f"Target length: about {sec['words']} words."]
+    labels = {"study": "STUDY DATA — overview of the authors' study", "key_findings": "STUDY DATA — key findings",
+              "limitations": "STUDY DATA — strengths and limitations"}
     for k in sec["facts"]:
         if k == "sections":
             continue
-        if facts.get(k):
-            parts.append(f"FACTS — {k}:\n{facts[k]}")
+        if k == "section":
+            v = facts.get(f"section:{sec['key']}")
+            parts.append("STUDY DATA for this subsection (authors' notes and files):\n"
+                         + (v or "(none given: write placeholders {{to be completed: …}} for the required content)"))
+        elif facts.get(k):
+            parts.append(f"{labels.get(k, 'FACTS — ' + k)}:\n{facts[k]}")
     if previous:
         parts.append(f"ALREADY WRITTEN SECTIONS (for consistency; do not repeat them verbatim):\n{previous}")
     if sec["key"] != "abstract" and refs_text:
@@ -227,10 +367,10 @@ def strip_citations(text: str) -> str:
     return re.sub(r" +([.,;])", r"\1", _CITE.sub("", text or ""))
 
 
-def order(texts: dict[str, str]) -> list[int]:
-    """Eski numaraların belge sırasında (KEYS) ilk geçiş sırası; yeni numara = sıra + 1."""
+def order(texts: dict[str, str], keys: list[str]) -> list[int]:
+    """Eski numaraların belge sırasında (keys) ilk geçiş sırası; yeni numara = sıra + 1."""
     out: list[int] = []
-    for k in KEYS:
+    for k in keys:
         for x in citations(texts.get(k) or ""):
             if x not in out:
                 out.append(x)
@@ -293,13 +433,42 @@ def md_table(t: dict) -> str:
     return "\n".join(lines)
 
 
-def markdown(title: str, texts: dict[str, str], tables: dict[str, dict], references: list[str]) -> str:
+def markdown(title: str, pl: Plan, texts: dict[str, str], tables: dict[str, list[dict]], references: list[str]) -> str:
+    """tables: bölüm → o bölümün sonundaki tablolar."""
     out = [f"# {title}", ""]
-    for s in SECTIONS:
+    for s in pl.sections:
         out += [f"{'#' * (s['level'] + 1)} {s['num'] + '.' if s['num'] != '0' else ''} {s['title']}".replace("  ", " "), ""]
         if texts.get(s["key"]):
             out += [texts[s["key"]], ""]
-        if s["key"] in TABLES and tables.get(TABLES[s["key"]]):
-            out += [md_table(tables[TABLES[s["key"]]]), ""]
+        for t in tables.get(s["key"]) or []:
+            out += [md_table(t), ""]
     out += ["## 6. References", ""] + [r for ref in references for r in (ref, "")]
     return "\n".join(out)
+
+
+def unsupported_numbers(text: str, sources: list[str]) -> list[str]:
+    """Metinde geçip verilen bilgilerde (çalışma verisi, dosyalar, önceki bölümler) geçmeyen sayılar; atıf numaraları
+    ve bölüm numaraları sayılmaz. Araştırma makalesinde sonuçların uydurulmadığını denetlemek için."""
+    from charms import numbers
+    have = set().union(*(numbers(x) for x in sources)) if sources else set()
+    body = _CITE.sub(" ", text or "")
+    body = PLACEHOLDER.sub(" ", body)
+    body = re.sub(r"\b(?:Tables?|Figures?|Fig\.|Section|Supplementary)\s*S?\d+[a-z]?", " ", body)
+    return sorted((n for n in numbers(body) if n not in have and n.lstrip("-") not in have), key=lambda x: (len(x), x))
+
+
+def csv_table(text: str, title: str, max_rows: int = 60, max_cols: int = 15) -> dict | None:
+    """CSV / TSV metninden makale tablosu (ilk satır başlık)."""
+    import csv
+    import io as _io
+    sample = text[:4000]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    rows = [[cell(c) for c in r[:max_cols]] for r in csv.reader(_io.StringIO(text), dialect) if any(x.strip() for x in r)]
+    if len(rows) < 2:
+        return None
+    width = max(len(r) for r in rows[:max_rows + 1])
+    rows = [r + [""] * (width - len(r)) for r in rows[:max_rows + 1]]
+    return {"title": title, "header": rows[0], "rows": rows[1:]}

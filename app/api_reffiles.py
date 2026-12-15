@@ -5,7 +5,7 @@ w. Eksik tam metinler: referans havuzunda (v.) tam metni olmayan eserler listele
    zekâ önerisi (görev ref_match): PDF'in ilk sayfası ve en olası adaylar sorulur, yanıttaki alıntı PDF'te ve adayın
    başlığıyla örtüşüyorsa öneri yazılır; bağlamak kullanıcının onayıyla (r. adımının dosya listesi uçları).
    Bulunamayan eser "Erişilemedi" işaretlenir (adımın verisi: unavailable).
-x. Base makaleler (derleme): derlemenin dayandığı temel makalelerin PDF'leri yüklenir; Kütüphane'de (DOI ile) varsa o
+x. Base makaleler (4.4.4: iki türde): makalenin dayandığı temel makalelerin PDF'leri yüklenir; Kütüphane'de (DOI ile) varsa o
    kayda, yoksa PDF'ten oluşturulan yeni kayda bağlanır ve referans havuzuna "base" rolüyle girer (yazımda öncelikli)."""
 
 from __future__ import annotations

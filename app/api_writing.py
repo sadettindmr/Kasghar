@@ -1,17 +1,24 @@
-"""4.4.3 z. Makale yazımı (derleme). Kullanıcı yazımdan önce kaynak sayısını (varsayılan 50) ve kaynakça biçimini (APA 7
-varsayılan) seçer; kaynaklar y. adımının puanlarıyla seçilir (base ve "her zaman" önce, "hiç" atlanır). Yapay zekâ
-bölümleri tek tek yazar (writing modülü); her bölüm taslaktır, kullanıcı düzenler ve onaylar. Onaylanan bölümün üzerine
-yazılmaz. Tablolar (PRISMA akışı, çalışmaların özellikleri, model performansı) veri çıkarımı değerlerinden kodla
-kurulur. Makale Word (.docx) ya da Markdown olarak indirilir; atıflar ilk geçişe göre yeniden numaralanır."""
+"""z. Makale yazımı: 4.4.3 derleme (adım writing), 4.4.4 araştırma makalesi (adım writing_original; özgün çalışmalar).
+Uçlar iki türde aynıdır; adım ve bölüm planı araştırmanın türünden gelir (writing.plan).
+
+Kullanıcı yazımdan önce kaynak sayısını (varsayılan 50) ve kaynakça biçimini (APA 7 varsayılan) seçer; kaynaklar y.
+adımının puanlarıyla seçilir (base ve "her zaman" önce, "hiç" atlanır). Yapay zekâ bölümleri tek tek yazar; her bölüm
+taslaktır, kullanıcı düzenler ve onaylar; onaylanan bölümün üzerine yazılmaz. Derlemede tablolar (PRISMA akışı,
+çalışmaların özellikleri, model performansı) veri çıkarımı değerlerinden kurulur. Araştırma makalesinde yöntem ve
+bulgular yalnızca kullanıcının çalışma verisinden yazılır: seçilen raporlama kılavuzunun (STROBE, TRIPOD+AI, CONSORT)
+maddelerine göre form ve dosyalar (CSV tablo makaleye olduğu gibi girer, metin dosyası modele bilgi olarak verilir);
+bilgilerde olmayan sayılar bölümün sorunlarına yazılır. Makale Word (.docx) ya da Markdown olarak indirilir; atıflar
+ilk geçişe göre yeniden numaralanır."""
 
 from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import time
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -34,25 +41,54 @@ from core import _db_call, _start_task, log_event, scan_jobs, task
 from db import RecordFilter, db
 
 router = APIRouter()
-STEP = "writing"
 FACT_MAX = 6000            # bilgi bloğu başına karakter
 PREVIOUS_MAX = 8000        # sonraki bölümlerin gördüğü önceki bölümler
+FILES_MAX = 30             # araştırma makalesinde çalışma dosyası
+FILE_BYTES = 1024 ** 2     # dosya başına (metin)
+FILE_FACT_MAX = 8000       # bir dosyanın modele giden kısmı
+FILE_EXT = {".csv": "table", ".tsv": "table", ".txt": "text", ".md": "text"}
 
 
 def _task():
     return next((j for j in scan_jobs.values() if j.kind == "writing" and j.state == "running"), None)
 
 
-def _settings(rows: dict) -> dict:
-    d = _step_data(rows, STEP)
+def _step(proj: dict) -> str:
+    return "writing_original" if proj.get("kind") == "original" else "writing"
+
+
+def _study(d: dict) -> dict:
+    st = d.get("study") if isinstance(d.get("study"), dict) else {}
+    g = st.get("guideline") if st.get("guideline") in writing.GUIDELINES else writing.GUIDELINE_DEFAULT
+    keys = {f["key"] for f in writing.study_fields(g)}
+    fields = {k: str(v)[:writing.STUDY_FIELD_MAX] for k, v in (st.get("fields") or {}).items() if k in keys and str(v).strip()}
+    return {"guideline": g, "fields": fields}
+
+
+def _settings(rows: dict, step: str) -> dict:
+    d = _step_data(rows, step)
     style = d.get("style") if d.get("style") in bibliography.STYLES else "apa"
-    return {"refs": writing.clamp_refs(d.get("refs")) if d.get("refs") else None, "style": style,
-            "ref_ids": [int(x) for x in d.get("ref_ids") or []]}
+    out = {"refs": writing.clamp_refs(d.get("refs")) if d.get("refs") else None, "style": style,
+           "ref_ids": [int(x) for x in d.get("ref_ids") or []]}
+    if step == "writing_original":
+        out["study"] = _study(d)
+    return out
+
+
+def _plan(proj: dict, rows: dict) -> writing.Plan:
+    st = _settings(rows, _step(proj))
+    return writing.plan(proj.get("kind"), (st.get("study") or {}).get("guideline"))
 
 
 def _sections(conn, pid: int) -> dict[str, dict]:
     return {r["section"]: dict(r) for r in conn.execute(
         "SELECT section, text, status, model, issues, updated_at FROM research_writing WHERE project_id = %s", (pid,))}
+
+
+def _files(conn, pid: int, content: bool = False) -> list[dict]:
+    cols = "id, name, kind, title, section, length(content) AS chars, created_at" + (", content" if content else "")
+    return [dict(r) for r in conn.execute(f"SELECT {cols} FROM research_study_files WHERE project_id = %s ORDER BY id",
+                                          (pid,))]
 
 
 def _selected(conn, pid: int, n: int) -> list[dict]:
@@ -72,10 +108,20 @@ def _numbered(conn, ref_ids: list[int]) -> list[dict]:
 
 
 def step_ctx(conn, pid: int, rows: dict) -> dict:
-    secs = _sections(conn, pid)
-    return {"sections": len(writing.KEYS), "written": sum(bool((secs.get(k) or {}).get("text")) for k in writing.KEYS),
-            "approved": sum((secs.get(k) or {}).get("status") == "approved" for k in writing.KEYS),
-            "running": bool(_task()), "settings": _settings(rows)}
+    proj = _load(conn, pid)[0]
+    pl, secs = _plan(proj, rows), _sections(conn, pid)
+    return {"sections": len(pl.keys), "written": sum(bool((secs.get(k) or {}).get("text")) for k in pl.keys),
+            "approved": sum((secs.get(k) or {}).get("status") == "approved" for k in pl.keys),
+            "running": bool(_task()), "settings": _settings(rows, _step(proj))}
+
+
+def _open(conn, pid: int, msg: str = "Önceki adımlar tamamlanmadan düzenlenemez.") -> tuple[dict, dict, str]:
+    proj, rows = _load(conn, pid)
+    step = _step(proj)
+    s = next(x for x in research.view(proj, rows) if x["key"] == step)
+    if not s["accessible"]:
+        raise HTTPException(409, msg)
+    return proj, rows, step
 
 
 @router.get("/api/research/{pid}/writing")
@@ -83,23 +129,31 @@ def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, l
     def run():
         with db.connect() as conn:
             p, rows = _load(conn, pid)
-            s = next(x for x in research.view(p, rows) if x["key"] == STEP)
-            st = _settings(rows)
+            step = _step(p)
+            s = next(x for x in research.view(p, rows) if x["key"] == step)
+            st, pl = _settings(rows, step), _plan(p, rows)
             secs = _sections(conn, pid)
             items = _scored_items(conn, pid)
             n = refs or st["refs"] or writing.REFS_DEFAULT
             sel = refscore.select(items, n)
             numbered = _numbered(conn, st["ref_ids"])
-            return {"accessible": s["accessible"], "settings": st, "pool": len(items),
-                    "scored": sum(x["score"] is not None for x in items), "preview_refs": n,
-                    "selected": [{k: x.get(k) for k in ("record_id", "work_id", "title", "year", "first_author", "role",
-                                                        "score", "pinned")} for x in sel],
-                    "refs": [{k: x.get(k) for k in ("n", "record_id", "title", "year", "first_author")} for x in numbered],
-                    "sections": [{**{k: x[k] for k in ("key", "num", "title", "level")},
-                                  **{k: (secs.get(x["key"]) or {}).get(k) for k in ("text", "status", "model", "issues",
-                                                                                   "updated_at")}}
-                                 for x in writing.SECTIONS],
-                    "styles": bibliography.STYLES}
+            out = {"accessible": s["accessible"], "kind": pl.kind, "step": step, "settings": st, "pool": len(items),
+                   "scored": sum(x["score"] is not None for x in items), "preview_refs": n,
+                   "selected": [{k: x.get(k) for k in ("record_id", "work_id", "title", "year", "first_author", "role",
+                                                       "score", "pinned")} for x in sel],
+                   "refs": [{k: x.get(k) for k in ("n", "record_id", "title", "year", "first_author")} for x in numbered],
+                   "sections": [{**{k: x[k] for k in ("key", "num", "title", "level")},
+                                 **{k: (secs.get(x["key"]) or {}).get(k) for k in ("text", "status", "model", "issues",
+                                                                                  "updated_at")}}
+                                for x in pl.sections],
+                   "styles": bibliography.STYLES}
+            if pl.kind == "original":
+                out["guidelines"] = {k: g["label"] for k, g in writing.GUIDELINES.items()}
+                out["study_fields"] = writing.study_fields(pl.guideline)
+                out["files"] = _files(conn, pid)
+                out["section_titles"] = {x["key"]: f"{x['num']}. {x['title']}" for x in pl.sections
+                                         if x["key"].startswith(("m_", "r_"))}
+            return out
     out = _db_call(run)
     t = _task() or max((j for j in scan_jobs.values() if j.kind == "writing"), key=lambda j: j.started, default=None)
     try:
@@ -109,13 +163,138 @@ def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, l
     except HTTPException:
         prov = None
     return {**out, "task": t.snapshot() if t else None, "provider": prov,
-            "estimate_s": round(api_ai.speed("writing", p)["sec"] * len(writing.KEYS)) if prov else None}
+            "estimate_s": round(api_ai.speed("writing", p)["sec"] * len(out["sections"])) if prov else None}
 
 
+# --- 4.4.4 araştırma makalesi: çalışma verisi ve dosyaları -----------------------------------------------------------
+class StudyIn(BaseModel):
+    guideline: str = Field(..., pattern="^(" + "|".join(writing.GUIDELINES) + ")$")
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
+def _save_data(conn, pid: int, step: str, rows: dict, data: dict) -> None:
+    conn.execute("""INSERT INTO research_steps (project_id, step, state, data) VALUES (%s, %s, 'draft', %s)
+                    ON CONFLICT (project_id, step) DO UPDATE SET data = EXCLUDED.data, updated_at = now()""",
+                 (pid, step, Jsonb({**_step_data(rows, step), **data})))
+
+
+@router.put("/api/research/{pid}/writing/study")
+def writing_study(pid: int, body: StudyIn):
+    """Çalışma verisi (kılavuz ve alanlar). Kılavuz değişirse bölümler değişir: onaylı bölüm varken değiştirilemez,
+    eski kılavuzun taslakları silinir."""
+    keys = {f["key"] for f in writing.study_fields(body.guideline)}
+    bad = [k for k in body.fields if k not in keys]
+    if bad:
+        raise HTTPException(422, "Kılavuzda olmayan alan.")
+    if any(len(v) > writing.STUDY_FIELD_MAX for v in body.fields.values()):
+        raise HTTPException(422, f"Bir alan en çok {writing.STUDY_FIELD_MAX} karakter olabilir.")
+
+    def run():
+        with db.connect() as conn:
+            conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
+            proj, rows, step = _open(conn, pid)
+            if step != "writing_original":
+                raise HTTPException(409, "Çalışma verisi yalnızca araştırma makalesinde (özgün çalışma) girilir.")
+            old = _settings(rows, step)["study"]["guideline"]
+            if body.guideline != old:
+                new_keys = set(writing.plan("original", body.guideline).keys)
+                secs = _sections(conn, pid)
+                gone = [k for k in secs if k not in new_keys]
+                if any(secs[k]["status"] == "approved" for k in gone):
+                    raise HTTPException(409, "Kılavuz değişince bazı bölümler kalkar ama onaylanmışlar; önce onaylarını "
+                                             "kaldırın.")
+                if gone:
+                    conn.execute("DELETE FROM research_writing WHERE project_id = %s AND section = ANY(%s)", (pid, gone))
+                    conn.execute("UPDATE research_study_files SET section = NULL WHERE project_id = %s AND section = ANY(%s)",
+                                 (pid, gone))
+            fields = {k: v.strip() for k, v in body.fields.items() if v.strip()}
+            _save_data(conn, pid, step, rows, {"study": {"guideline": body.guideline, "fields": fields}})
+            _event(conn, pid, step, "study_data", {"guideline": body.guideline, "fields": len(fields)})
+            return {"guideline": body.guideline, "fields": fields}
+    return _db_call(run)
+
+
+def _decode(data: bytes) -> str:
+    for enc in ("utf-8-sig", "cp1254", "latin-1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+@router.post("/api/research/{pid}/writing/files")
+async def writing_files_upload(pid: int, files: list[UploadFile] = File(...)):
+    """Çalışma dosyaları: CSV / TSV (tablo) ya da TXT / MD (metin: istatistik çıktısı, yöntem / bulgu taslağı)."""
+    up = []
+    for f in files:
+        name = os.path.basename(f.filename or "dosya.txt")
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in FILE_EXT:
+            raise HTTPException(422, f"Desteklenmeyen dosya: {name} (CSV, TSV, TXT ya da MD).")
+        data = await f.read(FILE_BYTES + 1)
+        if len(data) > FILE_BYTES:
+            raise HTTPException(413, f"Dosya çok büyük: {name} (en fazla 1 MB).")
+        up.append((name, FILE_EXT[ext], _decode(data).replace("\x00", "")))
+
+    def run():
+        with db.connect() as conn:
+            _, _, step = _open(conn, pid)
+            if step != "writing_original":
+                raise HTTPException(409, "Çalışma dosyaları yalnızca araştırma makalesinde (özgün çalışma) eklenir.")
+            n = conn.execute("SELECT count(*) AS n FROM research_study_files WHERE project_id = %s", (pid,)).fetchone()["n"]
+            if n + len(up) > FILES_MAX:
+                raise HTTPException(413, f"Bir araştırmada en fazla {FILES_MAX} dosya olabilir.")
+            for name, kind, text in up:
+                if kind == "table" and not writing.csv_table(text, name):
+                    raise HTTPException(422, f"Tablo okunamadı: {name} (başlık satırı ve en az bir satır olmalı).")
+                conn.execute("""INSERT INTO research_study_files (project_id, name, kind, title, content)
+                                VALUES (%s, %s, %s, %s, %s)""", (pid, name[:200], kind, os.path.splitext(name)[0][:300], text))
+            _event(conn, pid, step, "study_files", {"n": len(up)})
+            return {"added": len(up), "files": _files(conn, pid)}
+    return _db_call(run)
+
+
+class FileIn(BaseModel):
+    title: str | None = Field(None, max_length=300)
+    section: str | None = Field(None, max_length=40)
+
+
+@router.put("/api/research/{pid}/writing/files/{fid}")
+def writing_file_edit(pid: int, fid: int, body: FileIn):
+    """Dosyanın başlığı (tablo başlığı) ve atandığı bölüm (boş: hiçbir bölüm)."""
+    def run():
+        with db.connect() as conn:
+            proj, rows, _ = _open(conn, pid)
+            keys = {k for k in _plan(proj, rows).keys if k.startswith(("m_", "r_"))}
+            if body.section and body.section not in keys:
+                raise HTTPException(422, "Bilinmeyen bölüm.")
+            r = conn.execute("""UPDATE research_study_files SET title = COALESCE(%s, title), section = %s
+                                 WHERE id = %s AND project_id = %s RETURNING id""",
+                             (body.title.strip() if body.title else None, body.section or None, fid, pid)).fetchone()
+            if not r:
+                raise HTTPException(404, "Dosya bulunamadı.")
+            return {"ok": True}
+    return _db_call(run)
+
+
+@router.delete("/api/research/{pid}/writing/files/{fid}")
+def writing_file_delete(pid: int, fid: int):
+    def run():
+        with db.connect() as conn:
+            _open(conn, pid)
+            if not conn.execute("DELETE FROM research_study_files WHERE id = %s AND project_id = %s RETURNING id",
+                                (fid, pid)).fetchone():
+                raise HTTPException(404, "Dosya bulunamadı.")
+            return {"ok": True}
+    return _db_call(run)
+
+
+# --- yazım ---------------------------------------------------------------------------------------------------------
 class RunIn(BaseModel):
     refs: int = Field(..., ge=writing.REFS_MIN, le=writing.REFS_MAX)
     style: str = Field("apa", pattern="^(" + "|".join(bibliography.STYLES) + ")$")
-    sections: list[str] | None = Field(None, max_length=len(writing.KEYS))
+    sections: list[str] | None = Field(None, max_length=60)
     overwrite: bool = False        # taslakların üzerine yaz (onaylananlara hiçbir zaman)
 
 
@@ -130,21 +309,25 @@ def writing_run(pid: int, body: RunIn):
         raise HTTPException(409, f"“{p['name']}” bulut sağlayıcısına kayıt verisi gönderme onayı verilmemiş (Admin > Ayarlar > Yapay zekâ).")
     if _task():
         raise HTTPException(429, "Yazım zaten sürüyor.")
-    bad = [k for k in body.sections or [] if k not in writing.BY_KEY]
-    if bad:
-        raise HTTPException(422, "Bilinmeyen bölüm.")
 
     def run():
         with db.connect() as conn:
             conn.execute("SELECT 1 FROM research_projects WHERE id = %s FOR UPDATE", (pid,))
-            proj, rows = _load(conn, pid)
-            s = next(x for x in research.view(proj, rows) if x["key"] == STEP)
-            if not s["accessible"]:
-                raise HTTPException(409, "Önceki adımlar tamamlanmadan makale yazılamaz.")
+            proj, rows, step = _open(conn, pid, "Önceki adımlar tamamlanmadan makale yazılamaz.")
+            pl = _plan(proj, rows)
+            if [k for k in body.sections or [] if k not in pl.by_key]:
+                raise HTTPException(422, "Bilinmeyen bölüm.")
+            st = _settings(rows, step)
+            if pl.kind == "original":
+                f = st["study"]["fields"]
+                files = _files(conn, pid)
+                if not any(k.startswith("r_") and v for k, v in f.items()) and not any(
+                        (x["section"] or "").startswith("r_") for x in files):
+                    raise HTTPException(409, "Çalışma verisinde bulgu yok: Results alanlarından en az birini doldurun "
+                                             "ya da bir dosyayı Results bölümüne atayın.")
             sel = [x["record_id"] for x in _selected(conn, pid, body.refs)]
             if not sel:
                 raise HTTPException(409, "Referans havuzu boş.")
-            st = _settings(rows)
             secs = _sections(conn, pid)
             written = [k for k, v in secs.items() if v.get("text")]
             if st["ref_ids"] and sel != st["ref_ids"] and written:
@@ -155,11 +338,8 @@ def writing_run(pid: int, body: RunIn):
                 if not body.overwrite:
                     raise HTTPException(409, "Kaynak listesi değişti; yazılmış bölümlerin atıf numaraları eskir. Bütün "
                                              "taslakları yeniden yazmayı seçin.")
-            data = {**_step_data(rows, STEP), "refs": body.refs, "style": body.style, "ref_ids": sel}
-            conn.execute("""INSERT INTO research_steps (project_id, step, state, data) VALUES (%s, %s, 'draft', %s)
-                            ON CONFLICT (project_id, step) DO UPDATE SET data = EXCLUDED.data, updated_at = now()""",
-                         (pid, STEP, Jsonb(data)))
-            _event(conn, pid, STEP, "writing_run", {"refs": len(sel), "style": body.style, "model": p.get("model"),
+            _save_data(conn, pid, step, rows, {"refs": body.refs, "style": body.style, "ref_ids": sel})
+            _event(conn, pid, step, "writing_run", {"refs": len(sel), "style": body.style, "model": p.get("model"),
                                                     "sections": body.sections})
             return proj
     proj = _db_call(run)
@@ -174,14 +354,18 @@ def _j(x, n: int = FACT_MAX) -> str:
     return s if len(s) <= n else s[:n] + "…"
 
 
-def _facts(conn, pid: int, rows: dict, refs: list[dict]) -> tuple[dict[str, str], dict]:
-    """Bölümlerin bilgi blokları ve tablolar."""
+def _protocol(rows: dict) -> dict:
     topic = _step_data(rows, "topic")
     q = research.protocol(_step_data(rows, "question"))
-    proto = {"title": topic.get("title"), "topic": topic.get("topic"), "aim": topic.get("aim"),
-             "review_question": q.get("question"),
-             **{f"PICOTS_{k}": q.get(k) for k in research.PICOTS if q.get(k)},
-             "inclusion_criteria": q.get("inclusion"), "exclusion_criteria": q.get("exclusion"),
+    return {"title": topic.get("title"), "topic": topic.get("topic"), "aim": topic.get("aim"),
+            "research_question": q.get("question"), **{f"PICOTS_{k}": q.get(k) for k in research.PICOTS if q.get(k)},
+            "inclusion_criteria": q.get("inclusion"), "exclusion_criteria": q.get("exclusion")}
+
+
+def _facts_review(conn, pid: int, rows: dict, refs: list[dict]) -> tuple[dict[str, str], dict[str, list[dict]]]:
+    """Derleme: bölümlerin bilgi blokları ve bölüm başına tablolar."""
+    q = research.protocol(_step_data(rows, "question"))
+    proto = {**_protocol(rows),
              "years": [q.get("year_from"), q.get("year_to")], "language": "English only",
              "publication_types_included": q.get("formats_include"), "publication_types_excluded": q.get("formats_exclude"),
              "study_designs_included": q.get("designs_include"), "study_designs_excluded": q.get("designs_exclude"),
@@ -224,9 +408,46 @@ def _facts(conn, pid: int, rows: dict, refs: list[dict]) -> tuple[dict[str, str]
              "reviews": ("Previous reviews in the reference list:\n" + "\n".join(reviews)) if reviews
              else "No previous reviews in the reference list."}
     keys = {f["key"] for f in fields}
-    tables = {"prisma": writing.prisma_table(c), "characteristics": writing.table("characteristics", studies, keys),
-              "performance": writing.table("performance", studies, keys)}
+    named = {"prisma": writing.prisma_table(c), "characteristics": writing.table("characteristics", studies, keys),
+             "performance": writing.table("performance", studies, keys)}
+    tables = {sec: [named[n] for n in names if named.get(n)] for sec, names in writing.REVIEW_TABLES.items()}
     return facts, tables
+
+
+def _facts_original(conn, pid: int, rows: dict, pl: writing.Plan) -> tuple[dict[str, str], dict[str, list[dict]]]:
+    """Araştırma makalesi: protokol, çalışma verisi (alanlar), bölüm başına alan + atanmış dosyalar; tablolar CSV'lerden
+    (bölüm sırasıyla Table 1, 2…)."""
+    st = _settings(rows, "writing_original")["study"]
+    f = st["fields"]
+    by_key = {x["key"]: x for x in writing.study_fields(pl.guideline)}
+    files = _files(conn, pid, content=True)
+    overview = {"reporting_guideline": writing.GUIDELINES[pl.guideline]["label"],
+                **{by_key[k]["title"]: v if k == "overview" else writing.cell(v) for k, v in f.items() if k in by_key}}
+    facts = {"protocol": _j(_protocol(rows)), "study": _j(overview, FACT_MAX),
+             "key_findings": f.get("key_findings") or "", "limitations": f.get("limitations") or ""}
+    tables: dict[str, list[dict]] = {}
+    n_table = 0
+    for key in pl.keys:
+        parts = [f[key]] if f.get(key) else []
+        for x in (y for y in files if y["section"] == key):
+            if x["kind"] == "table":
+                t = writing.csv_table(x["content"], x["title"] or x["name"])
+                if t:
+                    n_table += 1
+                    t["title"] = f"Table {n_table}. {t['title']}"
+                    tables.setdefault(key, []).append(t)
+                    parts.append(f"{t['title']} (inserted after this section; refer to it as Table {n_table}):\n"
+                                 + x["content"][:FILE_FACT_MAX])
+            else:
+                parts.append(f"File “{x['title'] or x['name']}”:\n" + x["content"][:FILE_FACT_MAX])
+        if parts:
+            facts[f"section:{key}"] = "\n\n".join(parts)
+    return facts, tables
+
+
+def _facts(conn, pid: int, proj: dict, rows: dict, refs: list[dict]) -> tuple[dict[str, str], dict[str, list[dict]]]:
+    pl = _plan(proj, rows)
+    return _facts_original(conn, pid, rows, pl) if pl.kind == "original" else _facts_review(conn, pid, rows, refs)
 
 
 def _refs_full(conn, pid: int, ref_ids: list[int]) -> list[dict]:
@@ -243,30 +464,39 @@ def _refs_full(conn, pid: int, ref_ids: list[int]) -> list[dict]:
     return refs
 
 
-def _previous(key: str, texts: dict[str, str]) -> str:
-    pref = writing.SEES.get(key)
+def _previous(pl: writing.Plan, key: str, texts: dict[str, str]) -> str:
+    pref = pl.sees.get(key)
     if not pref:
         return ""
-    out = [f"{writing.BY_KEY[k]['num']}. {writing.BY_KEY[k]['title']}\n{texts[k]}" for k in writing.KEYS
+    out = [f"{pl.by_key[k]['num']}. {pl.by_key[k]['title']}\n{texts[k]}" for k in pl.keys
            if texts.get(k) and (k.startswith(tuple(p for p in pref if p.endswith("_"))) or k in pref)]
     s = "\n\n".join(out)
     return s if len(s) <= PREVIOUS_MAX else s[:PREVIOUS_MAX] + "…"
 
 
+def _number_check(pl: writing.Plan, key: str, text: str, facts: dict[str, str], prev: str) -> list[str]:
+    """Araştırma makalesinde yöntem / bulgu / özet bölümünde bilgilerde olmayan sayılar."""
+    if pl.kind != "original" or not (key.startswith(("m_", "r_")) or key in ("abstract", "results")):
+        return []
+    bad = writing.unsupported_numbers(text, [v for v in facts.values() if v] + [prev])
+    return [f"Çalışma verisinde olmayan sayılar (kontrol edin): {', '.join(bad[:12])}"] if bad else []
+
+
 @task("writing")
 def _task_writing(params, progress, cancelled, state):
-    """Bölümleri writing.ORDER sırasıyla yazar; onaylanan bölüm, overwrite yoksa yazılmış taslak atlanır. İdempotent
+    """Bölümleri plan sırasıyla yazar; onaylanan bölüm, overwrite yoksa yazılmış taslak atlanır. İdempotent
     (yazılan bölüm kaydedilir, yeniden başlayınca atlanır)."""
     pid, t0 = params["research_id"], time.time()
     p = api_ai.provider(pid=params["provider"])
     with db.connect() as conn:
-        _, rows = _load(conn, pid)
-        st = _settings(rows)
+        proj, rows = _load(conn, pid)
+        step, pl = _step(proj), _plan(proj, rows)
+        st = _settings(rows, step)
         refs = _refs_full(conn, pid, st["ref_ids"])
-        facts, _tables = _facts(conn, pid, rows, refs)
+        facts, _tables = _facts(conn, pid, proj, rows, refs)
         secs = _sections(conn, pid)
-    want = params.get("sections") or writing.ORDER
-    todo = [k for k in writing.ORDER if k in want and (secs.get(k) or {}).get("status") != "approved"
+    want = params.get("sections") or pl.order
+    todo = [k for k in pl.order if k in want and (secs.get(k) or {}).get("status") != "approved"
             and (params.get("overwrite") or not (secs.get(k) or {}).get("text") or k in (params.get("sections") or []))
             and k not in state.get("done", [])]
     texts = {k: v["text"] for k, v in secs.items() if v.get("text")}
@@ -274,16 +504,16 @@ def _task_writing(params, progress, cancelled, state):
     for i, key in enumerate(todo):
         if cancelled():
             break
-        sec = writing.BY_KEY[key]
+        sec = pl.by_key[key]
         progress(f"{sec['num']}. {sec['title']}", i, len(todo))
         max_tokens = min(4096, int(sec["words"] * 2.2) + 400)
-        prev = _previous(key, texts)
+        prev = _previous(pl, key, texts)
         body_wo_refs = writing.prompt(sec, facts, "", prev)
-        budget = ai.input_budget(p, max_tokens) - len(writing.SYSTEM) - len(body_wo_refs) - 500
+        budget = ai.input_budget(p, max_tokens) - len(pl.system) - len(body_wo_refs) - 500
         text = writing.prompt(sec, facts, writing.ref_block(refs, max(2000, budget)), prev)
         api_ai.pace(p, progress, cancelled, i, len(todo), i == 0)
         try:
-            r = api_ai.gateway.call(p, text, "writing", system=writing.SYSTEM, max_tokens=max_tokens, record_data=True,
+            r = api_ai.gateway.call(p, text, "writing", system=pl.system, max_tokens=max_tokens, record_data=True,
                                     temperature=0.3, keep_alive=ai.KEEP_ALIVE_TASK)
         except ai.AIError as e:
             errors.append(f"{sec['num']}. {sec['title']}: {e}")
@@ -298,6 +528,7 @@ def _task_writing(params, progress, cancelled, state):
         if not out:
             errors.append(f"{sec['num']}. {sec['title']}: boş yanıt")
             continue
+        issues += _number_check(pl, key, out, facts, prev)
         texts[key] = out
         with db.connect() as conn:
             conn.execute("""INSERT INTO research_writing (project_id, section, text, status, model, issues)
@@ -312,7 +543,7 @@ def _task_writing(params, progress, cancelled, state):
     msg = f"{done} / {len(todo)} bölüm yazıldı ({p.get('model')}); taslaklar onayınızı bekliyor." + (
         f" Yazılamayan: {'; '.join(errors[:3])}" if errors else "")
     with db.connect() as conn:
-        _event(conn, pid, STEP, "writing_done", {"written": done, "todo": len(todo), "errors": len(errors)})
+        _event(conn, pid, step, "writing_done", {"written": done, "todo": len(todo), "errors": len(errors)})
     return {"summary": msg, "written": done, "total": len(todo), "errors": errors,
             "duration_s": round(time.time() - t0, 1), "cancelled": cancelled()}
 
@@ -325,15 +556,11 @@ class SectionIn(BaseModel):
 @router.put("/api/research/{pid}/writing/{key}")
 def writing_section(pid: int, key: str, body: SectionIn):
     """Bölümü düzenler ya da onaylar (onay kaldırılınca taslak)."""
-    if key not in writing.BY_KEY:
-        raise HTTPException(404, "Bilinmeyen bölüm.")
-
     def run():
         with db.connect() as conn:
-            proj, rows = _load(conn, pid)
-            s = next(x for x in research.view(proj, rows) if x["key"] == STEP)
-            if not s["accessible"]:
-                raise HTTPException(409, "Önceki adımlar tamamlanmadan düzenlenemez.")
+            proj, rows, step = _open(conn, pid)
+            if key not in _plan(proj, rows).by_key:
+                raise HTTPException(404, "Bilinmeyen bölüm.")
             old = _sections(conn, pid).get(key) or {}
             text = body.text if body.text is not None else old.get("text") or ""
             status = body.status or old.get("status") or "draft"
@@ -341,34 +568,35 @@ def writing_section(pid: int, key: str, body: SectionIn):
                 raise HTTPException(422, "Boş bölüm onaylanamaz.")
             issues = old.get("issues") or []
             if body.text is not None:
-                text, issues = writing.validate(text, len(_settings(rows)["ref_ids"]))
+                text, issues = writing.validate(text, len(_settings(rows, step)["ref_ids"]))
             conn.execute("""INSERT INTO research_writing (project_id, section, text, status, model, issues)
                             VALUES (%s, %s, %s, %s, %s, %s)
                             ON CONFLICT (project_id, section) DO UPDATE SET text = EXCLUDED.text, status = EXCLUDED.status,
                               issues = EXCLUDED.issues, updated_at = now()""",
                          (pid, key, text, status, old.get("model"), Jsonb(issues)))
-            _event(conn, pid, STEP, "writing_edit", {"section": key, "status": status, "edited": body.text is not None})
+            _event(conn, pid, step, "writing_edit", {"section": key, "status": status, "edited": body.text is not None})
             return {"key": key, "text": text, "status": status, "issues": issues}
     return _db_call(run)
 
 
-def _document(pid: int) -> tuple[str, dict[str, str], dict, list[str], dict]:
-    """(başlık, yeniden numaralanmış metinler, tablolar, kaynakça satırları, durum sayıları)."""
+def _document(pid: int) -> tuple[str, writing.Plan, dict[str, str], dict, list[str], dict]:
+    """(başlık, plan, yeniden numaralanmış metinler, bölüm başına tablolar, kaynakça satırları, durum sayıları)."""
     with db.connect() as conn:
-        _, rows = _load(conn, pid)
-        st = _settings(rows)
+        proj, rows = _load(conn, pid)
+        step, pl = _step(proj), _plan(proj, rows)
+        st = _settings(rows, step)
         secs = _sections(conn, pid)
         refs = _refs_full(conn, pid, st["ref_ids"])
-        _f, tables = _facts(conn, pid, rows, refs)
-        title = _step_data(rows, "topic").get("title") or "Systematic review"
-    texts = {k: (secs.get(k) or {}).get("text") or "" for k in writing.KEYS}
+        _f, tables = _facts(conn, pid, proj, rows, refs)
+        title = _step_data(rows, "topic").get("title") or ("Original article" if pl.kind == "original" else "Systematic review")
+    keys = pl.keys
+    texts = {k: (secs.get(k) or {}).get("text") or "" for k in keys}
     # tablolardaki çalışma numaraları da sıraya girer (tablonun bulunduğu bölümün sonunda)
-    tab_text = {s: "\n".join(" ".join(row) for row in tables[name]["rows"])
-                for s, name in writing.TABLES.items() if tables.get(name)}
-    order = writing.order({k: texts[k] + "\n" + tab_text.get(k, "") for k in writing.KEYS})
-    new = {k: writing.remap(texts[k], order) for k in writing.KEYS}
-    for name, t in tables.items():
-        if t:
+    tab_text = {s: "\n".join(" ".join(row) for t in ts for row in t["rows"]) for s, ts in tables.items()}
+    order = writing.order({k: texts[k] + "\n" + tab_text.get(k, "") for k in keys}, keys)
+    new = {k: writing.remap(texts[k], order) for k in keys}
+    for ts in tables.values():
+        for t in ts:
             t["rows"] = [[writing.remap(c, order) for c in row] for row in t["rows"]]
     by_n = {r["n"]: r for r in refs}
     lines = []
@@ -380,13 +608,13 @@ def _document(pid: int) -> tuple[str, dict[str, str], dict, list[str], dict]:
         meta = export.summaries(w)[0] if w else {"title": r.get("title"), "year": r.get("year")}
         lines.append(writing.ref_entry(bibliography.entry(meta, st["style"], i + 1), i + 1)
                      .replace(bibliography.I0, "").replace(bibliography.I1, ""))
-    counts = {"approved": sum((secs.get(k) or {}).get("status") == "approved" for k in writing.KEYS),
-              "written": sum(bool(texts[k]) for k in writing.KEYS),
+    counts = {"approved": sum((secs.get(k) or {}).get("status") == "approved" for k in keys),
+              "written": sum(bool(texts[k]) for k in keys),
               "placeholders": sum(len(writing.PLACEHOLDER.findall(t)) for t in texts.values())}
-    return title, new, tables, lines, counts
+    return title, pl, new, tables, lines, counts
 
 
-def _docx(title: str, texts: dict[str, str], tables: dict, refs: list[str]) -> bytes:
+def _docx(title: str, pl: writing.Plan, texts: dict[str, str], tables: dict[str, list[dict]], refs: list[str]) -> bytes:
     from docx import Document
     from docx.enum.text import WD_COLOR_INDEX
     from docx.shared import Pt
@@ -437,12 +665,10 @@ def _docx(title: str, texts: dict[str, str], tables: dict, refs: list[str]) -> b
                 block = []
             if line.strip():
                 runs(doc.add_paragraph(), line.strip())
-    for s in writing.SECTIONS:
+    for s in pl.sections:
         doc.add_heading(f"{s['num'] + '. ' if s['num'] != '0' else ''}{s['title']}", s["level"])
         body(texts.get(s["key"]) or "{{to be completed: section not written}}")
-        name = writing.TABLES.get(s["key"])
-        if name and tables.get(name):
-            t = tables[name]
+        for t in tables.get(s["key"]) or []:
             add_table(t["header"], t["rows"], t["title"])
     doc.add_heading("6. References", 1)
     for r in refs:
@@ -454,16 +680,16 @@ def _docx(title: str, texts: dict[str, str], tables: dict, refs: list[str]) -> b
 
 @router.get("/api/research/{pid}/writing/export")
 def writing_export(pid: int, format: str = Query("docx", pattern="^(docx|md)$")):
-    title, texts, tables, refs, counts = _db_call(_document, pid)
+    title, pl, texts, tables, refs, counts = _db_call(_document, pid)
     if not counts["written"]:
         raise HTTPException(409, "Henüz yazılmış bölüm yok.")
     stamp = time.strftime("%Y%m%d-%H%M")
     headers = {"X-Sections-Approved": str(counts["approved"]), "X-Placeholders": str(counts["placeholders"]),
                "X-Reference-Count": str(len(refs))}
     if format == "md":
-        data = writing.markdown(title, texts, tables, refs).encode("utf-8")
+        data = writing.markdown(title, pl, texts, tables, refs).encode("utf-8")
         return Response(data, media_type="text/markdown; charset=utf-8",
                         headers={**headers, "Content-Disposition": f'attachment; filename="makale_{pid}_{stamp}.md"'})
-    data = _docx(title, texts, tables, refs)
+    data = _docx(title, pl, texts, tables, refs)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={**headers, "Content-Disposition": f'attachment; filename="makale_{pid}_{stamp}.docx"'})

@@ -29,15 +29,16 @@ def test_citations_validate_and_renumber():
     assert "[1]" in text and "[2]" in text and "[3–5]" in text and "[12]" not in text and "D." in text
     assert any("9, 12" in i for i in issues) and any("yer tutucu" in i for i in issues)
     texts = {"introduction": "x [3] y [1, 2]", "m_protocol": "z [2]"}
-    order = writing.order(texts)
+    order = writing.order(texts, writing.plan("review").keys)
     assert order == [3, 1, 2]                                  # giriş yöntemden önce gelir (belge sırası)
     assert writing.remap(texts["introduction"], order) == "x [1] y [2, 3]"
     assert writing.remap("[1, 2, 3]", [1, 2, 3]) == "[1–3]"
     assert writing.strip_citations("A [1]. B [2, 3], c.") == "A. B, c."
     assert writing.ref_entry("3. Smith J. Title.", 1) == "[1] Smith J. Title."
     assert writing.ref_entry("[7] A, “T,”", 2) == "[2] A, “T,”"
-    assert writing.ORDER[-1] == "abstract" and set(writing.ORDER) == set(writing.KEYS)
-    assert [s["num"] for s in writing.SECTIONS][:3] == ["0", "1", "2"]
+    pl = writing.plan("review")
+    assert pl.order[-1] == "abstract" and set(pl.order) == set(pl.keys)
+    assert [s["num"] for s in pl.sections][:3] == ["0", "1", "2"]
 
 
 def test_refscore_rules():
@@ -159,7 +160,7 @@ def test_ref_fulltext_base_scores_writing(client, db, fake, fake_ai):
     # z. makale yazımı
     wb = f"/api/research/{pid}/writing"
     v = client.get(wb, params={"refs": 5}).json()
-    assert len(v["sections"]) == len(writing.SECTIONS) and len(v["selected"]) == 4      # "Kullanma" atlandı
+    assert len(v["sections"]) == len(writing.REVIEW_SECTIONS) and len(v["selected"]) == 4      # "Kullanma" atlandı
     assert client.post(f"{wb}/run", json={"refs": 5, "style": "apa"}).status_code == 200
     wait_for(lambda: (client.get(wb).json()["task"] or {}).get("state") not in (None, "running"))
     v = client.get(wb).json()

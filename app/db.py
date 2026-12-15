@@ -967,6 +967,19 @@ CREATE TABLE IF NOT EXISTS research_writing (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, section)
 );
+-- 4.4.4 araştırma makalesi: çalışmanın dosyaları (istatistik çıktısı, tablo CSV'si, yöntem / bulgu taslağı); tablo
+-- olanlar makaleye atandığı bölümün sonunda girer, hepsi o bölümün yazımında modele verilir
+CREATE TABLE IF NOT EXISTS research_study_files (
+    id         BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'text',
+    title      TEXT,
+    section    TEXT,
+    content    TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS research_study_files_project_idx ON research_study_files (project_id);
 """
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"

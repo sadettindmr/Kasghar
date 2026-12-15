@@ -498,7 +498,7 @@ def save_step(pid: int, step: str, body: StepIn):
             elif step == "ref_scores":   # 4.4.3 y. kaynak puanları
                 import api_refscores
                 ctx = api_refscores.step_ctx(conn, pid)
-            elif step == "writing":   # 4.4.3 z. makale yazımı
+            elif step in ("writing", "writing_original"):   # 4.4.3 z. makale yazımı (4.4.4 araştırma makalesi)
                 import api_writing
                 ctx = api_writing.step_ctx(conn, pid, rows)
             elif step == "topic_ai":   # 3.1.12 n. Konu benzerliği

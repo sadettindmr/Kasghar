@@ -37,8 +37,9 @@
     topic_ai: "Konu benzerliği (yapay zekâ): anahtar kelime taramasından geçen her eserin başlığı ve özeti gömme modeliyle (Ollama'da bge-m3) vektöre çevrilir ve araştırma sorusundan kurulan konu metnine benzerliği hesaplanır. Dağılıma, örneklere ve doğrulama örneklemindeki işaretlerinize bakıp her aşama için bir eşik seçersiniz; eşiğe yakın eserleri isterseniz dil modeline PICOS öğeleri ve çalışma tipi için ayrı ayrı sorarsınız. Eşiğin altındakiler adımı tamamlarken onayınızla dışlanır (PRISMA, Tarama: Konu uygun değil); adımı tamamlamak kontrol noktası B'dir. Yapay zekâ karar vermez; adım atlanabilir.",
     topic_screen: "Anahtar kelime taraması (kontrol noktası A): d. adımdaki kavram gruplarının terimleri her eserin başlığında ve anahtar kelime / özetinde aranır. Zorunlu grupların hepsi eşleşen eser kalır; özeti olup bir zorunlu grubu hiç geçmeyen ve özeti olmayıp başlığında hiçbir grup geçmeyen eserler eleme adayıdır. Özeti olmayan kısmi eşleşmeleri ve (isterseniz başlığın konuya benzerliğiyle sıralanan) Bilgisiz eserlerin en benzer dilimini yapay zekâya sorabilirsiniz (öneriyi siz uygularsınız). Eleme adaylarından çekilen örneklemle kaçak denetimi yapılır (örneklem büyük modele de sorulabilir; ilgili eser çıkarsa yapay zekâ o eserlerden terim önerir); onaylayınca dışlananlar çalışma tablosundan çıkarılır ve PRISMA'da otomatik araçla dışlanan olarak sayılır.",
     ref_fulltext: "Eksik tam metinler: referans havuzunda tam metni olmayan kaynaklar listelenir. Bulduğunuz PDF'leri klasör ya da dosya olarak seçin veya araştırmanın tam metin klasörüne koyup tarayın; dosyalar DOI, PMID / PMCID ve başlıkla kaynaklarla eşleşir. Eşleşmeyen dosyalar için yapay zekâ önerisi alınabilir, öneriler onayınızla bağlanır. Bulunamayan kaynakları “Erişilemedi” işaretleyin; adım, her kaynak bulunmuş ya da işaretlenmiş olunca tamamlanır.",
-    base_articles: "Base makaleler (derleme): derlemenin dayandığı temel makalelerin PDF'lerini ekleyin. Makale Kütüphane'de varsa o kayda, yoksa PDF'ten oluşturulan yeni kayda bağlanır ve referans havuzuna “Base makale” rolüyle girer. Makale yazımında öncelikli kaynaktır. İsteğe bağlı.",
+    base_articles: "Base makaleler: makalenin dayandığı temel makalelerin PDF'lerini ekleyin. Makale Kütüphane'de varsa o kayda, yoksa PDF'ten oluşturulan yeni kayda bağlanır ve referans havuzuna “Base makale” rolüyle girer. Makale yazımında öncelikli kaynaktır. İsteğe bağlı.",
     ref_scores: "Kaynak puanları: havuzdaki her kaynağa konuya yakınlık ve önem puanı verilir (0–100). Makale yazımında kullanılacak kaynaklar bu puana göre seçilir; kaynakları “Her zaman kullan” ya da “Kullanma” ile sabitleyebilirsiniz.",
+    writing_original: "Makale yazımı (araştırma makalesi): önce raporlama kılavuzunu (STROBE, TRIPOD+AI ya da CONSORT) seçip çalışma verisini kılavuzun maddelerine göre girin; istatistik çıktılarını ve tabloları CSV ya da metin dosyası olarak ekleyip ilgili bölüme atayın. Yöntem ve bulgular yalnızca bu verilerden yazılır, giriş ve tartışma kaynaklardan. Sonra kaynak sayısını ve kaynakça biçimini seçin; her bölüm taslaktır, düzenleyip onaylarsınız. Word (.docx) ya da Markdown olarak indirilir.",
     writing: "Makale yazımı (derleme): yazımdan önce kaynak sayısını ve kaynakça biçimini seçin. Makale belirlenen bölümlerle (Abstract, Introduction, Materials and Methods 2a–2i, Results 3a–3h, Discussion, Conclusions, References) yapay zekâyla bölüm bölüm yazılır; her bölüm taslaktır, düzenleyip onaylarsınız. Word (.docx) ya da Markdown olarak indirilir.",
     refpool: "Referans havuzu: makalede atıf yapılacak kaynaklar. Derlemede s. Tam metin taramasında dahil edilen çalışmalar kendiliğinden havuzdadır. Bunlara araştırmanın eserlerinden (tam metinde ayrılan konuyla ilgili derlemeler, konu benzerliğine göre sıralı eserler) ya da Kütüphane'den kaynak ekleyin ve her kaynağın makaledeki yerini (giriş, yöntem, tartışma) seçin. Havuz BibTeX, RIS gibi biçimlerde ya da APA, Vancouver gibi biçimlendirilmiş kaynakça olarak indirilir; makale yazımında atıflar bu havuzdan yapılır. Kütüphane'de olmayan bir kaynağı önce Kütüphane > İşlemler > İçe aktar ile ekleyin.",
     charms: "Veri çıkarımı: s. Tam metin taramasında dahil edilen her eserden veri çıkarım formundaki bilgiler toplanır. Varsayılan form CHARMS'tır (tahmin modeli çalışmaları için 11 bölüm); genel forma geçebilir, alan ekleyip çıkarabilirsiniz. Değerleri tabloya elle girersiniz ya da yapay zekâya çıkartırsınız: Görev yönlendirme'deki CHARMS satırının üç modelinden biri seçilip çalıştırılır, her alan için değer ve tam metinden alıntı ister. Modellerin yanıtları ayrı saklanır ve yan yana karşılaştırılır; geçerli değer yalnızca sizin girdiğiniz ya da onayladığınız değerdir.",
@@ -3274,7 +3275,7 @@
       else fill(top, el("p", { class: "hint", text: t("Önceki adımlar tamamlanınca açılır.") }));
       return { node, value: () => ({ note: note.value }) };
     },
-    // 4.4.3 x. Base makaleler (derleme): derlemenin dayandığı temel makalelerin PDF'leri
+    // 4.4.3 x. Base makaleler (4.4.4: iki türde): makalenin dayandığı temel makalelerin PDF'leri
     base_articles(s) {
       const d = s.data || {};
       let view = null;
@@ -3323,7 +3324,7 @@
             el("div", { class: "rs-ref-edit" }, x.has_fulltext ? el("span", { class: "mini-tag ok", text: t("tam metni var") }) : el("span", { class: "mini-tag warn", text: t("tam metni yok") }), del));
         });
         fill(box, 
-          el("p", { class: "field-help", text: t("Derlemenin dayandığı temel makalelerin (literatür taramasının dışındaki kaynaklar dahil) PDF'lerini ekleyin. Makale Kütüphane'de varsa (DOI ile) o kayda, yoksa PDF'ten oluşturulan yeni kayda bağlanır ve referans havuzuna “Base makale” rolüyle girer. Makale yazımında base makaleler öncelikli kaynaktır; tam metinlerinden bölümler kullanılır. Bu adım isteğe bağlıdır.") }),
+          el("p", { class: "field-help", text: t("Makalenin dayandığı temel makalelerin (literatür taramasının dışındaki kaynaklar dahil) PDF'lerini ekleyin. Makale Kütüphane'de varsa (DOI ile) o kayda, yoksa PDF'ten oluşturulan yeni kayda bağlanır ve referans havuzuna “Base makale” rolüyle girer. Makale yazımında base makaleler öncelikli kaynaktır; tam metinlerinden bölümler kullanılır. Bu adım isteğe bağlıdır.") }),
           el("div", { class: "rs-prep-run" }, up, pick),
           f.available ? el("p", { class: "hint" }, t("Ya da PDF'leri şu klasöre koyup tarayın: "), el("code", { text: f.host_path }), f.pdfs != null ? t(` (${nf.format(f.pdfs)} PDF)`) : "", " ", scan) : null,
           status,
@@ -3395,9 +3396,10 @@
       let view = null, poll = null, refsN = d.refs || 50, style = d.style || "apa";
       const note = textArea("rsWrNote", d.note, 2, { maxlength: 1000 });
       const head = el("div", { class: "rs-ref-pool" }, bookLoader(t("Makale yükleniyor…")));
+      const study = el("div", { class: "rs-wr-study" });
       const secs = el("div", { class: "rs-wr-sections" });
-      const node = el("div", { class: "wiz-form" }, head, secs, field("Not (isteğe bağlı)", note, "Makale yazımıyla ilgili açıklama."));
-      [head, secs].forEach((b) => { b.addEventListener("input", (e) => e.stopPropagation()); b.addEventListener("change", (e) => e.stopPropagation()); });
+      const node = el("div", { class: "wiz-form" }, study, head, secs, field("Not (isteğe bağlı)", note, "Makale yazımıyla ilgili açıklama."));
+      [study, head, secs].forEach((b) => { b.addEventListener("input", (e) => e.stopPropagation()); b.addEventListener("change", (e) => e.stopPropagation()); });
       const ro = !s.accessible;
       const dl = (url) => { const a = el("a", { href: url }); document.body.append(a); a.click(); a.remove(); };
       const start = async (sections, overwrite) => {
@@ -3436,7 +3438,9 @@
         const approved = view.sections.filter((x) => x.status === "approved").length;
         const p = view.provider;
         fill(head, 
-          el("p", { class: "field-help", text: t("Derleme makalesi bölüm bölüm yapay zekâyla yazılır. Model yalnızca araştırmanın bilgilerini (protokol ve PICOS, arama, tarama, PRISMA sayıları, veri çıkarımı değerleri) ve seçilen kaynakları kullanır; atıflar köşeli parantezde kaynak numarasıyla yapılır, listede olmayan numaralar kodla atılır. Bilinmeyen bilgiler {{to be completed: …}} yer tutucusuyla bırakılır. Tablolar (PRISMA akışı, çalışmaların özellikleri, model performansı) veri çıkarımı değerlerinden kurulur. İndirilen makalede atıflar ilk geçiş sırasına göre yeniden numaralanır ve kaynakça seçilen biçimde yazılır.") }),
+          view.kind === "original"
+            ? el("p", { class: "field-help", text: t("Araştırma makalesi bölüm bölüm yapay zekâyla yazılır. Yöntem ve bulgular yalnızca yukarıdaki çalışma verisinden ve dosyalardan yazılır; çalışma verisinde olmayan sayılar bölümün altında uyarı olarak gösterilir. Giriş ve tartışma seçilen kaynaklardan yazılır (önce base makaleler); atıflar köşeli parantezde kaynak numarasıyla yapılır, listede olmayan numaralar kodla atılır. Bilinmeyen bilgiler {{to be completed: …}} yer tutucusuyla bırakılır. CSV dosyaları atandıkları bölümün sonuna tablo olarak girer.") })
+            : el("p", { class: "field-help", text: t("Derleme makalesi bölüm bölüm yapay zekâyla yazılır. Model yalnızca araştırmanın bilgilerini (protokol ve PICOS, arama, tarama, PRISMA sayıları, veri çıkarımı değerleri) ve seçilen kaynakları kullanır; atıflar köşeli parantezde kaynak numarasıyla yapılır, listede olmayan numaralar kodla atılır. Bilinmeyen bilgiler {{to be completed: …}} yer tutucusuyla bırakılır. Tablolar (PRISMA akışı, çalışmaların özellikleri, model performansı) veri çıkarımı değerlerinden kurulur. İndirilen makalede atıflar ilk geçiş sırasına göre yeniden numaralanır ve kaynakça seçilen biçimde yazılır.") }),
           el("div", { class: "rs-gap-edit" }, el("label", {}, t("Kaynak sayısı "), rn), el("label", {}, t("Kaynakça biçimi "), st)),
           el("p", { class: "hint", text: t(`Havuzda ${nf.format(view.pool)} kaynak (${nf.format(view.scored)} puanlı); yazımda ${nf.format(view.selected.length)} kaynak kullanılacak: önce base makaleler ve “Her zaman kullan” olanlar, sonra puana göre.`) }),
           view.settings.ref_ids.length ? el("p", { class: "hint", text: t(`Kaydedilmiş kaynak listesi: ${nf.format(view.refs.length)} kaynak, ${view.styles[view.settings.style] || view.settings.style}.`) }) : null,
@@ -3476,10 +3480,89 @@
             ta, el("div", { class: "rs-gap-edit" }, save, ap, one));
         }));
       };
+      // 4.4.4 araştırma makalesi: kılavuz, çalışma verisi ve dosyalar (yalnızca imza değişince yeniden çizilir)
+      const pickFiles = el("input", { type: "file", accept: ".csv,.tsv,.txt,.md", multiple: true, hidden: true });
+      pickFiles.addEventListener("change", async () => {
+        const fd = new FormData();
+        for (const f of [...pickFiles.files].slice(0, 20)) fd.append("files", f, f.name);
+        pickFiles.value = "";
+        try {
+          const res = await fetch(`/api/research/${pid}/writing/files`, { method: "POST", body: fd });
+          if (!res.ok) { let m = res.statusText; try { m = (await res.json()).detail || m; } catch {} throw new Error(m); }
+          const r = await res.json(); toast("ok", t(`${nf.format(r.added)} dosya eklendi.`)); studySig = ""; load();
+        } catch (err) { toast("err", err.message); }
+      });
+      let studySig = "";
+      const drawStudy = () => {
+        const sv = view.settings.study || {}, running = view.task?.state === "running";
+        const g = el("select", { "aria-label": t("Raporlama kılavuzu"), disabled: ro || running },
+          ...Object.entries(view.guidelines).map(([k, l]) => el("option", { value: k, text: l, selected: k === sv.guideline })));
+        const inputs = view.study_fields.map((f) => {
+          const ta = el("textarea", { rows: 3, maxlength: 6000, "aria-label": f.title, disabled: ro, placeholder: f.item });
+          ta.value = (sv.fields || {})[f.key] || "";
+          return [f, ta];
+        });
+        const save = el("button", { type: "button", text: t("Çalışma verisini kaydet"), disabled: ro });
+        const doSave = async (guideline) => {
+          try {
+            await api(`/api/research/${pid}/writing/study`, { guideline, fields: Object.fromEntries(inputs.map(([f, ta]) => [f.key, ta.value])) }, "PUT");
+            toast("ok", t("Çalışma verisi kaydedildi.")); studySig = ""; load();
+          } catch (err) { toast("err", err.message); g.value = sv.guideline; }
+        };
+        save.addEventListener("click", () => doSave(sv.guideline));
+        g.addEventListener("change", async () => {
+          if (!(await confirmDialog({ title: t("Raporlama kılavuzu"), confirmText: t("Değiştir"), danger: true,
+            message: t("Kılavuz değişince Methods ve Results alt başlıkları değişir: eski kılavuzun alanları ve bu bölümlerin taslakları silinir (onaylı bölüm varsa değiştirilemez). Diğer alanlar kalır.") }))) { g.value = sv.guideline; return; }
+          doSave(g.value);
+        });
+        const filled = inputs.filter(([, ta]) => ta.value.trim()).length;
+        const part = (pref) => inputs.filter(([f]) => pref(f.key)).map(([f, ta]) =>
+          el("label", { class: "rs-wr-field" }, el("span", { class: "rs-wr-flabel", text: f.title }), el("span", { class: "hint", text: f.item }), ta));
+        const files = (view.files || []).map((x) => {
+          const title = el("input", { type: "text", maxlength: 300, value: x.title || "", "aria-label": t("Başlık"), disabled: ro });
+          title.value = x.title || "";
+          const sec = el("select", { "aria-label": t("Bölüm"), disabled: ro },
+            el("option", { value: "", text: t("Bölüme atanmadı"), selected: !x.section }),
+            ...Object.entries(view.section_titles).map(([k, l]) => el("option", { value: k, text: l, selected: k === x.section })));
+          const put = async () => {
+            try { await api(`/api/research/${pid}/writing/files/${x.id}`, { title: title.value, section: sec.value || null }, "PUT"); x.title = title.value; x.section = sec.value || null; }
+            catch (err) { toast("err", err.message); }
+          };
+          title.addEventListener("change", put); sec.addEventListener("change", put);
+          const del = el("button", { type: "button", class: "link small", text: t("Sil"), disabled: ro });
+          del.addEventListener("click", async () => {
+            try { await api(`/api/research/${pid}/writing/files/${x.id}`, null, "DELETE"); studySig = ""; load(); }
+            catch (err) { toast("err", err.message); }
+          });
+          return el("tr", {}, el("td", { text: x.name }), el("td", { text: x.kind === "table" ? t("Tablo") : t("Metin") }),
+            el("td", {}, title), el("td", {}, sec), el("td", {}, del));
+        });
+        const addF = el("button", { type: "button", class: "secondary", text: t("Dosya ekle…"), disabled: ro });
+        addF.addEventListener("click", () => pickFiles.click());
+        fill(study,
+          el("h4", { text: t("Çalışma verisi") }),
+          el("p", { class: "field-help", text: t("Makalenin yöntem ve bulguları yalnızca buraya girdiğiniz bilgilerden yazılır (literatürden değil). Alanlar seçtiğiniz raporlama kılavuzunun maddeleridir; İngilizce ya da Türkçe yazabilirsiniz, makale İngilizce yazılır. Boş bırakılan bölüm yer tutucuyla yazılır.") }),
+          el("div", { class: "rs-gap-edit" }, el("label", {}, t("Raporlama kılavuzu "), g),
+            el("span", { class: "hint", text: t(`${nf.format(filled)} / ${nf.format(inputs.length)} alan dolu`) })),
+          el("details", { class: "rs-wr-sec", open: !filled }, el("summary", { text: t("Genel") }), ...part((k) => !k.startsWith("m_") && !k.startsWith("r_"))),
+          el("details", { class: "rs-wr-sec" }, el("summary", { text: "Methods" }), ...part((k) => k.startsWith("m_"))),
+          el("details", { class: "rs-wr-sec" }, el("summary", { text: "Results" }), ...part((k) => k.startsWith("r_"))),
+          el("div", { class: "rs-prep-run" }, save),
+          el("h4", { text: t("Çalışma dosyaları") }),
+          el("p", { class: "field-help", text: t("İstatistik çıktıları, tablolar ya da yöntem / bulgu taslağı: CSV ve TSV dosyaları atandıkları bölümün sonuna tablo olarak girer, TXT ve MD dosyaları o bölüm yazılırken modele bilgi olarak verilir. Dosya başına en çok 1 MB.") }),
+          files.length ? el("div", { class: "rs-scroll" }, el("table", { class: "about-table rs-wr-files" },
+            el("thead", {}, el("tr", {}, ...["Dosya", "Tür", "Başlık", "Bölüm", ""].map((h) => el("th", { text: h ? t(h) : "" })))),
+            el("tbody", {}, ...files))) : el("p", { class: "hint", text: t("Henüz dosya yok.") }),
+          el("div", { class: "rs-prep-run" }, addF, pickFiles));
+      };
       let sig = "";
       const load = async () => {
         try {
           view = await api(`/api/research/${pid}/writing?refs=${refsN}`); drawHead();
+          if (view.kind === "original") {
+            const ss = JSON.stringify([view.settings.study, (view.files || []).map((x) => x.id), view.task?.state, view.accessible]);
+            if (ss !== studySig) { studySig = ss; drawStudy(); }
+          }
           // bölümler yalnızca değişince yeniden çizilir (düzenlenen metin yoklamada kaybolmasın)
           const ns = view.sections.map((x) => `${x.key}:${x.status}:${x.updated_at}`).join("|") + (view.task?.state || "");
           if (ns !== sig) { sig = ns; drawSecs(); }
@@ -3491,6 +3574,7 @@
       return { node, value: () => ({ note: note.value }) };
     },
   });
+  FORMS.writing_original = FORMS.writing;   // 4.4.4 araştırma makalesi: aynı form, türü sunucudaki plan belirler
   // PRISMA 2020 akış şeması (SVG): belirleme → tarama → uygunluk → dahil
   // PRISMA 2020 akış şeması (veritabanı aramaları): sol kenarda aşama bantları (Identification / Screening /
   // Eligibility / Included), sayısı henüz belli olmayan kutular kesik çizgili ve "n = …". Metinler İngilizce (araştırma dili).

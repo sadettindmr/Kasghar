@@ -61,10 +61,10 @@ STEPS = [
     ("refpool", "v", "Referans havuzu", 5, BOTH, True),
     # 4.4.3 makale yazımından önce: havuzun eksik tam metinleri, base makaleler (derleme), kaynak puanları
     ("ref_fulltext", "w", "Eksik tam metinler", 5, BOTH, True),
-    ("base_articles", "x", "Base makaleler", 5, REVIEW, True),
+    ("base_articles", "x", "Base makaleler", 5, BOTH, True),
     ("ref_scores", "y", "Kaynak puanları", 5, BOTH, True),
     ("writing", "z", "Makale yazımı (derleme)", 6, REVIEW, True),
-    ("writing_original", "z", "Makale yazımı (araştırma makalesi)", 6, ORIGINAL, False),
+    ("writing_original", "z", "Makale yazımı (araştırma makalesi)", 6, ORIGINAL, True),
 ]
 STEP_KEYS = [s[0] for s in STEPS]
 PHASES = {1: "Protokol", 2: "Kaynaklar ve aramalar", 3: "Ön eleme ve hazırlık", 4: "Tarama ve PRISMA",
@@ -1222,12 +1222,12 @@ def _clean_writing(d: dict, complete: bool, ctx=None) -> dict:
     if complete and ctx.get("approved", 0) < ctx.get("sections", 1):
         raise StepError(f"Onaylanmamış bölüm var ({ctx.get('approved', 0)} / {ctx.get('sections')} onaylı).")
     s = ctx.get("settings") or {}
-    return {"refs": s.get("refs"), "style": s.get("style"), "ref_ids": s.get("ref_ids") or [],
+    return {"refs": s.get("refs"), "style": s.get("style"), "ref_ids": s.get("ref_ids") or [], "study": s.get("study") or {},
             "counts": {k: v for k, v in ctx.items() if k != "settings"}, "note": _text(d.get("note"), 1000)}
 
 
 CLEANERS = {"ref_fulltext": _clean_ref_fulltext, "base_articles": _clean_base, "ref_scores": _clean_ref_scores,
-            "writing": _clean_writing, "refpool": _clean_refpool, "charms": _clean_charms, "topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
+            "writing": _clean_writing, "writing_original": _clean_writing, "refpool": _clean_refpool, "charms": _clean_charms, "topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
             "fulltext": _clean_fulltext, "prisma": _clean_prisma, "enrich_light": _clean_prep, "edit": _clean_edit, "filter": _clean_filter,
             "type": _clean_type, "topic": _clean_topic, "question": _clean_question, "keywords": _clean_keywords,
             "search": _clean_search, "merge": _clean_merge}

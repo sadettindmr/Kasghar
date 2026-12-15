@@ -2351,3 +2351,11 @@ input.rs-num { width: 6em; }
 .rs-wr-sec > summary { cursor: pointer; font-weight: 600; }
 .rs-wr-sec textarea { width: 100%; box-sizing: border-box; font-family: inherit; line-height: 1.5; margin: 6px 0; }
 .rs-wr-sec .rs-gap-edit { flex-wrap: wrap; align-items: center; }
+.rs-wr-study { display: grid; gap: 6px; margin-bottom: 12px; min-width: 0; }
+.rs-wr-study:empty { display: none; }
+.rs-wr-study h4 { margin: 8px 0 0; }
+.rs-wr-field { display: grid; gap: 2px; margin: 8px 0; min-width: 0; }
+.rs-wr-flabel { font-weight: 600; }
+.rs-wr-field textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+.rs-wr-files input[type="text"] { width: 100%; min-width: 140px; box-sizing: border-box; }
+.rs-wr-files select { max-width: 220px; }
