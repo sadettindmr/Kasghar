@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import re
 
-PROMPT_VERSION = "4.4.4"
+PROMPT_VERSION = "4.4.22"
 REFS_DEFAULT, REFS_MIN, REFS_MAX = 50, 5, 300
 SECTION_MAX = 20000            # bölüm metni (karakter)
 PLACEHOLDER = re.compile(r"\{\{\s*to be completed:[^}]*\}\}", re.I)
@@ -53,8 +53,10 @@ REVIEW_SECTIONS = [
     _S("m_previous", "2g", "Comparison with Previous Reviews", 2,
        "How previously published reviews on the topic were identified and compared with this review.", ("reviews",), 150),
     _S("m_rob", "2h", "Risk of Bias and Applicability Assessment", 2,
-       "Risk of bias and applicability assessment tool (PROBAST for prediction model studies) and how it was applied. If "
-       "no assessment data are given, describe the planned method and use placeholders for results.", ("protocol",), 150),
+       "Risk of bias and applicability assessment tool (the tool named in the facts: PROBAST+AI or PROBAST, for "
+       "prediction model studies) and how it was applied: domains, signalling questions, how domain and overall "
+       "judgements were made. If no assessment data are given, describe the planned method with placeholders.",
+       ("protocol", "rob"), 150),
     _S("m_synthesis", "2i", "Data Synthesis", 2,
        "Narrative synthesis approach; how study characteristics, methods and performance metrics were summarised "
        "(tables); whether meta-analysis was done (only if stated in the facts, otherwise narrative only).",
@@ -63,10 +65,10 @@ REVIEW_SECTIONS = [
        ("prisma",), 80),
     _S("r_selection", "3a", "Study Selection", 2,
        "PRISMA flow with the exact numbers given (identified, duplicates removed, screened, excluded, full texts "
-       "assessed, excluded with reasons, included). Refer to Figure 1 (PRISMA flow).", ("prisma",), 250),
+       "assessed, excluded with reasons, included). Refer to Figure 1 (PRISMA flow).", ("prisma", "figures"), 250),
     _S("r_characteristics", "3b", "Characteristics of Included Studies", 2,
        "Publication years, countries / settings, data sources, sample sizes of the included studies. Refer to Table 1. "
-       "Cite the included studies.", ("studies",), 400),
+       "Cite the included studies.", ("studies", "figures"), 400),
     _S("r_methods", "3c", "AI Methods", 2,
        "Modelling methods (machine learning / deep learning / regression) used by the included studies, with counts.",
        ("studies",), 350),
@@ -77,10 +79,11 @@ REVIEW_SECTIONS = [
        "Outcomes predicted, their definitions and prediction horizons.", ("studies",), 300),
     _S("r_performance", "3f", "Model Performance and Evaluation Metrics", 2,
        "Discrimination (AUC / C-statistic), calibration and other metrics, validation methods (internal / external). "
-       "Refer to Table 2. Report only values given in the facts.", ("studies",), 400),
+       "Refer to Table 2. Report only values given in the facts.", ("studies", "figures"), 400),
     _S("r_rob", "3g", "Risk of Bias and Applicability", 2,
-       "Results of the risk of bias and applicability assessment. If not given in the facts, write placeholders.",
-       ("studies",), 150),
+       "Results of the risk of bias and applicability assessment: overall and per domain counts, the domains most "
+       "often rated high, notable studies. Refer to Table 3. Report only judgements given in the facts; if none are "
+       "given, write placeholders.", ("rob", "figures"), 200),
     _S("r_reviews", "3h", "Review Articles and Existing Evidence", 2,
        "Findings of previous review articles on the topic and how they relate to the included studies.",
        ("reviews",), 300),
@@ -91,7 +94,9 @@ REVIEW_SECTIONS = [
        ("protocol", "sections"), 150),
 ]
 # derlemede tablolar bulundukları bölümün sonunda (adları api_writing._facts'te)
-REVIEW_TABLES = {"r_selection": ["prisma"], "r_characteristics": ["characteristics"], "r_performance": ["performance"]}
+# 4.4.22 şekiller de (fig_*: figures.py; PRISMA akışı tablo yerine şekil)
+REVIEW_TABLES = {"r_selection": ["fig_prisma"], "r_characteristics": ["characteristics", "fig_years"],
+                 "r_performance": ["performance", "fig_auc"], "r_rob": ["rob", "fig_rob"]}
 REVIEW_SEES = {"discussion": ("r_", "results"), "conclusions": ("r_", "discussion"),
                "introduction": ("m_previous", "r_reviews"), "abstract": ("m_", "r_", "conclusions")}
 
@@ -407,25 +412,34 @@ def table(kind: str, studies: list[dict], field_keys: set[str]) -> dict | None:
             "rows": [[f"{s['label']} [{s['n']}]", *[cell(s["values"].get(k)) or "NR" for k, _ in cols]] for s in studies]}
 
 
-def prisma_table(c: dict) -> dict:
-    """PRISMA 2020 akışı (Figure 1) tablo olarak; sayılar t. adımının hesabından."""
-    dbs = c.get("identified", {}).get("databases") or {}
-    rows = [["Identification", "Records identified from databases", str(c.get("identified", {}).get("total") or 0)
-             + (f" ({'; '.join(f'{k}: {v}' for k, v in dbs.items())})" if dbs else "")],
-            ["Identification", "Records removed before screening", str(c.get("removed_total") or 0)
-             + f" (duplicates: {c.get('duplicates_removed') or 0})"],
-            ["Screening", "Records screened", str(c.get("records_screened") or 0)],
-            ["Screening", "Records excluded", str(c.get("screening_excluded") or 0)],
-            ["Screening", "Reports sought for retrieval", str(c.get("sought") or 0)],
-            ["Screening", "Reports not retrieved", str(c.get("not_retrieved") or 0)],
-            ["Eligibility", "Reports assessed for eligibility", str(c.get("assessed") or 0)],
-            ["Eligibility", "Reports excluded", str(c.get("ft_excluded") or 0)
-             + (f" ({'; '.join(f'{k}: {v}' for k, v in (c.get('ft_reasons') or {}).items())})" if c.get("ft_reasons") else "")],
-            ["Included", "Studies included in the review", str(c.get("included") or 0)]]
-    return {"title": "Figure 1. PRISMA 2020 flow of study selection", "header": ["Stage", "Step", "n"], "rows": rows}
+def figure(fig: str, caption: str, data: dict | None = None, rows: list | None = None) -> dict:
+    """Şekil girdisi (tablo listesinde taşınır; numarası number_figures ile, PNG dışa aktarmada çizilir)."""
+    return {"kind": "figure", "fig": fig, "caption": caption, "title": caption, "data": data or {}, "header": [],
+            "rows": rows or []}
+
+
+def number_figures(tables: dict[str, list[dict]], keys: list[str]) -> list[dict]:
+    """Şekilleri belge sırasıyla numaralar (title = "Figure n. …", file = figure-n.png); sırayla şekil listesi."""
+    out = []
+    for k in keys:
+        for t in tables.get(k) or []:
+            if t.get("kind") == "figure":
+                n = len(out) + 1
+                t["n"], t["title"], t["file"] = n, f"Figure {n}. {t['caption']}", f"figure-{n}.{t.get('ext') or 'png'}"
+                t["section"] = k
+                out.append(t)
+    return out
+
+
+def figures_fact(figs: list[dict], by_key: dict) -> str:
+    """Modele: makaleye eklenen şekiller ve yerleri."""
+    return "\n".join(f"{f['title']} (inserted after section {by_key[f['section']]['num']}; refer to it as Figure {f['n']} "
+                     "in that section)" for f in figs)
 
 
 def md_table(t: dict) -> str:
+    if t.get("kind") == "figure":
+        return f"![{t['title']}](figures/{t['file']})\n\n**{t['title']}**"
     esc = lambda s: str(s).replace("|", "/")
     lines = [f"**{t['title']}**", "", "| " + " | ".join(map(esc, t["header"])) + " |",
              "|" + "---|" * len(t["header"])]

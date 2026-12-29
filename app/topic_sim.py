@@ -14,8 +14,12 @@ import hashlib
 import math
 from array import array
 from operator import mul
+from typing import TYPE_CHECKING
 
 from textsearch import ABSTRACT, TITLE
+
+if TYPE_CHECKING:
+    import numpy as np
 
 TEXT_ABSTRACT_MAX = 3000   # gönderilen özetin ilk karakterleri (bge-m3 8.192 belirteç; süre metin uzunluğuyla artar)
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 from fake_source import article
 from helpers import run_search
 from test_v441 import _put
+from test_v445 import pass_rob
 
 
 def _to_refpool(client, db, fake):
@@ -28,7 +29,8 @@ def _to_refpool(client, db, fake):
     assert _put(client, pid, "ft_screen", {}).json()["current"] == "prisma"
     assert _put(client, pid, "prisma", {}).json()["current"] == "charms"
     r = _put(client, pid, "charms", {})
-    assert r.json()["current"] == "refpool", r.text
+    assert r.json()["current"] == "rob", r.text
+    assert pass_rob(client, pid)["current"] == "refpool"   # 4.4.5 ü. yanlılık riski
     return pid, rids
 
 

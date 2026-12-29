@@ -1,0 +1,9 @@
+{
+  "name": "kasghar-ui-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Kasghar arayüz denetimi (tests/ui/smoke.mjs)",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

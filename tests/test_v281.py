@@ -1,4 +1,4 @@
-"""2.8.1: Admin > Aramalar literatür taramasına göre gruplu (multi_id, enrich_job); Admin tek sol menü."""
+"""2.8.1: Admin > Veri > Arama geçmişi literatür taramasına göre gruplu (multi_id, enrich_job); Admin tek sol menü."""
 
 from __future__ import annotations
 

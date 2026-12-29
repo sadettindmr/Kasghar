@@ -54,7 +54,7 @@ def provider(pid: str | None = None, task: str | None = None) -> dict:
 
 
 # 4.1.1 ortak katmanın kademeli görevleri (üst kademe ve ikinci hakem seçilebilir)
-LAYERED = ("lang", "relations", "duplicates", "ta_screen", "charms")
+LAYERED = ("lang", "relations", "duplicates", "pubtype", "ta_screen", "charms")
 
 
 # Dil kararının üç modeli (4.1.11): Görev yönlendirme'deki dil satırının üç sütunu (Sağlayıcı · model = Model 1,
@@ -152,7 +152,7 @@ cache = _Cache()
 
 # Öğe başına süre: görev başlamadan önce tahmini süre için. Ölçülen değer (görev × model, üstel ortalama)
 # app_state ai_speed'de; ölçüm yoksa varsayılan (16 GB M1 Pro'da qwen3.5:9b ile ölçülen değerler).
-SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0, "simai": 8.0, "charms": 90.0, "writing": 120.0, "refmatch": 12.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
+SPEED_DEFAULT = {"lang": 2.5, "relation": 8.0, "dup": 7.5, "pubtype": 3.0, "ta": 8.0, "topic": 5.0, "leak": 20.0, "sim": 0.3, "ft": 45.0, "simai": 8.0, "charms": 90.0, "writing": 120.0, "refmatch": 12.0, "citecheck": 10.0, "probast": 120.0}   # sim: eser başına gömme (3.1.12); ft: tam metin (4.2.3)
 SPEED_KEY = "ai_speed"
 
 
@@ -215,10 +215,24 @@ def guard_slow(kind: str, p: dict, seconds: float, items: int, progress, cancell
     return True   # aykırı süre ortalamaya katılmaz
 
 
+# 4.4.6 kullanıcının durdurduğu ve bitmemiş görev de sürdürülebilir (önceden yalnızca açılışta yarıda kalan; paneldeki
+# "Durdurup sonra kaldığı yerden sürdürebilirsiniz" notuna karşın durdurulan görevin devam düğmesi yoktu). Yalnızca bu
+# kapsamın en son görevi: sonra başlayan / biten görev varsa eskisi sürdürülmez. Yeni görev başlarken kapatılan
+# (drop_interrupted) görev "superseded" işaretlenir.
+_LAST_STATES = ("interrupted", "cancelled", "done", "error", "running")
+
+
 def interrupted_row(task_kind: str, match) -> dict | None:
-    for row in _db_call(db.jobs_in_state, ("interrupted",), f"task:{task_kind}"):
-        if match(((row["params"] or {}).get("params")) or {}):
+    for row in _db_call(db.jobs_in_state, _LAST_STATES, f"task:{task_kind}"):
+        if not match(((row["params"] or {}).get("params")) or {}):
+            continue
+        pr = row["progress"] or {}
+        if row["state"] == "interrupted":
             return row
+        if (row["state"] == "cancelled" and not pr.get("superseded")
+                and pr.get("total") and (pr.get("done") or 0) < pr["total"]):
+            return row
+        return None
     return None
 
 
@@ -237,19 +251,23 @@ def drop_interrupted(task_kind: str, match) -> None:
     """Yeni görev başlarken eski yarım görev kaydı kapatılır (uyarı ve devam düğmesi kalmasın)."""
     def run():
         with db.connect() as conn:
-            for row in conn.execute("SELECT id, params FROM jobs WHERE kind = %s AND state = 'interrupted'", (f"task:{task_kind}",)):
+            for row in conn.execute("SELECT id, params FROM jobs WHERE kind = %s AND state IN ('interrupted', 'cancelled')",
+                                    (f"task:{task_kind}",)):
                 if match(((row["params"] or {}).get("params")) or {}):
-                    conn.execute("UPDATE jobs SET state = 'cancelled', updated_at = now() WHERE id = %s", (row["id"],))
+                    conn.execute("""UPDATE jobs SET state = 'cancelled', progress = progress || '{"superseded": true}'::jsonb
+                                    WHERE id = %s""", (row["id"],))
     _db_call(run)
 
 
 def interrupted(task_kind: str, match) -> dict | None:
-    """Açılışta sürdürülmeyen (yarıda kalan) son yapay zekâ görevi: {done, total, message}; match(params) -> bool."""
-    for row in _db_call(db.jobs_in_state, ("interrupted",), f"task:{task_kind}"):
-        if match(((row["params"] or {}).get("params")) or {}):
-            pr = row["progress"] or {}
-            return {"done": pr.get("done"), "total": pr.get("total"), "message": row["error"], "at": row["updated_at"]}
-    return None
+    """Sürdürülebilir son yapay zekâ görevi: açılışta yarıda kalan ya da kullanıcının durdurduğu (stopped);
+    {done, total, message, stopped}; match(params) -> bool."""
+    row = interrupted_row(task_kind, match)
+    if not row:
+        return None
+    pr = row["progress"] or {}
+    return {"done": pr.get("done"), "total": pr.get("total"), "message": row["error"], "at": row["updated_at"],
+            "stopped": row["state"] == "cancelled"}
 
 
 def pace(p: dict, progress, cancelled, done: int, total: int, first: bool = False) -> None:

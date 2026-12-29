@@ -107,22 +107,20 @@ def test_language_relation_duplicate_suggestions(client, db, fake, fake_ai):
     assert client.post("/api/languages/exclusions/apply", json={"rule": "src_other"}).json()["changed"] == 1
     assert client.post("/api/languages/exclusions/apply", json={"rule": "src_other"}).status_code == 404
     assert client.post("/api/languages/exclusions/apply", json={"rule": "ai_keep"}).status_code == 422
-    # sınıf sınıf onay: önerilen eylemle
-    assert client.post("/api/ai/judge/lang/apply", json={"decision": "ex_title_ft", "min_confidence": 0.9}).json()["changed"] == 1
-    assert client.post("/api/ai/judge/lang/apply", json={"decision": "keep_ft"}).json()["picked"] == 1
+    # 4.4.10 dil önerileri sınıfa göre uygulanmaz (422); geçerli dil uzlaşı panelinden (api_languages.decide)
+    assert client.post("/api/ai/judge/lang/apply", json={"decision": "keep_ft"}).status_code == 422
+    assert client.post("/api/languages/decide", json={"kind": "all", "rids": [ids[2]], "source": "code", "code": "en"}).json()["works"] == 1
     with db.connect() as conn:
         exc = {r["record_id"]: (r["label"], r["value"]) for r in conn.execute("SELECT record_id, label, value FROM record_annotations WHERE kind = 'lang_excluded'")}
         lang2 = conn.execute("SELECT language FROM records WHERE id = %s", (ids[2],)).fetchone()["language"]
         lab2 = conn.execute("SELECT label, value FROM record_annotations WHERE kind = 'lang' AND record_id = %s", (ids[2],)).fetchone()
-    assert exc == {ids[3]: ("src", "es"), ids[1]: ("ai", "de")} and lang2 == "en" and (lab2["label"], lab2["value"]) == ("manual", "en")
+    assert exc == {ids[3]: ("src", "es")} and lang2 == "en" and (lab2["label"], lab2["value"]) == ("manual", "en")
     # Kütüphane: dışlananlar varsayılan gizli (exclude), istenince yalnızca onlar
     hid = client.get("/api/records", params={"exclude": "lang_excluded", "page_size": 50}).json()
     only = client.get("/api/records", params={"rel": "lang_excluded", "page_size": 50}).json()
-    assert only["total"] == 2 and not ({ids[1], ids[3]} & {x["id"] for x in hid["items"]})
-    # tek kayıt: önerinin tersi (Tut), sonra dışla ve geri al
-    assert client.post("/api/ai/judge/lang/apply", json={"keys": [str(ids[0])], "action": "exclude"}).json()["changed"] == 1
-    assert client.post("/api/languages/exclusions/undo", json={"record_ids": [ids[0]]}).json()["changed"] == 1
-    assert client.get("/api/languages/exclusions").json()["excluded"]["n"] == 2
+    assert only["total"] == 1 and ids[3] not in {x["id"] for x in hid["items"]}
+    assert client.post("/api/languages/exclusions/undo", json={"record_ids": [ids[3]]}).json()["changed"] == 1
+    assert client.get("/api/languages/exclusions").json()["excluded"]["n"] == 0
     # ilişki
     st = _run(client, "relation")
     assert list(st["matrix"]) == ["confirm"]

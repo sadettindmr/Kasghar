@@ -44,6 +44,14 @@
       </section>
     </div>
     <div class="multi-main">
+      <details id="aiFill" class="card ai-fill">
+        <summary><b>Yapay zekâyla doldur</b> <span class="hint">İsteğinizi kendi cümlelerinizle yazın; sorgu ve form alanları önerilir.</span></summary>
+        <div class="field"><label for="aiReq">İsteğiniz</label>
+          <textarea id="aiReq" rows="3" maxlength="1500" placeholder="ör. Son beş yılda yenidoğanlarda sepsisin makine öğrenmesiyle erken tanısı; PubMed ve Scopus"></textarea>
+          <p class="field-help">Herhangi bir dilde yazabilirsiniz. Yapay zekâya yalnızca bu metin gönderilir. Öneriyi siz forma uygulayana kadar form değişmez; arama kendiliğinden başlamaz.</p></div>
+        <div class="actions"><button type="button" id="aiAsk" class="secondary">Öneri al</button></div>
+        <div id="aiOut" aria-live="polite"></div>
+      </details>
       <form id="mform" class="card" autocomplete="off">
         <p class="msg warn" id="lockNote" hidden></p>
         <div class="msg info view-note" id="viewNote" hidden></div>
@@ -222,6 +230,50 @@
     // eleme, etiket ve PRISMA / PROSPERO kaydı araştırmanın adımlarında yapılır
     $("mtag").closest(".field").hidden = true;
   }
+
+  // --- 4.5.1 sohbetle arama: düz metin istekten form önerisi (yapay zekâ); forma kullanıcı uygular ---
+  const FIELD_NAMES = { title_abstract: "Başlık ve özet", title: "Yalnızca başlık", all: "Tüm alanlar" };
+  function applySuggestion(s) {
+    endView();
+    custom = {};
+    $("mq").value = s.keywords; $("mfield").value = s.field;
+    $("mfrom").value = s.from_year || ""; $("mto").value = s.to_year || "";
+    if (s.tag && !$("mtag").closest(".field").hidden) $("mtag").value = s.tag;
+    if (s.sources.length) for (const cb of srcBoxes(":not(:disabled)")) cb.checked = s.sources.includes(cb.value);
+    resetCounts();
+    saveDraft();
+  }
+  $("aiAsk").addEventListener("click", async () => {
+    const out = $("aiOut"), text = $("aiReq").value.trim();
+    if (text.length < 3) { out.replaceChildren(el("p", { class: "msg err", text: t("İsteğinizi yazın.") })); return; }
+    $("aiAsk").disabled = true;
+    out.replaceChildren(el("p", { class: "hint", text: t("Yapay zekâ öneriyi hazırlıyor…") }));
+    let r;
+    try { r = await api("/api/multi/ai/parse", { text }); }
+    catch (err) { out.replaceChildren(el("p", { class: "msg err", text: t(err.message) })); return; }
+    finally { if (lockedBy == null) $("aiAsk").disabled = false; }
+    const s = r.suggestion;
+    const name = (id) => sources.find((x) => x.id === id)?.name || id;
+    const years = s.from_year || s.to_year ? `${s.from_year || "…"}–${s.to_year || "…"}` : t("sınır yok");
+    const rows = [["Sorgu", el("code", { text: s.keywords })], ["Aranan alan", t(FIELD_NAMES[s.field])], ["Yıllar", years],
+      ["Kaynaklar", s.sources.length ? s.sources.map(name).join(", ") : t("değişmez (şu anki seçim)")],
+      ["Çalışma etiketi", s.tag || t("değişmez")]];
+    const apply = el("button", { type: "button", text: t("Forma uygula") });
+    const cancel = el("button", { type: "button", class: "secondary", text: t("Vazgeç") });
+    apply.addEventListener("click", () => {
+      if (lockedBy != null) return;
+      applySuggestion(s);
+      out.replaceChildren(el("p", { class: "msg ok", text: t("Öneri forma uygulandı. Kontrol edip “Sonuç sayılarını al” ile devam edin.") }));
+    });
+    cancel.addEventListener("click", () => out.replaceChildren());
+    out.replaceChildren(
+      el("table", { class: "about-table ai-fill-table" }, el("tbody", {}, ...rows.map(([k, v]) => el("tr", {}, el("th", { text: t(k) }), el("td", {}, v))))),
+      s.note ? el("p", { class: "hint", text: s.note }) : null,
+      ...(s.warnings || []).map((w) => el("p", { class: "msg warn", text: t(w) })),
+      el("p", { class: "hint", text: t(`Model: ${r.provider} · ${r.model}`) }),
+      aiCheckNote("Yapay zekâ önerisidir: sorguyu ve alanları uygulamadan önce kontrol edin; uyguladıktan sonra formda değiştirebilirsiniz."),
+      el("div", { class: "actions" }, apply, cancel));
+  });
 
   $("mform").addEventListener("submit", (e) => { e.preventDefault(); count(); });
   $("mform").addEventListener("input", (e) => {
@@ -437,7 +489,7 @@
   }
 
   // --- süren tarama varken form kilitli ---
-  const lockables = () => [...$("mform").querySelectorAll("input, select, textarea, button")];
+  const lockables = () => [...$("mform").querySelectorAll("input, select, textarea, button"), $("aiReq"), $("aiAsk")];
   function lockForm(id) {
     $("lockNote").textContent = t(`Literatür taraması #${id} sürüyor; bitince yeni arama başlatılabilir.`);
     $("lockNote").hidden = false;

@@ -13,6 +13,10 @@ async function api(path, body, method) {
   }
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
+  // 4.5.3 erişim parolası: oturum düştüyse giriş sayfasına (döndükten sonra aynı sayfa açılır)
+  if (res.status === 401 && !location.pathname.startsWith("/login")) {
+    location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
+  }
   if (!res.ok) {
     let detail = data.detail;
     if (Array.isArray(detail)) detail = detail.map((d) => d.msg.replace(/^Value error, /, "")).join("; ");
@@ -567,8 +571,10 @@ async function openFetchDialog(job, onDone, kind = "fulltext") {
 
 // --- Tarama düğmesi + satır içi ilerleme çubuğu (Mükerrer kayıtlar, İlişkiler) ---
 /** scanWidget({kind, url, button, describe(last), onDone}) -> {node, setLast(last)} */
-function scanWidget({ kind, url, button, describe, onDone, body }) {
+function scanWidget({ kind, url, button, describe, onDone, body, alt }) {
+  // alt (4.5.4): ikinci düğme { button, body, show(last) } — aynı uca başka kapsamla (ör. artımlı mükerrer tarama)
   const btn = el("button", { type: "button", class: "secondary small", text: button });
+  const altBtn = alt ? el("button", { type: "button", class: "ghost small", text: alt.button, hidden: true }) : null;
   const stop = el("button", { type: "button", class: "ghost small", text: "Durdur", hidden: true });
   const barBox = el("div", { class: "scan-prog", hidden: true });   // 4.1.3 ortak ilerleme yapısı (jobProgress)
   const status = el("p", { class: "hint scan-status" });
@@ -580,14 +586,14 @@ function scanWidget({ kind, url, button, describe, onDone, body }) {
   };
   async function follow(j) {
     job = j;
-    btn.disabled = true; stop.hidden = false; barBox.hidden = false;
+    btn.disabled = true; if (altBtn) altBtn.disabled = true; stop.hidden = false; barBox.hidden = false;
     info.hidden = true;  // tarama sürerken önceki taramanın bilgisi ("Henüz tarama yapılmadı" / "Son tarama") gösterilmez
     while (job.state === "running") {
       render(job);
       await new Promise((r) => setTimeout(r, 800));
       try { job = await api(`/api/scans/${job.id}`); } catch { break; }
     }
-    btn.disabled = false; stop.hidden = true; stop.disabled = false; barBox.hidden = true; info.hidden = false;
+    btn.disabled = false; if (altBtn) altBtn.disabled = false; stop.hidden = true; stop.disabled = false; barBox.hidden = true; info.hidden = false;
     status.textContent = job.state === "done" ? t(`Tarama tamamlandı (${fmtClock(job.elapsed)}).`)
       : job.state === "cancelled" ? t("Tarama durduruldu; önceki sonuçlar korunuyor.") : `${t("Tarama hatası:")} ${job.error || ""}`;
     onDone?.(job);
@@ -595,13 +601,16 @@ function scanWidget({ kind, url, button, describe, onDone, body }) {
   btn.addEventListener("click", async () => {
     try { follow(await api(url, typeof body === "function" ? body() : (body || {}))); } catch (err) { status.textContent = err.message; }
   });
+  altBtn?.addEventListener("click", async () => {
+    try { follow(await api(url, typeof alt.body === "function" ? alt.body() : (alt.body || {}))); } catch (err) { status.textContent = err.message; }
+  });
   stop.addEventListener("click", async () => {
     stop.disabled = true;
     try { await api(`/api/scans/${job.id}/cancel`, {}); } catch {}
   });
   api("/api/scans/active").then((a) => a[kind] && follow(a[kind])).catch(() => {});
-  const node = el("div", { class: "scan-box" }, el("div", { class: "scan-row" }, btn, stop, info), barBox, status);
-  return { node, setLast: (last) => { info.textContent = describe(last); } };
+  const node = el("div", { class: "scan-box" }, el("div", { class: "scan-row" }, btn, altBtn, stop, info), barBox, status);
+  return { node, setLast: (last) => { info.textContent = describe(last); if (altBtn) altBtn.hidden = !alt.show?.(last); } };
 }
 
 /**

@@ -29,7 +29,7 @@ import pubtypes
 import query as query_lang
 import research
 from common import EtaMeter, Progress, SourceError
-from db import DatabaseUnavailable, db, LANG_CHECKS, RecordFilter
+from db import DatabaseUnavailable, db, LANG_CHECKS, MISSING_FILTERS, RecordFilter
 from enrich import EnrichJob
 from exportdir import export_dir
 from fulltext import extract_pdf, fulltext_store, FulltextError, title_filename
@@ -704,6 +704,7 @@ def record_filter(q: str | None = Query(None, max_length=200),
                   has_abstract: bool = False,
                   min_cited: int | None = Query(None, ge=1, le=10 ** 8),
                   lang_check: str | None = Query(None, max_length=20),
+                  missing: str | None = Query(None, max_length=20),
                   fulltext: bool = False) -> RecordFilter:
     """Liste, kimlik ve dışa aktarma isteklerinde ortak filtre parametreleri.
     q: sorgu dili (query.py); fulltext: yalnızca tam metni olan eserler; exclude: hariç tutulan ilişki
@@ -714,7 +715,8 @@ def record_filter(q: str | None = Query(None, max_length=200),
                         types=tuple(type), designs=tuple(design), languages=tuple(lang), sources=tuple(source),
                         fulltext_only=fulltext, relations=tuple(rel), tags=tuple(tag), exclude=tuple(exclude),
                         has_abstract=has_abstract, min_cited=min_cited,
-                        lang_check=lang_check if lang_check in LANG_CHECKS else None)
+                        lang_check=lang_check if lang_check in LANG_CHECKS else None,
+                        missing=missing if missing in MISSING_FILTERS else None)
 
 
 def load_type_overrides():
@@ -728,6 +730,9 @@ def load_type_overrides():
 # Tablo bakımı (Admin > Ayarlar > Bakım): büyük silme / içe aktarmalardan sonra kendiliğinden
 # --------------------------------------------------------------------------- #
 AUTO_MAINTAIN_ROWS = 1000  # bu kadar kayıt silinir veya eklenirse bakım arka planda başlar
+# 4.4.28 kontrol noktasında çıkarılan eserler: çalışma tablosu küçülür ama silinen satırlar dizinde kalır (13 bin eserlik
+# havuz 327 MB'tı; havuzu okuyan her sorgu 1,3 milyon ölü satıra uğruyordu) ve istatistikler eskir
+CHECKPOINT_TABLES = ["research_pool", "research_removed", "research_decisions"]
 
 
 @task("maintenance")
@@ -739,11 +744,13 @@ def _task_maintenance(params, progress, cancelled, state):
     return {**r, "summary": f"Tablo bakımı tamamlandı ({r['tables']} tablo, {r['seconds']} sn)."}
 
 
-def auto_maintain(reason: str, rows: int) -> None:
-    """Büyük veri değişikliğinden sonra tablo bakımını arka planda başlatır (zaten sürüyorsa yenisi açılmaz)."""
+def auto_maintain(reason: str, rows: int, tables: list[str] | None = None, unit: str = "kayıt") -> None:
+    """Büyük veri değişikliğinden sonra tablo bakımını arka planda başlatır (zaten sürüyorsa yenisi açılmaz).
+    tables: yalnızca bu tablolar (yoksa db.MAINTAIN_TABLES)."""
     if rows >= AUTO_MAINTAIN_ROWS:
         try:
-            _start_task("maintenance", {"reason": f"{reason} ({rows} kayıt)"}, detail=reason)
+            _start_task("maintenance", {"reason": f"{reason} ({rows} {unit})", **({"tables": tables} if tables else {})},
+                        detail=reason)
         except Exception as e:
             print(f"Otomatik tablo bakımı başlatılamadı: {e}", flush=True)
 
@@ -887,16 +894,17 @@ class ScanJob:
               "search_index": "Arama dizini (anahtar kelime taraması)", "research_files": "Tam metin dosyalarını eşleştirme",
               "ai_screen": "Yapay zekâ tarama önerileri", "charms": "Veri çıkarımı (CHARMS)", "ref_files": "Kaynakların tam metinleri",
               "ref_match": "Tam metinlerin yapay zekâyla eşleştirilmesi", "ref_scores": "Kaynak puanları",
-              "writing": "Makale yazımı", "ai_judge": "Yapay zekâ karar önerileri",
-              "topic_sim": "Konu benzerliği (yapay zekâ)", "kw_rank": "Bilgisiz eserlerin sıralaması (anahtar kelime taraması)", "backup": "Yedek alma", "restore": "Yedekten geri yükleme"}
+              "writing": "Makale yazımı", "cite_check": "Atıf denetimi", "rob_ai": "Yanlılık riski: yapay zekâ önerisi", "ai_judge": "Yapay zekâ karar önerileri",
+              "topic_sim": "Konu benzerliği (yapay zekâ)", "kw_rank": "Bilgisiz eserlerin sıralaması (anahtar kelime taraması)", "backup": "Yedek alma", "restore": "Yedekten geri yükleme",
+              "quality_report": "Veri kalitesi raporu", "library_index": "Kütüphane arama dizini", "library_ai": "Kütüphane: yapay zekâ (özet, veri çıkarımı, rapor, çeviri, anlamsal dizin)"}
     LINKS = {"duplicates": "/duplicates", "relations": "/relations", "import_metadata": "/library", "import_pdfs": "/library",
              "link_all": "/duplicates#merged", "citations": "/citations", "citation_import": "/citations",
-             "refresh_searches": "/library", "maintenance": "/admin#settings/maintenance",
+             "refresh_searches": "/library", "maintenance": "/admin#maintenance/tables",
              "multi_search": "/", "retraction_watch": "/relations",
              "enrich_ids": "/library", "lang_detect": "/language", "lang_votes": "/language",
              "research_prep": "/research", "search_index": "/research",
-             "research_files": "/research", "ai_screen": "/research", "charms": "/research", "ref_files": "/research", "ref_match": "/research", "ref_scores": "/research", "writing": "/research", "topic_sim": "/research", "kw_rank": "/research", "backup": "/admin#backup", "restore": "/admin#backup",
-             "ai_judge": "/research"}
+             "research_files": "/research", "ai_screen": "/research", "charms": "/research", "ref_files": "/research", "ref_match": "/research", "ref_scores": "/research", "writing": "/research", "cite_check": "/research", "rob_ai": "/research", "topic_sim": "/research", "kw_rank": "/research", "backup": "/admin#data/backup", "restore": "/admin#data/backup",
+             "ai_judge": "/research", "quality_report": "/library", "library_index": "/admin#maintenance/search-index", "library_ai": "/library"}
 
     def __init__(self, kind: str, fn, log: bool = True, detail: str | None = None,
                  persist: dict | None = None, job_id: str | None = None, task_state: dict | None = None):
@@ -937,9 +945,9 @@ class ScanJob:
         self._save(force=False)
 
     def run(self):
-        if self.log:
-            log_event("scans", f"{self.kind}_scan_started", f"{self.LABELS[self.kind]} başladı")
-        try:
+        try:   # başlangıç günlüğü de içeride: buradaki hata işi "running" bırakmasın
+            if self.log:
+                log_event("scans", f"{self.kind}_scan_started", f"{self.LABELS[self.kind]} başladı")
             self.result = self.fn(self.progress, self._cancel.is_set)
             self.state = "cancelled" if (self.result or {}).get("cancelled") else "done"
         except HTTPException as e:

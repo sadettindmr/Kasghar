@@ -1,5 +1,6 @@
 """Kütüphane ön işleminde yapay zekâ karar önerileri: Ön işlem > Dil tespiti (kaynakta dili olmayan
-kayıtlar), İlişkiler (öneriler) ve Mükerrer kayıtlar (kesin olmayan öneriler). İstemler ai_judge.py'de;
+kayıtlar), İlişkiler (öneriler), Mükerrer kayıtlar (kesin olmayan öneriler) ve 4.4.12'den yayın türü (türü güvenilir
+bilinmeyen eserler; Admin > Ayarlar > Yayın türleri ve araştırmada h. Ön eleme). İstemler ai_judge.py'de;
 sağlayıcı Admin > Ayarlar > Yapay zekâ > Görev yönlendirme (lang / relations / duplicates). İlişki / mükerrer önerileri
 ai_judgments'ta; dil önerileri 4.1.11'den model başına lang_votes'ta (detector = "ai:<model>"; dil kararının üç
 modeli api_ai.lang_models(): Görev yönlendirme'deki dil satırının üç sütunu, sayfada biri seçilir). Uygulama kullanıcının işlemiyle aynıdır (dil: elle dil kararı,
@@ -7,6 +8,7 @@ ilişki: onay / ret, mükerrer: bağla / mükerrer değil)."""
 
 from __future__ import annotations
 
+import json
 import time
 
 from fastapi import APIRouter, HTTPException, Query
@@ -18,14 +20,15 @@ import ai_judge
 import ai_layer
 import api_ai
 import dup_prob
+import pubtypes
 import research
 import lang_detectors
 from core import GRAPH_LOCK, _db_call, _start_task, log_event, scan_jobs, task
-from db import db
+from db import db, research_pool_sql
 
 router = APIRouter()
-ROUTE = {"lang": "lang", "relation": "relations", "dup": "duplicates"}   # ai_judge türü → görev yönlendirme anahtarı
-LABEL = {"lang": "dil kararı", "relation": "ilişki önerileri", "dup": "mükerrer önerileri"}
+ROUTE = {"lang": "lang", "relation": "relations", "dup": "duplicates", "pubtype": "pubtype"}   # ai_judge türü → görev yönlendirme anahtarı
+LABEL = {"lang": "dil kararı", "relation": "ilişki önerileri", "dup": "mükerrer önerileri", "pubtype": "yayın türü önerileri"}
 FAILS_MAX = 5
 WAIT_MAX = 3600   # bağlantı kesintisinde en çok bekleme (sn); sonra durur, yeniden başlatınca kaldığı yerden
 APPLY_MAX = 5000
@@ -55,8 +58,8 @@ def _lang_scope(alias: str) -> str:
 
 
 # 3.1.10 eser başına: yapay zekâya eser başına tek kayıt (temsilci) sorulur. Temsilci önce önerisi olan kayıt (eski,
-# kayıt başına öneriler korunur), sonra özeti olan, en küçük numaralı kayıt; öneri uygulanınca eserin bütün aday
-# kayıtlarına yazılır (_lang_work_records).
+# kayıt başına öneriler korunur), sonra özeti olan, en küçük numaralı kayıt. 4.4.10 öneri uygulanmaz: modelin oyu
+# (lang_votes) uzlaşıya katılır, geçerli dil Dil tespiti panelinde kaydedilir (api_languages.decide).
 LANG_REP_ORDER = "r.work_id, (j.record_id IS NOT NULL) DESC, r.has_abstract DESC, r.id"
 
 
@@ -85,17 +88,6 @@ def _lang_rows(conn, research_id: int | None, det: str) -> list[tuple[str, str]]
         f"""SELECT c.id, c.label FROM ({_lang_reps_sql(scope)}) c
             ORDER BY CASE c.label WHEN 'unknown' THEN 0 WHEN 'disagree' THEN 1 WHEN 'corrected' THEN 2 ELSE 3 END,
                      c.conf, c.id""", params)]
-
-
-def _lang_work_records(conn, rep_ids: list[int]) -> dict[int, list[int]]:
-    """Temsilci kayıt → eserinin hâlâ aday olan kayıtları (öneri bunların hepsine uygulanır)."""
-    out: dict[int, list[int]] = {}
-    for r in conn.execute(
-            f"""SELECT rep.id AS rep, r.id FROM records rep JOIN records r ON r.work_id = rep.work_id
-                JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang'
-                WHERE rep.id = ANY(%s) AND (r.id = rep.id OR ({LANG_CAND.format(r="r.id")})) ORDER BY r.id""", (rep_ids,)):
-        out.setdefault(r["rep"], []).append(r["id"])
-    return out
 
 
 def _pool_scope_sql(alias: str) -> str:
@@ -160,6 +152,62 @@ def _dup_bandof(conn, research_id: int | None) -> dict[str, str]:
     return {f"{p['record_a']}-{p['record_b']}": p["band"] for p in _dup_pairs(conn, research_id)}
 
 
+# --- 4.4.12 yayın türü: türü güvenilir bilinmeyen eserler ----------------------------------------------------------
+# Eserin hiçbir kaydında güvenilir yayın türü yok (format_reliable; kaynak yalnızca "dergi makalesi / diğer" demiş) ve
+# türü elle düzeltilmemiş. Anahtar eser numarası; yapay zekâya eserin temsilci kaydı (özeti olan, en küçük numaralı)
+# ve kaynakların bildirdiği türler sorulur. Öneri uygulanınca eserin türü elle düzeltme olarak yazılır (record_edits
+# type_label): h. ön elemede güvenilir tür sayılır, eser listeden çıkar. Kısmi dizin records_fmt_reliable_idx.
+# {base}: eser kümesi (w.id); kütüphanede bütün eserler, araştırmada havuz (havuzdan başlar: 1,3 milyon eser taranmaz)
+PUBTYPE_WORKS = """SELECT w.id AS work_id FROM ({base}) w
+    WHERE NOT EXISTS (SELECT 1 FROM records y WHERE y.work_id = w.id AND y.format_reliable)
+      AND w.id NOT IN (SELECT x.work_id FROM record_edits e JOIN records x ON x.id = e.record_id
+                       WHERE e.field = 'type_label' AND x.work_id IS NOT NULL)"""
+PUBTYPE_TTL = 600   # imzaya girmeyen değişiklikler (yeniden türetme) için en çok bu kadar sn önbellek
+_pubtype_cache: dict[int, tuple] = {}
+
+
+def _pubtype_sig(conn, research_id: int | None) -> tuple:
+    """Kayıt / eser kümesi, tür düzeltmeleri, kaynak eşlemeleri ve (araştırmada) havuz."""
+    x = conn.execute("""SELECT (SELECT count(*) FROM record_edits WHERE field = 'type_label') AS e,
+                               (SELECT max(edited_at) FROM record_edits WHERE field = 'type_label') AS et,
+                               (SELECT count(*) FROM type_overrides) AS o, (SELECT max(updated_at) FROM type_overrides) AS ot""").fetchone()
+    pool = None
+    if research_id:
+        pool = tuple(conn.execute("""SELECT count(*) FILTER (WHERE state = 'in') AS n, max(updated_at) AS u
+                                     FROM research_pool WHERE project_id = %s""", (research_id,)).fetchone().values())
+    return (db._records_sig(conn), *x.values(), pool)
+
+
+def _pubtype_works(conn, research_id: int | None) -> list[int]:
+    """Türü güvenilir bilinmeyen eserler (araştırmada havuzdakiler), eser numarasına göre; imzayla önbellekli
+    (kütüphanede ~3 sn)."""
+    sig = _pubtype_sig(conn, research_id)
+    hit = _pubtype_cache.get(research_id or 0)
+    if hit and hit[0] == sig and time.time() - hit[1] < PUBTYPE_TTL:
+        return hit[2]
+    base = research_pool_sql("%s").replace("rp.work_id", "rp.work_id AS id", 1) if research_id else (
+        "SELECT w0.id FROM works w0 WHERE EXISTS (SELECT 1 FROM records y WHERE y.work_id = w0.id)")
+    works = [r["work_id"] for r in conn.execute(PUBTYPE_WORKS.format(base=base) + " ORDER BY w.id",
+                                                (research_id,) if research_id else ())]
+    _pubtype_cache[research_id or 0] = (sig, time.time(), works)
+    return works
+
+
+def _pubtype_reps(conn, works: list[int]) -> dict[int, dict]:
+    """Eser → temsilci kayıt (özeti olan, en küçük numaralı) ve kaynakların bildirdiği türler (istem için)."""
+    reps = {r["work_id"]: dict(r) for r in conn.execute(
+        """SELECT DISTINCT ON (r.work_id) r.work_id, r.id, r.title, r.container, r.year, r.type_label, r.source,
+                  r.meta->>'abstract' AS abstract, r.meta->>'volume' AS volume, r.meta->>'issue' AS issue,
+                  r.meta->>'pages' AS pages
+           FROM records r WHERE r.work_id = ANY(%s) ORDER BY r.work_id, r.has_abstract DESC NULLS LAST, r.id""", (works,))}
+    for r in conn.execute("""SELECT work_id, string_agg(DISTINCT source || ': ' || COALESCE(NULLIF(meta->>'source_type', ''),
+                                                                                     type_label, '?'), '; ') AS t
+                             FROM records WHERE work_id = ANY(%s) GROUP BY work_id""", (works,)):
+        if r["work_id"] in reps:
+            reps[r["work_id"]]["source_types"] = r["t"]
+    return reps
+
+
 def candidates(conn, kind: str, research_id: int | None = None, det: str | None = None, group: str | None = None) -> list:
     """Öneri bekleyen ya da önerisi olan, henüz kullanıcının karar vermediği öğelerin anahtarları (sıralı). det: dilde
     seçili modelin araç anahtarı (temsilci kayıt önce o modelin sonucu olan kayıttır). group (4.3.1, ilişkilerde):
@@ -167,6 +215,8 @@ def candidates(conn, kind: str, research_id: int | None = None, det: str | None 
     if kind == "lang":
         # fastText ile kaynağın uyuştuğu (doğru kabul edilen) ve kullanıcının elle seçtiği kayıtlar dışındakiler
         return [k for k, _ in _lang_rows(conn, research_id, det or "")]
+    if kind == "pubtype":
+        return [str(w) for w in _pubtype_works(conn, research_id)]
     if kind == "relation":
         cond, params = "rel.status = 'suggested' AND rel.earlier_id IS NOT NULL AND rel.later_id IS NOT NULL", []
         if research_id:   # araştırmada yalnızca otomatik elemeden (i) geçen havuzun eserlerine dokunan öneriler
@@ -200,7 +250,7 @@ def _lang_votes(conn, det: str, keys: list[str] | None = None) -> dict[str, dict
 def _judgments(conn, kind: str, keys: list[str] | None = None, det: str | None = None) -> dict[str, dict]:
     if kind == "lang":
         return _lang_votes(conn, det or "", keys)
-    q, params = ("SELECT key, decision, value, confidence, rationale, model, data, prompt_version, created_at "
+    q, params = ("SELECT key, record_id, decision, value, confidence, rationale, model, data, prompt_version, created_at "
                  "FROM ai_judgments WHERE kind = %s", [kind])
     if keys is not None:
         q += " AND key = ANY(%s)"
@@ -228,6 +278,9 @@ def _items(conn, kind: str, keys: list[str]) -> list[dict]:
                FROM records r JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang' WHERE r.id = ANY(%s)""",
             (ids,))}
         return [{**dict(rows[i]), "id": str(i), "record_id": i} for i in ids if i in rows]
+    if kind == "pubtype":
+        reps = _pubtype_reps(conn, [int(k) for k in keys])
+        return [{**reps[int(k)], "id": k, "record_id": reps[int(k)]["id"]} for k in keys if int(k) in reps]
     if kind == "relation":
         rels = {r["id"]: r for r in conn.execute(
             "SELECT id, kind, earlier_id, later_id, score FROM relations WHERE id = ANY(%s) AND status = 'suggested'",
@@ -502,11 +555,12 @@ def judge_status(kind: str, research_id: int | None = None, provider: str | None
         mine = max((j for j in scan_jobs.values() if j.kind == "ai_judge" and _params(j).get("kind") == kind),
                    key=lambda j: j.started, default=None)
     out["task"] = mine.snapshot() if mine else None
-    out["interrupted"] = None if mine else api_ai.interrupted("ai_judge", lambda pr: pr.get("kind") == kind)
+    out["interrupted"] = None if t and mine is t else api_ai.interrupted("ai_judge", lambda pr: pr.get("kind") == kind)
     out["task_other"] = bool(t and _params(t).get("kind") != kind)
     out["batch_default"] = ai_judge.BATCH[kind][1 if (out.get("provider") or {}).get("cloud") else 0]
     out["batch_max"] = ai_judge.BATCH_MAX[kind]
-    out["cats"] = ai_judge.LANG_CATS if kind == "lang" else {}
+    out["cats"] = ai_judge.LANG_CATS if kind == "lang" else (
+        {k: pubtypes.FORMATS[k][0] for k in ai_judge.PUBTYPE_FORMATS} if kind == "pubtype" else {})
     out["actions"] = ai_judge.LANG_ACTION if kind == "lang" else {}   # sınıfın önerdiği eylem (dışla / tut)
     out["applicable"] = list(ai_judge.APPLICABLE_CATS) if kind == "lang" else list(ai_judge.DECISIONS[kind])
     out["basis_labels"] = ai_judge.BASIS
@@ -618,7 +672,7 @@ def _task_ai_judge(params, progress, cancelled, state):
             if waited >= WAIT_MAX:
                 stop = f"Sağlayıcıya {WAIT_MAX // 60} dakikadır bağlanılamıyor: {e}"
                 break
-            progress(f"Sağlayıcıya bağlanılamıyor (Ollama açık mı?); 1 dk sonra yeniden denenecek", done, total)
+            progress("Sağlayıcıya bağlanılamıyor (Ollama açık mı?); 1 dk sonra yeniden denenecek", done, total)
             for _ in range(60):
                 if cancelled():
                     break
@@ -690,65 +744,64 @@ def _task_ai_judge(params, progress, cancelled, state):
 
 class ApplyIn(BaseModel):
     keys: list[str] = Field(default=[], max_length=APPLY_MAX)    # boş: süzgece uyan tüm açık öneriler
-    decision: str | None = Field(None, max_length=20)            # lang: sınıf (cat; "code" = uygulanabilir tüm sınıflar); diğerleri karar
+    decision: str | None = Field(None, max_length=20)            # karar (ilişki: confirm / dismiss; mükerrer: same / different)
     basis: str | None = Field(None, pattern="^(title_only|title_abstract)$")   # boş: ikisi de
     band: str | None = Field(None, pattern="^(high|mid|low)$")                 # mükerrer: olasılık bandı
     min_confidence: float = Field(0, ge=0, le=1)
     max_confidence: float | None = Field(None, gt=0, le=1)   # yalnızca güveni bunun altında kalanlar (ör. < %90)
     research_id: int | None = None
-    action: str | None = Field(None, pattern="^(auto|keep|exclude)$")   # dil: kurala göre / tut / dışla
-    provider: str | None = Field(None, max_length=80)                    # dil: seçili model
     group: str | None = Field(None, pattern="^(preprint|notice)$")      # ilişki: araştırma adımının grubu
 
 
 @router.post("/api/ai/judge/{kind}/apply")
 def judge_apply(kind: str, body: ApplyIn):
-    """Önerileri kullanıcının işlemi olarak uygular (yalnızca hâlâ karar bekleyen öğelerde)."""
+    """Önerileri kullanıcının işlemi olarak uygular (yalnızca hâlâ karar bekleyen öğelerde). 4.4.10 dilde öneriler
+    burada uygulanmaz: geçerli dil Dil tespiti panelinde araçların uzlaşısıyla kaydedilir (api_languages.decide)."""
     _kind(kind)
+    if kind == "lang":
+        raise HTTPException(422, "Dil önerileri burada uygulanmaz; geçerli dili Dil tespiti panelinde (öneri dili) kaydedin.")
     if not body.keys and not body.decision:
         raise HTTPException(422, "Uygulanacak öneri türünü seçin.")
     if kind == "dup" and GRAPH_LOCK.locked():
         raise HTTPException(409, "Eserleri değiştiren bir iş sürüyor (mükerrer / ilişki taraması); bitince yeniden deneyin.")
 
-    det = det_key(_provider("lang", body.provider)) if kind == "lang" else None
-
     def pick():
         with db.connect() as conn:
             db.apply_tuning(conn)
-            keys = body.keys or candidates(conn, kind, body.research_id, det, body.group)
-            open_ = set(candidates(conn, kind, body.research_id, det, body.group)) if body.keys else set(keys)
-            js = _judgments(conn, kind, [k for k in keys if k in open_], det)
+            keys = body.keys or candidates(conn, kind, body.research_id, None, body.group)
+            open_ = set(candidates(conn, kind, body.research_id, None, body.group)) if body.keys else set(keys)
+            js = _judgments(conn, kind, [k for k in keys if k in open_])
             bandof = _dup_bandof(conn, body.research_id) if kind == "dup" and body.band else None
         out = []
         for k in keys:
             if bandof is not None and bandof.get(k) != body.band:
                 continue
             j = js.get(k)
-            if kind == "lang" and j and j.get("prompt_version") != ai_judge.prompt_version(kind):
-                continue
             if not j or (j["confidence"] or 0) < body.min_confidence or j["decision"] in ("und", "unsure"):
                 continue
             if body.max_confidence is not None and (j["confidence"] or 0) >= body.max_confidence:
                 continue
-            if kind == "lang" and j["decision"] == "review" and body.action not in ("keep", "exclude"):
-                continue   # belirlenemeyen: kullanıcı tut / dışla demeli
             d = j.get("data") or {}
             if body.basis and d.get("basis") != body.basis:
                 continue
-            if body.decision:
-                if kind != "lang" and j["decision"] != body.decision:
-                    continue
-                if kind == "lang" and body.decision != "code" and d.get("cat") != body.decision:
-                    continue
+            if body.decision and j["decision"] != body.decision:
+                continue
             out.append((k, j))
-        return out[:APPLY_MAX]
-    picked = _db_call(pick)
+        return out
+    allp = _db_call(pick)
+    picked = allp[:APPLY_MAX]   # 4.4.8 kalanı "remaining" ile bildirilir: arayüz "Tümünü uygula"da yeniden ister
     if not picked:
         raise HTTPException(404, "Uygulanacak öneri bulunamadı.")
     models = sorted({j["model"] for _, j in picked if j["model"]})
-    if kind == "lang":
-        changed = _apply_lang(picked, body.action, models)
-    elif kind == "relation":
+    if kind == "pubtype":
+        changed = _db_call(_apply_pubtype, picked)
+        log_event("events", "pubtype_ai_apply", f"Yayın türü yapay zekâ önerisiyle: {changed} eser",
+                  {"works": [int(k) for k, _ in picked][:200], "models": models,
+                   "types": {t: sum(j["decision"] == t for _, j in picked) for t in {j["decision"] for _, j in picked}}})
+        _sum_cache.clear()
+        _pubtype_cache.clear()
+        return {"changed": changed, "picked": len(picked), "remaining": len(allp) - len(picked)}
+    if kind == "relation":
         ids = {d: [int(k) for k, j in picked if j["decision"] == d] for d in ("confirm", "dismiss")}
 
         def upd():
@@ -776,7 +829,59 @@ def judge_apply(kind: str, body: ApplyIn):
                   f"{sum(j['decision'] == 'different' for _, j in picked)} mükerrer değil)",
                   {"pairs": [k for k, _ in picked][:200], "models": models}, "warn")
     _sum_cache.clear()
-    return {"changed": changed, "picked": len(picked)}
+    return {"changed": changed, "picked": len(picked), "remaining": len(allp) - len(picked)}
+
+
+def _apply_pubtype(picked: list[tuple[str, dict]]) -> int:
+    """Önerilen yayın türü eserin türü olarak elle düzeltme kaydıyla yazılır (temsilci kayda; kaynaktaki değer
+    korunur, Kayıt ayrıntısından geri alınabilir). Eser artık önerinin sorulduğu esere ait değilse atlanır."""
+    with db.connect() as conn:
+        cur = {r["id"]: r for r in conn.execute("SELECT id, work_id, type_label FROM records WHERE id = ANY(%s)",
+                                                ([j["record_id"] for _, j in picked],))}
+    n = 0
+    for k, j in picked:
+        rec, label = cur.get(j["record_id"]), (pubtypes.FORMATS.get(j["decision"]) or (None,))[0]
+        if not rec or not label or rec["work_id"] != int(k):
+            continue
+        n += db.apply_edits([rec["id"]], {"type_label": label}, {rec["id"]: {"type_label": rec["type_label"]}})
+    return n
+
+
+# Kütüphane özeti (Admin > Ayarlar > Yayın türleri > Belirsiz türler): türü güvenilir bilinmeyen eserler, kaynağa ve
+# kaynağın verdiği türe göre; "Diğer"e düşenler kaynağın kendi etiketiyle (eşlemesi düzeltilebilir). Büyük kütüphanede
+# ~1 dk: kalıcı önbellekte imzasıyla (api_research._saved gibi), arayüz bölüm açılınca ister.
+@router.get("/api/types/uncertain")
+def types_uncertain(research_id: int | None = None):
+    def run():
+        with db.connect() as conn:
+            db.apply_tuning(conn)
+            sig = json.dumps(_pubtype_sig(conn, research_id), default=str)
+            key = f"cache:types_uncertain:{research_id or 0}"
+            try:
+                hit = json.loads(db.get_state(key) or "null")
+            except ValueError:
+                hit = None
+            if hit and hit.get("sig") == sig:
+                return hit["value"]
+            works = _pubtype_works(conn, research_id)
+            conn.execute("CREATE TEMP TABLE pt_works (work_id bigint PRIMARY KEY) ON COMMIT DROP")
+            with conn.cursor() as cur, cur.copy("COPY pt_works (work_id) FROM STDIN") as cp:
+                for w in works:
+                    cp.write_row((w,))
+            conn.execute("ANALYZE pt_works")
+            by_type = [dict(r) for r in conn.execute(
+                """SELECT r.source, COALESCE(r.type_label, '') AS type_label, count(DISTINCT r.work_id) AS works
+                   FROM records r JOIN pt_works u ON u.work_id = r.work_id GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2""")]
+            other = [dict(r) for r in conn.execute(
+                """SELECT r.source, COALESCE(NULLIF(r.meta->>'source_type', ''), '?') AS source_label,
+                          count(DISTINCT r.work_id) AS works
+                   FROM records r JOIN pt_works u ON u.work_id = r.work_id
+                   WHERE r.type_label IS NULL OR r.type_label = %s GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 200""",
+                (pubtypes.FORMATS["other"][0],))]
+            value = {"works": len(works), "by_type": by_type, "other_labels": other}
+            db.set_state(key, json.dumps({"sig": sig, "value": value}, default=str))
+            return value
+    return _db_call(run)
 
 
 # --- dil: tut / dışla ve desteklenmeyen dil listesi (2.6.11: yalnızca İngilizce) -----------------------------
@@ -793,44 +898,6 @@ def _exclude_rows(conn, rows: list[tuple[int, str, str, dict]]) -> int:
     if len(rows) >= 500:   # toplu işaretten sonra istatistik tazelenir (planlayıcı 1 satır sanıp sorgular 10 sn sürüyordu)
         conn.execute("ANALYZE record_annotations")
     return len(rows)
-
-
-def _other_lang(j: dict) -> str | None:
-    """Önerideki İngilizce olmayan dil (başlık, yoksa özet, yoksa önerilen dil)."""
-    d = j.get("data") or {}
-    return next((c for c in (d.get("ai_title"), d.get("ai_abs"), j.get("value")) if c and c not in ("und", "en")), None)
-
-
-def _lang_work_records_conn(rep_ids: list[int]) -> dict[int, list[int]]:
-    with db.connect() as conn:
-        return _lang_work_records(conn, rep_ids)
-
-
-def _apply_lang(picked: list, action: str | None, models: list) -> int:
-    """Dil önerileri: sınıfın önerdiği eylem ya da kullanıcının seçtiği. Tut = kaydın dili İngilizce olur (elle dil
-    kararı gibi); dışla = desteklenmeyen dil işareti."""
-    keep, excl = [], []
-    # 3.1.10 öneri eserin bütün aday kayıtlarına uygulanır (temsilci kaydın önerisi)
-    recs = _db_call(lambda: _lang_work_records_conn([int(k) for k, _ in picked]))
-    for k, j in picked:
-        d = j.get("data") or {}
-        act = action if action in ("keep", "exclude") else d.get("action")
-        ids = recs.get(int(k)) or [int(k)]
-        if act == "keep":
-            keep.extend(ids)
-        elif act == "exclude":
-            excl.extend((i, _other_lang(j), "ai", {"model": j.get("model"), **d}) for i in ids)
-    changed = _db_call(db.set_language, keep, "code", "en") if keep else 0
-
-    def run():
-        with db.connect() as conn:
-            return _exclude_rows(conn, excl)
-    n_ex = _db_call(run) if excl else 0
-    log_event("events", "language_ai_apply", f"Dil yapay zekâ önerisiyle: {len(keep)} kayıt tutuldu (İngilizce; "
-              f"{changed} kaydın dili değişti), {n_ex} kayıt desteklenmeyen dil olarak dışlandı",
-              {"keep": keep[:200], "excluded": [x[0] for x in excl][:200], "models": models})
-    _excl_cache.clear()
-    return changed + n_ex
 
 
 _excl_cache: dict = {}
@@ -935,7 +1002,7 @@ def exclusions_undo(body: UndoIn):
 
 def _rec_info(conn, ids: list[int]) -> dict[int, dict]:
     return {r["id"]: dict(r) for r in conn.execute(
-        """SELECT r.id, r.title, r.year, r.source, r.container, r.language, a.value AS detected, a.data->>'declared' AS declared
+        """SELECT r.id, r.title, r.year, r.source, r.container, r.language, r.type_label, a.value AS detected, a.data->>'declared' AS declared
            FROM records r LEFT JOIN record_annotations a ON a.record_id = r.id AND a.kind = 'lang' WHERE r.id = ANY(%s)""", (ids,))}
 
 
@@ -1003,6 +1070,11 @@ def judge_records(kind: str, cat: str | None = Query(None, max_length=40), basis
                                                          ([int(k) for k, _ in chunk],))}
                 ids = [x for r in rels.values() for x in (r["earlier_id"], r["later_id"])]
                 pair = lambda k: (rels[int(k)]["earlier_id"], rels[int(k)]["later_id"]) if int(k) in rels else (None, None)
+            elif kind == "pubtype":   # eser → temsilci kayıt (öneri varsa sorulan kayıt)
+                reps = {w: r["id"] for w, r in _pubtype_reps(conn, [int(k) for k, _ in chunk]).items()}
+                ids = [(j or {}).get("record_id") or reps.get(int(k)) for k, j in chunk]
+                ids = [i for i in ids if i]
+                pair = lambda k: ((dict(chunk).get(k) or {}).get("record_id") or reps.get(int(k)),)
             else:
                 ids = [int(x) for k, _ in chunk for x in k.split("-")]
                 pair = lambda k: tuple(int(x) for x in k.split("-"))

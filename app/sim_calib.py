@@ -10,6 +10,11 @@ Sınıflandırıcı: özellikler eserin sinyallerinin aşama içi yüzdelik sır
 PICOS öğeleri, kavram gruplarının kelime puanı) ve yalnızca başlık mı; L2 cezalı lojistik regresyon (Newton). Eğitim
 verisi örneklemin işaretleri ve altın set (ilgili). Başarısı 5 katlı çapraz doğrulamayla (AUC) birleşik puanla
 karşılaştırılır. Puanı olasılıktır (0–1); eşik aynı arayüzle seçilir.
+
+4.4.18: örneklemdeki eserlerin çapraz doğrulama tahmini (oof: eser, kendisinin olmadığı katlarla eğitilen modelden)
+saklanır; sınıflandırıcıyla duyarlılık ve önerilen eşik bu tahminlerle ölçülür (eğitildiği işaretlerle ölçmek
+iyimserdir: eşik yüksek seçilir, ilgili eser kaybedilir). AUC karşılaştırması yalnızca örneklemin işaretleriyle
+(altın set eğitimde kalır, ölçümde yok; birleşik puanın AUC'si de aynı eserlerde).
 """
 
 from __future__ import annotations
@@ -156,8 +161,9 @@ def predict(coef: list[float], x: list[float] | None) -> float | None:
     return 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
 
 
-def cv_auc(X: list[list[float]], y: list[bool], folds: int = FOLDS) -> float | None:
-    """Çapraz doğrulamayla AUC (katlar sınıf başına sırayla dağıtılır; belirlenimci)."""
+def cv_predict(X: list[list[float]], y: list[bool], folds: int = FOLDS) -> list[float] | None:
+    """Çapraz doğrulama tahminleri (her öğe, kendisinin olmadığı katlarla eğitilen modelden; katlar sınıf başına sırayla
+    dağıtılır, belirlenimci). Katlara bölünemiyorsa None."""
     idx_pos = [i for i, v in enumerate(y) if v]
     idx_neg = [i for i, v in enumerate(y) if not v]
     k = min(folds, len(idx_pos), len(idx_neg))
@@ -174,18 +180,33 @@ def cv_auc(X: list[list[float]], y: list[bool], folds: int = FOLDS) -> float | N
         for i in range(len(y)):
             if fold[i] == f:
                 pred[i] = predict(coef, X[i])
-    return auc(pred, list(y))
+    return pred
+
+
+def cv_auc(X: list[list[float]], y: list[bool], folds: int = FOLDS) -> float | None:
+    """Çapraz doğrulamayla AUC."""
+    pred = cv_predict(X, y, folds)
+    return None if pred is None else auc(pred, list(y))
 
 
 def train(rows: list[tuple]) -> dict:
-    """rows: [(özellikler, ilgili mi, kaynak: "sample" | "gold")]. Dönüş: {coef, n_pos, n_neg, auc_cv} ya da hata
-    nedeni (error)."""
-    X = [r[0] for r in rows if r[0] is not None]
-    y = [bool(r[1]) for r in rows if r[0] is not None]
+    """rows: [(özellikler, ilgili mi, kaynak: "sample" | "gold")]. Dönüş: {coef, n_pos, n_neg, auc_cv, oof} ya da hata
+    nedeni (error). oof: girdiyle aynı sırada çapraz doğrulama tahmini (özelliği olmayan satır ve bölünemeyen veri: None).
+    auc_cv yalnızca örneklem satırlarında (altın set eğitimde kalır, ölçüme girmez)."""
+    keep = [i for i, r in enumerate(rows) if r[0] is not None]
+    X = [rows[i][0] for i in keep]
+    y = [bool(rows[i][1]) for i in keep]
     pos, neg = sum(y), len(y) - sum(y)
     if pos < MIN_CLASS or neg < MIN_CLASS:
         return {"error": f"Sınıflandırıcı için en az {MIN_CLASS} ilgili ve {MIN_CLASS} ilgisiz işaretli eser gerekir "
                          f"(şu an {pos} ilgili, {neg} ilgisiz).", "n_pos": pos, "n_neg": neg}
     if len({len(x) for x in X}) != 1:
         return {"error": "Eserlerin sinyal sayısı farklı: puanları yeniden hesaplayın.", "n_pos": pos, "n_neg": neg}
-    return {"coef": fit(X, y), "n_pos": pos, "n_neg": neg, "auc_cv": cv_auc(X, y)}
+    pred = cv_predict(X, y)
+    oof: list[float | None] = [None] * len(rows)
+    if pred is not None:
+        for j, i in enumerate(keep):
+            oof[i] = pred[j]
+    smp = [i for i in keep if rows[i][2] != "gold" and oof[i] is not None]
+    return {"coef": fit(X, y), "n_pos": pos, "n_neg": neg, "oof": oof,
+            "auc_cv": auc([oof[i] for i in smp], [bool(rows[i][1]) for i in smp])}

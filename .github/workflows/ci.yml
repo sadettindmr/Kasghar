@@ -1,0 +1,93 @@
+# 4.5.3 Her push'ta: kod kalitesi (pyflakes), testler (pytest; geçici veritabanı, ağ yok), bağımlılık taraması (pip-audit),
+# tek imajın derlenmesi ve çalıştırılması (Host denetimi, tarayıcıyla arayüz denetimi, yük testi). İmaj yayımlanmaz.
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Kod kalitesi (pyflakes)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install pyflakes==3.2.0
+      - run: python -m pyflakes app tests
+
+  tests:
+    name: Testler (pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PG_SHARED_BUFFERS: 256MB
+      PG_CACHE: 1GB
+      PG_SHM: 512mb
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --profile test build tests
+      - run: docker compose --profile test run --rm tests pytest -q -p no:cacheprovider /tests
+      - if: always()
+        run: docker compose --profile test down -v
+
+  audit:
+    name: Bağımlılık taraması (pip-audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      # CVE-2026-137940 (pillow 13.0.0, matplotlib'in alt bağımlılığı): düzeltilmiş sürüm yayımlanınca kaldırın
+      - run: pip-audit -r requirements.txt -r requirements-dev.txt --progress-spinner off --ignore-vuln CVE-2026-137940
+
+  image:
+    name: İmaj, arayüz ve yük denetimi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Tek imajı derle (gömülü PostgreSQL)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: full
+          load: true
+          tags: kasghar:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Başlat ve erişim denetimi
+        run: |
+          docker run -d --name kasghar -p 127.0.0.1:8787:8000 kasghar:ci
+          for i in $(seq 1 90); do curl -sf http://localhost:8787/api/about >/dev/null && break; sleep 2; done
+          curl -sf http://localhost:8787/api/about
+          # yabancı adla gelen istek reddedilmeli (yalnızca bu bilgisayardan erişim)
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.0.2.10:8787' http://localhost:8787/api/about)" = 403
+          # başka siteden gelen yazan istek reddedilmeli
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://example.org' http://localhost:8787/api/auth/logout)" = 403
+          curl -s -D - -o /dev/null http://localhost:8787/api/about | grep -qi '^x-content-type-options: nosniff'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Tarayıcıyla arayüz denetimi (1440 / 1100 / 390 px)
+        working-directory: tests/ui
+        env:
+          KASGHAR_UI_URL: http://localhost:8787
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright-core install --with-deps chromium
+          node smoke.mjs
+      - name: Yük testi
+        run: python3 tests/load.py --base http://localhost:8787 --requests 240 --workers 8 --p95 5
+      - if: failure()
+        run: docker logs kasghar 2>&1 | tail -200

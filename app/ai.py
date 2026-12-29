@@ -63,7 +63,7 @@ PRESETS = {
 }
 
 # Yapay zekâ görevleri (yönlendirme tablosu). READY: uygulamada çalışan görevler; diğerleri sırayla gelecek.
-READY = {"keywords", "topic_screen", "topic_leak", "ta_screen", "ft_screen", "lang", "lang_filter", "relations", "duplicates", "prisma_report", "topic_ai", "sim_judge", "charms", "ref_match", "writing"}
+READY = {"keywords", "topic_screen", "topic_leak", "ta_screen", "ft_screen", "lang", "lang_filter", "relations", "duplicates", "pubtype", "prisma_report", "topic_ai", "sim_judge", "charms", "ref_match", "writing", "cite_check", "probast", "search_chat", "summary", "lib_extract", "lib_report", "translate", "semantic"}
 TASKS = {
     "keywords": "Anahtar kelime ve arama sorgusu önerisi (d)",
     "topic_screen": "Anahtar kelime taramasında yapay zekâ bandına karar önerisi (j)",
@@ -75,13 +75,20 @@ TASKS = {
     "charms": "Tam metinden veri çıkarımı: CHARMS (u); üç model",
     "ref_match": "Eksik tam metinlerde PDF ile kaynak eşleştirme önerisi (w)",
     "writing": "Makale yazımı: bölüm taslakları (z)",
+    "probast": "Yanlılık riskinde sinyal sorularına öneri: PROBAST+AI / PROBAST (ü)",
+    "cite_check": "Makale yazımında atıf denetimi: kaynak cümleyi destekliyor mu (z)",
     "lang": "Dil kararı: tespit edilemeyen ve kaynakla uyuşmayan kayıtlar",
     "lang_filter": "Dil karşılaştırmasında düz metinden süzgeç",
     "relations": "İlişki önerilerinde karar önerisi (ön baskı, düzeltme…)",
     "duplicates": "Mükerrer önerilerinde karar önerisi (kesin olmayanlar)",
+    "pubtype": "Yayın türü önerisi: türü güvenilir bilinmeyen eserler (Ayarlar > Yayın türleri, h.)",
     "prisma_report": "PRISMA rapor metni (literatür taraması)",
-    "translate": "Özet çevirisi (EN → TR)",
-    "summary": "Özet ve metin üretimi",
+    "translate": "Kütüphane: başlık ve özetin Türkçeye çevirisi (özgün metin korunur)",
+    "search_chat": "Literatür taramasında sohbetle arama: istekten sorgu ve form önerisi",
+    "summary": "Kütüphane: tam metinden yapılandırılmış özet (raporda eser özetleri de)",
+    "lib_extract": "Kütüphane: işaretli eserlerden veri çıkarımı",
+    "lib_report": "Kütüphane: işaretli eserlerden rapor metni",
+    "semantic": "Kütüphane: anlamsal arama ve benzer eserler: gömme modeli (Ollama: bge-m3)",
 }
 
 

@@ -137,7 +137,7 @@ def charms_view(pid: int):
         t = max((j for j in scan_jobs.values() if j.kind == "charms" and _task_pid(j) == pid), key=lambda j: j.started,
                 default=None)
     out["task"] = t.snapshot() if t else None
-    out["interrupted"] = None if t else api_ai.interrupted("charms", lambda pr: pr.get("research_id") == pid)
+    out["interrupted"] = None if t and t.state == "running" else api_ai.interrupted("charms", lambda pr: pr.get("research_id") == pid)
     return out
 
 
@@ -252,8 +252,8 @@ class _Stop(Exception):
     pass
 
 
-def _ask(p: dict, spec, item: dict, progress, cancelled, done: int, total: int, st: dict) -> dict:
-    """Tek istek; bağlantı kopukluğunda (en çok 1 saat) ve dakikalık sınırda bekler, geçici hatada yeniden dener.
+def _ask(p: dict, spec, item: dict | list, progress, cancelled, done: int, total: int, st: dict) -> dict:
+    """Tek istek (bir ya da birkaç öğe; 4.4.19 atıf denetimi de kullanır); bağlantı kopukluğunda (en çok 1 saat) ve dakikalık sınırda bekler, geçici hatada yeniden dener.
     Günlük sınırda ya da art arda FAILS_MAX hatada _Stop."""
     waited, fails = 0, 0
     while True:
@@ -261,7 +261,8 @@ def _ask(p: dict, spec, item: dict, progress, cancelled, done: int, total: int, 
             raise _Stop(None)
         api_ai.pace(p, progress, cancelled, done, total, st.pop("first", False))
         try:
-            return ai_layer.ask(api_ai.gateway, p, spec, [item], api_ai.cache, keep_alive=ai.KEEP_ALIVE_TASK)
+            return ai_layer.ask(api_ai.gateway, p, spec, item if isinstance(item, list) else [item], api_ai.cache,
+                                keep_alive=ai.KEEP_ALIVE_TASK)
         except ai.ConnectError as e:
             if waited >= 3600:
                 raise _Stop(f"Sağlayıcıya 60 dakikadır bağlanılamıyor: {e}")

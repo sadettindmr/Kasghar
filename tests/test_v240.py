@@ -63,7 +63,7 @@ def test_wizard_flow_and_stale(client, db):
     r = _put(client, pid, "keywords", KEYWORDS).json()
     kw = _steps(r)["keywords"]["data"]
     assert kw["query"] == '(sepsis OR "septic shock") AND "machine learning"' and len(kw["groups"]) == 3
-    assert r["summary"]["done"] == 5 and r["summary"]["total"] == 25 and r["current"] == "search"   # 3.1.12: n hazır; 4.4.1–4.4.3: u, v, w, x, y, z hazır
+    assert r["summary"]["done"] == 5 and r["summary"]["total"] == 26 and r["current"] == "search"   # 3.1.12: n hazır; 4.4.1–4.4.3: u, v, w, x, y, z hazır; 4.4.5: ü
     # aynı veriyle yeniden onay: sonrakiler etkilenmez
     r = _put(client, pid, "topic", TOPIC).json()
     assert r["stale"] == [] and _steps(r)["keywords"]["state"] == "done"

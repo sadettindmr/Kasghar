@@ -14,7 +14,7 @@ from pydantic import BaseModel
 import research
 from api_research import (CHAIN_ARR, _checkpoint_remove, _detail, _event, _index_status, _kw_criteria, _kw_screen,
                           _lang_stage, _load, _research_busy, _screen, progress_ensure)
-from core import _db_call, log_event
+from core import CHECKPOINT_TABLES, _db_call, auto_maintain, log_event
 from db import db
 
 router = APIRouter()
@@ -197,6 +197,7 @@ def catchup_apply(pid: int, body: CatchupIn):
             conn.execute("UPDATE research_projects SET updated_at = now() WHERE id = %s", (pid,))
             return p, info
     p, info = _db_call(run)
+    auto_maintain("Araştırma kontrol noktası (yeni eserler)", info["removed"], CHECKPOINT_TABLES, "eser")
     log_event("events", "research_catchup",
               f"Araştırma: sonradan eklenen {info['new']} eser hazırlık adımlarından geçirildi ({p['name']}; "
               f"{info['excluded']} dışlandı, {info['kept']} havuzda kaldı)", {"id": pid, **info})

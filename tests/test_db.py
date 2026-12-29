@@ -84,9 +84,9 @@ def test_every_record_table_is_in_trash_and_backup(db):
         tables = {r["table_name"] for r in conn.execute(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")}
     covered = {t for t, _ in trash.RECORD_TABLES}
-    # dup_pairs türetilmiş veridir (yeniden taranır); citation_networks kökü ON DELETE SET NULL (ağ kendi
+    # dup_pairs, dup_dirty türetilmiş veridir (yeniden taranır); citation_networks kökü ON DELETE SET NULL (ağ kendi
     # çöp kaydıyla silinir)
-    assert refs - covered - {"dup_pairs", "citation_networks"} == set(), refs - covered
+    assert refs - covered - {"dup_pairs", "dup_dirty", "citation_networks"} == set(), refs - covered
     assert tables - set(backup.TABLE_ORDER) == set(), tables - set(backup.TABLE_ORDER)
 
 

@@ -25,7 +25,7 @@ class NetworkRequest(BaseModel):
 
 
 class ExpandRequest(BaseModel):
-    node: str = Field(pattern=r"^W\d+$")
+    node: str = Field(pattern=r"^(W\d+|doi:10\.\S+)$", max_length=300)
     direction: Literal["backward", "forward"] = "backward"
 
 
@@ -38,6 +38,11 @@ def _oa_settings() -> dict:
     return settings_store.effective(SOURCES["openalex"])
 
 
+def _oc_settings() -> dict:
+    """OpenCitations ayarı (isteğe bağlı erişim belirteci); atıf ağında Index her zaman sorulur (ücretsiz)."""
+    return settings_store.effective(SOURCES["opencitations"])
+
+
 @router.post("/api/citations/networks")
 def create_network(req: NetworkRequest):
     _db_call(lambda: db.status())
@@ -46,7 +51,8 @@ def create_network(req: NetworkRequest):
     holder = {}
 
     def run(progress, cancelled):
-        r = citations.create(db, req.record_id, req.direction, _oa_settings(), progress, cancelled)
+        r = citations.create(db, req.record_id, req.direction, _oa_settings(), progress, cancelled,
+                             _oc_settings())
         holder["id"] = r["network_id"]
         log_event("events", "citation_network", f"Atıf ağı oluşturuldu (#{r['network_id']}): {r['found']} makale",
                   {"record_id": req.record_id, **r})
@@ -93,7 +99,7 @@ def expand_network(network_id: int, req: ExpandRequest):
 @task("citations")
 def _task_citation_expand(params, progress, cancelled, state):
     return citations.expand(db, params["network_id"], params["node"], params["direction"], _oa_settings(),
-                            progress, cancelled)
+                            progress, cancelled, _oc_settings())
 
 
 @router.post("/api/citations/networks/{network_id}/decision")
@@ -123,6 +129,10 @@ def delete_network(network_id: int):
     return {"ok": True}
 
 
+def _blank(v):
+    return "" if v is None else v
+
+
 @router.get("/api/citations/networks/{network_id}/report")
 def network_report(network_id: int):
     """Atıf taraması prosedür kaydı (CSV): adımlar ve düğümler; PRISMA 2020 / PRISMA-S raporlaması için."""
@@ -134,16 +144,27 @@ def network_report(network_id: int):
     w = csv.writer(buf)
     n = net["network"]
     w.writerow(["Atıf ağı", f"#{n['id']}", n["title"]])
-    w.writerow(["Kaynak", "OpenAlex", "Oluşturulma", n["created_at"].isoformat()])
+    w.writerow(["Kaynak", "OpenAlex + OpenCitations Index", "Oluşturulma", n["created_at"].isoformat()])
     w.writerow([])
-    w.writerow(["Adım", "Tarih", "Makale (OpenAlex)", "Yön", "Derinlik", "Bulunan", "Yeni", "Veritabanında", "Durum"])
+    w.writerow(["Adım", "Tarih", "Makale (OpenAlex / DOI)", "Yön", "Derinlik", "Bulunan", "Yeni", "Veritabanında",
+                "OpenCitations'ta", "Yalnızca OpenCitations'ta", "Durum", "OpenCitations hatası"])
     for i, st in enumerate(net["steps"], 1):
         w.writerow([i, st["at"].isoformat(), st["node"], "geriye (kaynakça)" if st["direction"] == "backward" else "ileriye (atıf alanlar)",
-                    st["depth"], st["found"], st["new_nodes"], st["in_db"], st["status"]])
+                    st["depth"], st["found"], st["new_nodes"], st["in_db"], _blank(st.get("oc_found")),
+                    _blank(st.get("oc_only")), st["status"], st.get("oc_error") or ""])
     w.writerow([])
-    w.writerow(["OpenAlex", "Derinlik", "Başlık", "Yıl", "DOI", "Atıf sayısı", "Kaynakça sayısı", "Veritabanında", "Karar"])
+    # bağlarının hepsi yalnızca OpenCitations'ta bulunan düğümler (merkez hariç)
+    seen: dict[str, bool] = {}
+    for a, b, via in net["edges"]:
+        for x in (a, b):
+            seen[x] = seen.get(x, True) and via == "oc"
+    oc_only = {x for x, only in seen.items() if only}
+    w.writerow(["OpenAlex / DOI", "Derinlik", "Başlık", "Yıl", "DOI", "Atıf sayısı", "Kaynakça sayısı", "Veritabanında",
+                "Karar", "Kaynak"])
     for x in net["nodes"]:
-        w.writerow([x["node"], x["depth"], x["title"], x["year"], x["doi"], x["cited_by"], x["ref_count"],
-                    "evet" if x["record_id"] else "", x["decision"] or ""])
+        w.writerow([x["node"], x["depth"], x["title"], x["year"], x["doi"], _blank(x["cited_by"]), _blank(x["ref_count"]),
+                    "evet" if x["record_id"] else "", x["decision"] or "",
+                    "OpenCitations" if x.get("source") == "opencitations" else
+                    "OpenAlex (bağı OpenCitations'tan)" if x["node"] in oc_only and x["depth"] else "OpenAlex"])
     return Response(buf.getvalue().encode(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="kasghar_atif_agi_{network_id}.csv"'})

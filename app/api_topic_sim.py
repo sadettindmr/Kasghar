@@ -268,8 +268,11 @@ def sim_run(pid: int, body: SimIn):
     return {"task": snap}
 
 
-def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, state, limit: int | None = None) -> tuple[int, int, str | None, int]:
+def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, state, limit: int | None = None,
+                 texts_of=topic_sim.work_texts, hash_of=topic_sim.text_hash, table: str = "work_embeddings",
+                 task_key: str = "topic_ai") -> tuple[int, int, str | None, int]:
     """Eksik ya da metni değişmiş eserleri gömer, work_embeddings'e yazar (n. konu benzerliği ve j. Bilgisiz sıralaması).
+    4.5.2: Kütüphane'nin anlamsal dizini de kullanır (texts_of / hash_of / table / task_key: semantic.py, work_semantic).
     İdempotent: gömülmüş eser atlanır; bağlantı kesilirse bekler. 4.2.2: toplu istek başarısız olursa eserler tek tek
     denenir; yine gömülemeyen eser atlanır (puansız kalır, dışlanmaz); art arda FAILS_MAX eser atlanırsa durur.
     Dönüş: (gömülen, toplam, durma nedeni, atlanan)."""
@@ -280,13 +283,13 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
         chunk = works[i:i + TEXT_CHUNK]
         progress("Eserlerin metinleri hazırlanıyor", min(i + TEXT_CHUNK, len(works)), len(works))
         with db.connect() as conn:
-            texts = topic_sim.work_texts(conn, chunk)
+            texts = texts_of(conn, chunk)
             have = {r["work_id"]: r["text_hash"] for r in conn.execute(
-                "SELECT work_id, text_hash FROM work_embeddings WHERE model = %s AND work_id = ANY(%s)", (model, chunk))}
+                f"SELECT work_id, text_hash FROM {table} WHERE model = %s AND work_id = ANY(%s)", (model, chunk))}
         for w in chunk:
             if w in texts:
                 txt, sparse = texts[w]
-                h = topic_sim.text_hash(txt)
+                h = hash_of(txt)
                 if have.get(w) != h:
                     todo.append((w, txt, sparse, h))
     if limit:
@@ -298,7 +301,7 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
         batch = todo[:size]
         progress(f"Eserler vektöre çevriliyor ({model})", done, total)
         try:
-            r = api_ai.gateway.embed(p, [x[1][:budget_chars] for x in batch], "topic_ai", keep_alive=ai.KEEP_ALIVE_TASK)
+            r = api_ai.gateway.embed(p, [x[1][:budget_chars] for x in batch], task_key, keep_alive=ai.KEEP_ALIVE_TASK)
         except ai.ConnectError as e:
             if waited >= WAIT_MAX:
                 stop = f"Sağlayıcıya {WAIT_MAX // 60} dakikadır bağlanılamıyor: {e}"
@@ -343,7 +346,7 @@ def _embed_works(p: dict, model: str, works: list[int], progress, cancelled, sta
         api_ai.record_speed("sim", p, r["duration_s"], len(batch))
         with db.connect() as conn, conn.cursor() as cur:
             cur.executemany(
-                """INSERT INTO work_embeddings (work_id, model, text_hash, sparse, vec) VALUES (%s, %s, %s, %s, %s)
+                f"""INSERT INTO {table} (work_id, model, text_hash, sparse, vec) VALUES (%s, %s, %s, %s, %s)
                    ON CONFLICT (work_id, model) DO UPDATE SET text_hash = EXCLUDED.text_hash, sparse = EXCLUDED.sparse,
                    vec = EXCLUDED.vec, created_at = now()
                    WHERE EXISTS (SELECT 1 FROM works w WHERE w.id = EXCLUDED.work_id)""",
@@ -536,10 +539,15 @@ def calib_eval(conn, pid: int, rows: dict, crit: dict, sc: dict) -> dict:
     clf = cal.get("classifier")
     if clf:
         out["classifier"] = {k: clf.get(k) for k in ("n_pos", "n_neg", "auc_cv", "auc_fused", "at", "gold")} | {
+            "cv": "oof" in clf,
             "valid": classifier(rows, crit) is not None}
     if not sample:
         return out
     th = {"abstract": crit["threshold"], "title": crit["threshold_title"]}
+    # 4.4.18 sınıflandırıcıyla ölçüm: eğitimde kullanılan eser için çapraz doğrulama tahmini (kendi işaretini görmemiş
+    # model), eğitimden sonra işaretlenen eser için sınıflandırıcının puanı (o da işaretini görmemiş)
+    oof = (clf.get("oof") or {}) if crit["method"] == "classifier" and out["classifier"] and out["classifier"]["valid"] else {}
+    out["cv_scores"] = bool(oof)
     for g in ("abstract", "title"):
         items = []
         for x in sample:
@@ -547,7 +555,8 @@ def calib_eval(conn, pid: int, rows: dict, crit: dict, sc: dict) -> dict:
             v = sc["pool"].get(x["work"])
             if not lab or not v or v[1] is None or bool(v[2]) != (g == "title"):
                 continue
-            items.append({"score": v[1], "rel": lab == "relevant", "weight": x["weight"], "stratum": x["stratum"]})
+            score = oof.get(str(x["work"]), v[1])
+            items.append({"score": score, "rel": lab == "relevant", "weight": x["weight"], "stratum": x["stratum"]})
         if items:
             out["stages"][g] = sim_calib.evaluate(items, th[g], crit["target_recall"])
     # yöntemlerin ayırma gücü (işaretli eserlerde)
@@ -674,15 +683,20 @@ def sim_classifier(pid: int, body: SimIn):
             sims = {r["work_id"]: r for r in conn.execute(
                 """SELECT work_id, sparse, parts, fused FROM research_similarity WHERE project_id = %s AND model = %s
                    AND qhash = %s AND work_id = ANY(%s)""", (pid, crit["model"], qh, sorted(set(lab) | golds)))}
-            data = [(sim_calib.features(sims[w]["parts"], sims[w]["sparse"]), y, "sample") for w, y in lab.items() if w in sims]
+            ws = [w for w in lab if w in sims]
+            data = [(sim_calib.features(sims[w]["parts"], sims[w]["sparse"]), lab[w], "sample") for w in ws]
             data += [(sim_calib.features(sims[w]["parts"], sims[w]["sparse"]), True, "gold") for w in golds if w in sims]
             res = sim_calib.train(data)
             if res.get("error"):
                 raise HTTPException(422, res["error"])
-            ws = [w for w in lab if w in sims]
+            # 4.4.18 örneklem eserlerinin çapraz doğrulama tahmini (duyarlılık ve önerilen eşik bunlarla ölçülür);
+            # birleşik puanın AUC'si sınıflandırıcınınkiyle aynı eserlerde (tahmini olan örneklem eserleri)
+            oof = res.pop("oof")
+            res["oof"] = {str(w): round(oof[i], 5) for i, w in enumerate(ws) if oof[i] is not None}
+            wa = [w for w in ws if str(w) in res["oof"]]
             from datetime import datetime, timezone
             cal["classifier"] = {**res, "qhash": qh, "model": crit["model"], "gold": sum(1 for x in data if x[2] == "gold"),
-                                 "auc_fused": sim_calib.auc([sims[w]["fused"] or 0 for w in ws], [lab[w] for w in ws]),
+                                 "auc_fused": sim_calib.auc([sims[w]["fused"] or 0 for w in wa], [lab[w] for w in wa]),
                                  "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             _calib_save(conn, pid, cal)
             _event(conn, pid, "topic_ai", "classifier", {k: cal["classifier"][k] for k in ("n_pos", "n_neg", "auc_cv", "auc_fused", "gold")})

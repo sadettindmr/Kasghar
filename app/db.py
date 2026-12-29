@@ -27,6 +27,7 @@ DATABASE_URL ortam değişkeni tanımlı değilse veritabanı özellikleri kapal
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -42,6 +43,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+import dup_lsh
 import dup_prob
 import query as query_lang
 from lang import record_language
@@ -82,7 +84,6 @@ CREATE TABLE IF NOT EXISTS records (
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (source, source_id)
 );
-CREATE INDEX IF NOT EXISTS records_created_idx ON records (created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS search_records (
     search_id BIGINT NOT NULL REFERENCES searches(id) ON DELETE CASCADE,
@@ -93,7 +94,6 @@ CREATE INDEX IF NOT EXISTS search_records_record_idx ON search_records (record_i
 
 -- Sonradan eklenen sütunlar (mevcut veritabanları için)
 ALTER TABLE records ADD COLUMN IF NOT EXISTS language TEXT;  -- '' = belirlenemedi
-CREATE INDEX IF NOT EXISTS records_year_idx ON records (year);
 
 -- Tam metin dosyaları (fulltext.py): dosyanın kendisi FULLTEXT_DIR altında durur
 CREATE TABLE IF NOT EXISTS fulltexts (
@@ -120,9 +120,23 @@ CREATE TABLE IF NOT EXISTS works (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE records ADD COLUMN IF NOT EXISTS work_id BIGINT REFERENCES works(id);
+-- 4.4.31 INCLUDE (work_id): liste sayfası temsilci denetimi için tabloya gitmez (en yeni kayıtların çoğu eski eserlere
+-- eklenmiş, temsilci değil; 50. sayfa için 316 bin satır rastgele okunuyordu: 29 sn → 1,6 sn)
+CREATE INDEX IF NOT EXISTS records_created_w_idx ON records (created_at DESC, id DESC) INCLUDE (work_id);
+DROP INDEX IF EXISTS records_created_idx;
+-- 4.4.31 Kütüphane'de yıla / atıfa göre sıralama (iki yön; boşlar sonda): ORDER BY ... LIMIT dizinden erken durur.
+-- Artan: (sütun, id) ileri; azalan (NULLS LAST): (sütun NULLS FIRST, id) geriye. Yıl dizini yıl süzgecine de yarar.
+CREATE INDEX IF NOT EXISTS records_year_w_idx ON records (year, id) INCLUDE (work_id);
+CREATE INDEX IF NOT EXISTS records_year_desc_w_idx ON records (year NULLS FIRST, id) INCLUDE (work_id);
+DROP INDEX IF EXISTS records_year_idx;
+DROP INDEX IF EXISTS records_year_id_idx;
+DROP INDEX IF EXISTS records_year_desc_idx;
 ALTER TABLE records ADD COLUMN IF NOT EXISTS norm_title TEXT;    -- karşılaştırma için başlık
 ALTER TABLE records ADD COLUMN IF NOT EXISTS first_author TEXT;  -- karşılaştırma için ilk yazar
-CREATE INDEX IF NOT EXISTS records_work_idx ON records (work_id);
+-- 4.4.26: eser başına kayıt kimlikleri (work_id, id) tablo okunmadan dizinden (index-only scan; p. adımının adayları,
+-- havuz tetikleyicileri). Tek sütunlu records_work_idx'in yerini alır.
+CREATE INDEX IF NOT EXISTS records_work_id_idx ON records (work_id, id);
+DROP INDEX IF EXISTS records_work_idx;
 -- Benzer başlık adayları bu üç anahtarla gruplanır (bkz. Database._suggestion_pairs)
 DROP INDEX IF EXISTS records_norm_title_trgm;
 CREATE INDEX IF NOT EXISTS records_author_year_idx ON records (first_author, year);  -- mükerrer tarama adayları
@@ -241,7 +255,7 @@ CREATE TABLE IF NOT EXISTS record_edits (
     PRIMARY KEY (record_id, field)
 );
 
--- Sistematik derleme altyapısı (PRISMA 2020, PICOT, PROSPERO, PROBAST, PROBAST+AI; review.py).
+-- Sistematik derleme altyapısı (PRISMA 2020, PICOT, PROSPERO; review.py).
 -- Arayüzü sonraki sürümde: derleme projeleri, kayıtların tarama kararları ve değerlendirmeler.
 CREATE TABLE IF NOT EXISTS reviews (
     id          BIGSERIAL PRIMARY KEY,
@@ -269,18 +283,8 @@ CREATE TABLE IF NOT EXISTS review_records (       -- tarama aşaması ve kararla
     decided_at  TIMESTAMPTZ,
     PRIMARY KEY (review_id, record_id)
 );
-CREATE TABLE IF NOT EXISTS assessments (          -- PROBAST / PROBAST+AI vb. değerlendirmeler
-    id          BIGSERIAL PRIMARY KEY,
-    review_id   BIGINT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
-    record_id   BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
-    tool        TEXT NOT NULL,                       -- probast | probast_ai
-    answers     JSONB NOT NULL DEFAULT '{}',         -- sinyal soruları: Y | PY | PN | N | NI
-    judgement   JSONB NOT NULL DEFAULT '{}',         -- alan başına yanlılık riski / uygulanabilirlik
-    overall     TEXT,                                -- low | high | unclear
-    assessor    TEXT,
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (review_id, record_id, tool)
-);
+-- 4.4.5: eski assessments tablosu (kayıt düzeyinde, kullanılmadı) kaldırıldı; PROBAST: research_rob
+DROP TABLE IF EXISTS assessments;
 
 -- Atıf ağları (citations.py): kaynakça (geriye) ve atıf alanlar (ileriye) yönünde makale ağı
 CREATE TABLE IF NOT EXISTS citation_networks (
@@ -297,7 +301,7 @@ CREATE TABLE IF NOT EXISTS citation_networks (
 );
 CREATE TABLE IF NOT EXISTS citation_nodes (
     network_id  BIGINT NOT NULL REFERENCES citation_networks(id) ON DELETE CASCADE,
-    node        TEXT NOT NULL,           -- OpenAlex kimliği
+    node        TEXT NOT NULL,           -- OpenAlex kimliği (W…) ya da yalnızca OpenCitations'ta olan için doi:…
     doi         TEXT,
     title       TEXT,
     year        INT,
@@ -310,7 +314,7 @@ CREATE TABLE IF NOT EXISTS citation_nodes (
     expanded_backward TIMESTAMPTZ,       -- kaynakçası ağa eklendi
     expanded_forward  TIMESTAMPTZ,       -- atıf alanları ağa eklendi
     decision    TEXT,                    -- tarama kararı: include | exclude | maybe
-    raw         JSONB,                   -- OpenAlex kaydı (veritabanına eklemek için)
+    raw         JSONB,                   -- OpenAlex kaydı (veritabanına eklemek için; source = 'opencitations' ise OpenCitations Meta)
     added_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (network_id, node)
 );
@@ -349,6 +353,11 @@ ALTER TABLE records ADD COLUMN IF NOT EXISTS format_reliable BOOLEAN NOT NULL DE
 ALTER TABLE records ADD COLUMN IF NOT EXISTS design_reliable BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS records_design_label_idx ON records (design_label);
 ALTER TABLE records ADD COLUMN IF NOT EXISTS cited_by INT;
+-- 4.4.31 atfa göre sıralama (iki yön; yıl dizinleriyle aynı düzen)
+CREATE INDEX IF NOT EXISTS records_cited_w_idx ON records (cited_by, id) INCLUDE (work_id);
+CREATE INDEX IF NOT EXISTS records_cited_desc_w_idx ON records (cited_by NULLS FIRST, id) INCLUDE (work_id);
+DROP INDEX IF EXISTS records_cited_id_idx;
+DROP INDEX IF EXISTS records_cited_desc_idx;
 CREATE INDEX IF NOT EXISTS records_type_label_idx ON records (type_label);
 -- Veritabanı aramasının varsayılan alanları (ILIKE '%…%') için trigram dizinleri
 CREATE INDEX IF NOT EXISTS records_title_trgm ON records USING gin (title gin_trgm_ops);
@@ -360,6 +369,15 @@ CREATE INDEX IF NOT EXISTS relations_status_kind_idx ON relations (status, kind)
 -- 4.1.9: işaret kümeleri (RELATION_SETS: geri çekilmiş, bildirim, ön baskı) için kısmi dizinler; yoksa her sayımda
 -- tüm kayıtlar taranıyordu (2,6 milyon kayıtta İlişkiler özetinde ~4 sn, her onaydan sonra yeniden)
 CREATE INDEX IF NOT EXISTS records_retracted_idx ON records (work_id) WHERE retracted;
+-- 4.4.13 OpenCitations Index atıf sayıları (DOI başına; enrich_ids "occount"). Kaydın atıf sayısı (records.cited_by)
+-- kaynağın bildirdiği sayı ile bunun en büyüğüdür (UPSERT_RECORD / UPDATE_DERIVED da buna bakar).
+CREATE TABLE IF NOT EXISTS oc_citations (
+    doi        TEXT PRIMARY KEY,
+    count      INT,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- 4.4.12 türü güvenilir bilinmeyen eserler (api_ai_judge.PUBTYPE_WORKS): güvenilir türlü kaydı olan eserler
+CREATE INDEX IF NOT EXISTS records_fmt_reliable_idx ON records (work_id) WHERE format_reliable;
 CREATE INDEX IF NOT EXISTS records_notice_idx ON records (work_id) WHERE notice IS NOT NULL;
 CREATE INDEX IF NOT EXISTS records_preprint_idx ON records (work_id) WHERE is_preprint;
 
@@ -851,6 +869,31 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS records_deleted_stamp ON records;
 CREATE TRIGGER records_deleted_stamp AFTER DELETE ON records FOR EACH STATEMENT EXECUTE FUNCTION records_stamp_deleted();
+-- 4.4.29 / 4.4.30 yazma izi (önbellek imzaları, Database.writes_sig): izlenen tablolara (WRITE_TRACKED) yazan her işlem
+-- tablo başına bir satır bırakır (işlemde yerel ayarla bir kez). Satır işlem kaydedilince görünür: imza (sayı, en küçük,
+-- en büyük numara) kaydedilmemiş veride değişmez, kaydedilince kesin değişir. Farklı işlemler farklı satır yazdığı için
+-- birbirini beklemez (app_state'teki tek satırın kilidi gibi değil). pg_stat yazma sayaçlarının yerine: sayaçlar başka
+-- bağlantıların istatistikleri gecikmeli aktarılınca değişiyor, önbellekler boşa düşüyordu. Tablo bakımında budanır;
+-- geri yüklemede boşaltılmaz (numaralar sıfırlanınca imza eski bir değere dönebilirdi).
+DROP TRIGGER IF EXISTS records_write_note ON records;
+DROP FUNCTION IF EXISTS records_note_write();
+DROP TABLE IF EXISTS records_writes;
+CREATE TABLE IF NOT EXISTS table_writes (
+    id     BIGSERIAL PRIMARY KEY,
+    tbl    TEXT NOT NULL,
+    txid   BIGINT NOT NULL,
+    at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (txid, tbl)
+);
+CREATE INDEX IF NOT EXISTS table_writes_tbl_idx ON table_writes (tbl, id);
+CREATE OR REPLACE FUNCTION note_table_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('kasghar.w_' || TG_TABLE_NAME, '1', true);
+  INSERT INTO table_writes (tbl, txid) VALUES (TG_TABLE_NAME, txid_current()) ON CONFLICT (txid, tbl) DO NOTHING;
+  IF TG_LEVEL = 'STATEMENT' THEN RETURN NULL; ELSIF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+@@WRITE_TRIGGERS@@
 -- TRUNCATE (geri yükleme) damgalanmaz: yedekten app_state de gelir, aynı veride imza aynı kalmalı
 -- 3.x'te yalnızca havuzdaki eserlerin satırı vardı: durum sütunu eklenince araştırmalar günlükten bir kez kurulur
 -- (şema değişince çalışır; satırları güncel olan araştırmada değişiklik yazılmaz)
@@ -896,6 +939,22 @@ CREATE TABLE IF NOT EXISTS research_pool_versions (
     works      INT NOT NULL,
     work_ids   BIGINT[] NOT NULL,
     prisma     JSONB,
+    PRIMARY KEY (project_id, version)
+);
+-- 4.4.17 g. birleştirmenin sürümleri (geri alma geçmişi): her tamamlanışta kümeler (roles anahtarları = f. kaynakları),
+-- roller, sayılar ve araştırmanın eserleri (temsilci kayıtlar). action: merge | initial (4.4.17'den önceki son
+-- birleştirme) | restore (restored_from sürümüne dönüldü). Kullanıcının adım onayıyla oluşur: yedeğe girer.
+CREATE TABLE IF NOT EXISTS research_merge_versions (
+    project_id    BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    version       INT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    action        TEXT NOT NULL DEFAULT 'merge',
+    restored_from INT,
+    roles         JSONB NOT NULL,
+    counts        JSONB,
+    works         INT NOT NULL,
+    record_ids    BIGINT[] NOT NULL,
+    sig           TEXT,                     -- eser kümesinin sırasız imzası (api_merge_history.SIG)
     PRIMARY KEY (project_id, version)
 );
 -- 4.4.1 u. Veri çıkarımı (CHARMS): geçerli değerler (kullanıcı girer ya da bir modelin yanıtını onaylar; batch / prev:
@@ -967,6 +1026,9 @@ CREATE TABLE IF NOT EXISTS research_writing (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, section)
 );
+-- 4.4.19 atıf denetimi: bölümün atıflı cümle × kaynak çiftlerine yapay zekânın yargısı ve kullanıcının işareti
+-- (denetlenen metnin imzasıyla; api_cite_check)
+ALTER TABLE research_writing ADD COLUMN IF NOT EXISTS cite_check JSONB;
 -- 4.4.4 araştırma makalesi: çalışmanın dosyaları (istatistik çıktısı, tablo CSV'si, yöntem / bulgu taslağı); tablo
 -- olanlar makaleye atandığı bölümün sonunda girer, hepsi o bölümün yazımında modele verilir
 CREATE TABLE IF NOT EXISTS research_study_files (
@@ -980,11 +1042,145 @@ CREATE TABLE IF NOT EXISTS research_study_files (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS research_study_files_project_idx ON research_study_files (project_id);
+-- 4.4.5 ü. Yanlılık riski (PROBAST): dahil edilen eser başına değerlendirme (araç başına bir satır; kayıt = eserin
+-- temsilci kaydı, eser başına okunur). data: tür, model, sinyal sorularının yanıtları, notlar, alan yargıları, genel
+-- yargının gerekçeli değişikliği (probast.clean). Kullanıcı verisidir: yedeğe girer.
+CREATE TABLE IF NOT EXISTS research_rob (
+    project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id  BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    tool       TEXT NOT NULL,                     -- probast_ai | probast
+    data       JSONB NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id, tool)
+);
+CREATE INDEX IF NOT EXISTS research_rob_record_idx ON research_rob (record_id);
+-- 4.4.21 ü. Yanlılık riski: sinyal sorularına yapay zekâ önerisi (eser başına, araç başına son öneri; değerlendirmeye
+-- kullanıcı uygulayınca yazılır). data: {study_type, eval_kinds, answers: {"<bölüm>.<soru>": {answer, quote, quote_ok,
+-- reason, raw}}} (probast_ai.finalize)
+CREATE TABLE IF NOT EXISTS research_rob_ai (
+    project_id     BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id      BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    tool           TEXT NOT NULL,
+    model          TEXT,
+    prompt_version TEXT,
+    data           JSONB NOT NULL DEFAULT '{}',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, record_id, tool)
+);
+CREATE INDEX IF NOT EXISTS research_rob_ai_record_idx ON research_rob_ai (record_id);
+ALTER TABLE research_merge_versions ADD COLUMN IF NOT EXISTS sig TEXT;
+-- Atıf ağında OpenCitations Index (4.4.23): düğümün kaydı hangi kaynaktan (openalex | opencitations), bağ hangi
+-- kaynakta bulundu (eski bağlarda boş: OpenAlex), adımda OpenCitations'ta bulunan / yalnızca orada olan
+ALTER TABLE citation_nodes ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE citation_edges ADD COLUMN IF NOT EXISTS oa BOOLEAN;
+ALTER TABLE citation_edges ADD COLUMN IF NOT EXISTS oc BOOLEAN;
+ALTER TABLE citation_steps ADD COLUMN IF NOT EXISTS oc_found INT;
+ALTER TABLE citation_steps ADD COLUMN IF NOT EXISTS oc_only INT;
+ALTER TABLE citation_steps ADD COLUMN IF NOT EXISTS oc_error TEXT;
+-- 4.4.25 p. / s. taramasında ikinci (bağımsız) değerlendirici: eser başına kararı, birincinin kararından ayrı
+-- (havuzu etkilemez). r1_decision: uyuşmazlık çözülürken birincinin o anki kararı (uyum çözüm öncesi kararlarla
+-- hesaplanır); resolved: çözüldü (resolution: r1 | r2)
+CREATE TABLE IF NOT EXISTS research_reviewer2 (
+    project_id  BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    record_id   BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    stage       TEXT NOT NULL,
+    reviewer    TEXT NOT NULL,
+    decision    TEXT NOT NULL,
+    reason      TEXT,
+    note        TEXT,
+    decided_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    r1_decision TEXT,
+    resolution  TEXT,
+    resolved_at TIMESTAMPTZ,
+    PRIMARY KEY (project_id, record_id, stage)
+);
+CREATE INDEX IF NOT EXISTS research_reviewer2_record_idx ON research_reviewer2 (record_id);
+
+-- 4.5.1 Kütüphane'de yapay zekâ çıktıları (api_library_ai): tek eserin tam metinden özeti, işaretli eserlerden veri
+-- çıkarımı ve rapor. Kayda yazılmaz (karar değildir); eser ve kayıt kimlikleri o anki hâliyle (eser birleşirse özet
+-- kayıt kimlikleriyle bulunur). Yedeğe girer (üretmesi uzun sürer).
+CREATE TABLE IF NOT EXISTS library_ai (
+    id             BIGSERIAL PRIMARY KEY,
+    kind           TEXT NOT NULL,                 -- summary | extract | report
+    title          TEXT NOT NULL DEFAULT '',
+    work_ids       BIGINT[] NOT NULL DEFAULT '{}',
+    record_ids     BIGINT[] NOT NULL DEFAULT '{}',
+    params         JSONB NOT NULL DEFAULT '{}',
+    result         JSONB NOT NULL DEFAULT '{}',
+    model          TEXT,
+    provider       TEXT,
+    prompt_version TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS library_ai_kind_idx ON library_ai (kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS library_ai_records_idx ON library_ai USING gin (record_ids);
+
+-- 4.5.2 başlık ve özet çevirisi (api_library_ai, görev translate): özgün metnin yerine geçmez, ayrı saklanır. Kayıt
+-- başına (eserin özeti en uzun kaydından çevrilir; aynı eserin öteki kayıtlarında da gösterilir). src_hash: çevrilen
+-- başlık + özetin özeti (özgün metin değişirse çeviri "eski" görünür). Yedeğe girer (üretmesi uzun sürer).
+CREATE TABLE IF NOT EXISTS record_translations (
+    record_id      BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    lang           TEXT NOT NULL,
+    title          TEXT,
+    abstract       TEXT,
+    src_hash       TEXT NOT NULL,
+    flags          TEXT[] NOT NULL DEFAULT '{}',
+    model          TEXT,
+    provider       TEXT,
+    prompt_version TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (record_id, lang)
+);
+-- 4.5.2 anlamsal arama dizini (semantic.py): eser × gömme modeli başına birim vektör (float32). Türetilmiş veridir.
+CREATE TABLE IF NOT EXISTS work_semantic (
+    work_id    BIGINT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    model      TEXT NOT NULL,
+    text_hash  TEXT NOT NULL,
+    sparse     BOOLEAN NOT NULL DEFAULT false,   -- yalnızca başlık (özet ve tam metin yok)
+    vec        BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (work_id, model)
+);
+CREATE INDEX IF NOT EXISTS work_semantic_model_idx ON work_semantic (model);
+-- 4.5.4 mükerrer taramanın artımlı kapsamı: karşılaştırmada kullanılan alanı (normalleştirilmiş başlık, ilk yazar, yıl,
+-- ön baskı) sonradan değişen kayıtlar (metadata tamamlama, düzeltme, yeniden türetme). Artımlı tarama (scope=new) yeni
+-- eklenenlerle birlikte bunları da tarar, sonra işaretleri siler. Türetilmiş: yedeğe girmez (geri yüklemeden sonra tam
+-- tarama gerekir).
+CREATE TABLE IF NOT EXISTS dup_dirty (
+    record_id  BIGINT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE FUNCTION dup_dirty_mark() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO dup_dirty (record_id) VALUES (NEW.id) ON CONFLICT (record_id) DO UPDATE SET changed_at = now();
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS records_dup_dirty ON records;
+CREATE TRIGGER records_dup_dirty AFTER UPDATE OF norm_title, first_author, year, is_preprint ON records FOR EACH ROW
+    WHEN (OLD.norm_title IS DISTINCT FROM NEW.norm_title OR OLD.first_author IS DISTINCT FROM NEW.first_author
+          OR OLD.year IS DISTINCT FROM NEW.year OR OLD.is_preprint IS DISTINCT FROM NEW.is_preprint)
+    EXECUTE FUNCTION dup_dirty_mark();
 """
+
+# 4.4.30 yazma izi tutulan tablolar (önbellek imzaları: Database.writes_sig)
+WRITE_TRACKED = ("records", "works", "record_edits", "record_annotations", "relations", "fulltexts", "type_overrides",
+                 "search_records", "research_records", "research_decisions", "research_collection_records",
+                 "record_identifiers", "searches")
+# 4.4.31 satır düzeyinde (BEFORE; ilk değişen satırda iz bırakılır, işlemin sonraki satırları WHEN ile atlanır): ifade
+# düzeyindeki tetikleyici hiçbir satırı değiştirmeyen deyimde de (ör. açılıştaki eser bakımının boş DELETE'i) iz
+# bırakıyor, önbellekleri boşa düşürüyordu. Toplu güncellemede ölçülebilir yük yok. TRUNCATE ifade düzeyinde.
+SCHEMA = SCHEMA.replace("@@WRITE_TRIGGERS@@", "\n".join(
+    f"""DROP TRIGGER IF EXISTS {t}_write_note ON {t};
+CREATE TRIGGER {t}_write_note BEFORE INSERT OR UPDATE OR DELETE ON {t} FOR EACH ROW
+    WHEN (current_setting('kasghar.w_{t}', true) IS DISTINCT FROM '1') EXECUTE FUNCTION note_table_write();
+DROP TRIGGER IF EXISTS {t}_truncate_note ON {t};
+CREATE TRIGGER {t}_truncate_note AFTER TRUNCATE ON {t} FOR EACH STATEMENT EXECUTE FUNCTION note_table_write();"""
+    for t in WRITE_TRACKED))
 
 TYPE_EXPR = "COALESCE(r.type_label, '')"
 
 # Liste sıralaması: arayüzdeki anahtar -> SQL ifadesi
+NOT_NULL_SORTS = {"created", "source"}   # sütunları NOT NULL (Database._order)
 SORTS = {
     "created": "r.created_at",
     "year": "r.year",
@@ -995,7 +1191,8 @@ SORTS = {
     "language": "NULLIF(r.language, '')",
     "doi": "lower(r.doi)",
     "publisher": "lower(r.meta->>'publisher')",
-    "cited": "(r.meta->>'cited_by')::int",
+    # 4.4.31 sütun her yazmada meta'dan doldurulur (UPSERT_RECORD, UPDATE_DERIVED); meta'ya bakan ifade dizini kullanamıyordu
+    "cited": "r.cited_by",
     "source": "r.source",
 }
 
@@ -1035,6 +1232,7 @@ class RecordFilter:
     has_abstract: bool = False       # eserin bir kaydında özet var
     min_cited: int | None = None     # eserin bir kaydında atıf sayısı en az bu kadar
     lang_check: str | None = None    # dil doğrulaması durumu (LANG_CHECKS): eserin bir kaydında
+    missing: str | None = None       # 4.4.14 eksik bilgi (MISSING_FILTERS anahtarı; veri kalitesi raporundan)
 
     @classmethod
     def from_params(cls, p: dict) -> "RecordFilter":
@@ -1048,7 +1246,8 @@ class RecordFilter:
                    languages=tup("languages"), sources=tup("sources"), fulltext_only=bool(p.get("fulltext")),
                    relations=tup("relations"), tags=tup("tags"), exclude=tup("exclude"),
                    has_abstract=bool(p.get("has_abstract")), min_cited=p.get("min_cited") or None,
-                   lang_check=p.get("lang_check") if p.get("lang_check") in LANG_CHECKS else None)
+                   lang_check=p.get("lang_check") if p.get("lang_check") in LANG_CHECKS else None,
+                   missing=p.get("missing") if p.get("missing") in MISSING_FILTERS else None)
 
 
 # Eser düzeyinde ilişki kümeleri: her anahtar için ilgili eserlerin work_id kümesi. Liste süzgeci,
@@ -1089,7 +1288,8 @@ NO_ABSTRACT_WORK = "NOT bool_or(COALESCE(r.has_abstract, COALESCE(r.meta->>'abst
 # metadata 24 saat (kaynaklar sık güncellenir); kimlik / ORCID / ROR 7 gün (PMC ID'si, ORCID ve kurum bilgisi yavaş değişir).
 # enrich_none: hiçbir kaynakta bulunamayan eser 30 gün yeniden sorulmaz (gerçek veride denenen eserlerin
 # %99'u bulunamıyordu ve her gün yeniden soruluyordu)
-PREP_RECHECK_HOURS = {"enrich": 24, "enrich_none": 24 * 30, "idconv": 24 * 7, "orcid": 24 * 7, "ror": 24 * 7}
+PREP_RECHECK_HOURS = {"enrich": 24, "enrich_none": 24 * 30, "idconv": 24 * 7, "orcid": 24 * 7, "ror": 24 * 7,
+                      "occount": 24 * 30}   # 4.4.13 OpenCitations atıf sayısı: 30 gün
 
 
 def prep_recent(step: str, work: str = "r.work_id") -> str:
@@ -1131,13 +1331,41 @@ def flag_values(meta: dict) -> tuple:
 # Sütun doldurulmadıysa (NULL) meta'ya bakan ifadeler (y = kayıt takma adı)
 HAS_ABSTRACT = "COALESCE({r}.has_abstract, COALESCE({r}.meta->>'abstract', '') <> '')"
 CITED_BY = r"COALESCE({r}.cited_by, CASE WHEN {r}.meta->>'cited_by' ~ '^\d{{1,9}}$' THEN ({r}.meta->>'cited_by')::int END)"
+# Elle düzeltilmiş (boş olmayan) alan: eksik bilgi sayımları düzeltmeleri de hesaba katar
+EDITED = """{r}.id IN (SELECT record_id FROM record_edits WHERE field = '{f}' AND value IS NOT NULL
+                      AND value NOT IN ('null'::jsonb, '""'::jsonb))"""
+
+
+def gap_conds(r: str) -> dict[str, str]:
+    """Eksik bilgi: anahtar → kaydın bu bilgiyi taşıma koşulu (takma ad r). Eser, hiçbir kaydı koşulu sağlamıyorsa
+    eksiktir (düzeltmeler dahil). 4.4.14: yazar, dergi, yayın türü eklendi (veri kalitesi raporu, Kütüphane süzgeci)."""
+    return {
+        "no_abstract": f"{HAS_ABSTRACT.format(r=r)} OR " + EDITED.format(r=r, f="abstract"),
+        "no_authors": f"COALESCE({r}.authors, '') <> '' OR " + EDITED.format(r=r, f="authors"),
+        "no_year": f"{r}.year IS NOT NULL OR " + EDITED.format(r=r, f="year"),
+        "no_container": f"COALESCE({r}.container, '') <> '' OR " + EDITED.format(r=r, f="container"),
+        "no_doi": f"COALESCE({r}.doi, '') <> '' OR " + EDITED.format(r=r, f="doi"),
+        "no_language": f"COALESCE({r}.language, '') <> '' OR " + EDITED.format(r=r, f="language"),
+        # yayın türü belirsiz: güvenilir tür bildiren kaydı ve tür düzeltmesi yok (Yayın türleri > Türü belirsiz eserler)
+        "no_type": f"{r}.format_reliable OR " + EDITED.format(r=r, f="type_label"),
+    }
+
+
+GAPS = gap_conds("y")
+# Kütüphane süzgeci (?missing=): eserin hiçbir kaydında yok. Takma ad mq: liste sorgusunun temsilci seçimi r. → y.
+# değiştirir, iç sorgu y kullansaydı dış eserle karışırdı
+MISSING_FILTERS = {k: "NOT EXISTS (SELECT 1 FROM records mq WHERE mq.work_id = {w} AND (" + c.replace("{", "{{").replace("}", "}}") + "))"
+                   for k, c in gap_conds("mq").items()}
+# kaynağın bildirdiği atıf sayısı (meta; OpenCitations sayısıyla en büyüğü alınırken)
+META_CITED = r"CASE WHEN r.meta->>'cited_by' ~ '^\d{1,9}$' THEN (r.meta->>'cited_by')::int END"
 
 
 UPSERT_RECORD = """INSERT INTO records (source, source_id, doi, entry_type, title, authors,
                                     year, container, citation_key, bibtex, meta, raw,
                                     language, norm_title, first_author, type_label, retracted, notice, is_preprint,
                                     has_abstract, cited_by, design_label, format_reliable, design_reliable)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                       GREATEST(%s::int, (SELECT c.count FROM oc_citations c WHERE c.doi = lower(%s::text))), %s, %s, %s)
                ON CONFLICT (source, source_id) DO UPDATE SET
                    doi = EXCLUDED.doi, entry_type = EXCLUDED.entry_type,
                    title = EXCLUDED.title, authors = EXCLUDED.authors,
@@ -1162,7 +1390,12 @@ def _record_params(source: str, source_id: str, item: dict, meta: dict, bibtex: 
             "; ".join(meta.get("authors") or []), meta.get("year"), meta.get("container"),
             key.group(1) if key else None, bibtex, Jsonb(meta), Jsonb(item),
             keys.get("language") if keys.get("language") is not None else record_language(meta),
-            keys.get("norm_title"), keys.get("first_author"), *flag_values(meta))
+            keys.get("norm_title"), keys.get("first_author"), *_with_doi(flag_values(meta), meta))
+
+
+def _with_doi(flags: tuple, meta: dict) -> tuple:
+    """flag_values + atıf sayısının ardından DOI (OpenCitations sayısıyla en büyüğü için; UPSERT_RECORD / UPDATE_DERIVED)."""
+    return (*flags[:6], meta.get("doi"), *flags[6:])
 
 
 def _source_id(source_id: str | None, item: dict) -> str:
@@ -1200,7 +1433,8 @@ UPDATE_DERIVED = """UPDATE records SET title = %s, authors = %s, container = %s,
                                  AND a.kind = 'lang' AND a.label IN ('filled', 'corrected', 'manual') LIMIT 1),
                               %s, language), norm_title = %s, first_author = %s,
           type_label = %s, retracted = %s, notice = %s, is_preprint = %s,
-          has_abstract = %s, cited_by = %s, design_label = %s, format_reliable = %s, design_reliable = %s
+          has_abstract = %s, cited_by = GREATEST(%s::int, (SELECT c.count FROM oc_citations c WHERE c.doi = lower(%s::text))),
+          design_label = %s, format_reliable = %s, design_reliable = %s
    WHERE id = %s"""
 
 
@@ -1210,19 +1444,59 @@ class Database:
         self._schema_ready = False
         self._pool: ConnectionPool | None = None
         self._lock = threading.Lock()
-        self._suggest_cache: tuple | None = None
+        self._suggest_mem: tuple | None = None
         # aynı ağır hesabı eşzamanlı istekler bir kez yapsın (açılışta önbellek boşken sayfalar ve yoklamalar aynı
         # sorguyu 4–5 kez birden çalıştırıyordu); kilidi alan hesaplar, diğerleri bekleyip önbellekten okur
         self._suggest_lock = threading.Lock()
         self._facets_lock = threading.Lock()
         self._merged_cache: tuple | None = None
+        self._merged_thread: threading.Thread | None = None
+        self._merged_lock = threading.Lock()
         self._grand_cache: tuple | None = None
         self._total_cache: dict[tuple, tuple] = {}
+        self._fts_cache: tuple | None = None   # (okunma zamanı, query_lang.FTS | None)
         self._lang_report_cache: tuple | None = None
 
     @property
     def configured(self) -> bool:
         return bool(self.url)
+
+    # 4.4.6 mükerrer önerilerinin önbelleği (imza, çiftler) bellekte ve app_state'te (SUGGEST_KEY): ilk hesap gerçek
+    # veride 30–70 sn (kayıt tablosu belleğe sığmıyor); yeniden başlatınca imza değişmediyse kalıcı kopyadan okunur.
+    # Önbelleği silen her yer (bağlama, çözme, ret, tarama, geri yükleme…) kalıcı kopyayı da siler.
+    SUGGEST_KEY = "dup_suggest_cache"
+
+    @property
+    def _suggest_cache(self) -> tuple | None:
+        return self._suggest_mem
+
+    @_suggest_cache.setter
+    def _suggest_cache(self, value) -> None:
+        self._suggest_mem = value
+        if value is None and self.url:
+            try:
+                with self.connect() as conn:
+                    conn.execute("DELETE FROM app_state WHERE key = %s", (self.SUGGEST_KEY,))
+            except Exception:   # veritabanı yoksa kalıcı kopya da yok
+                pass
+
+    @staticmethod
+    def _sig_text(sig: tuple) -> str:
+        return json.dumps(sig, default=str)
+
+    def _suggest_load(self, conn, sig: tuple) -> list[dict] | None:
+        row = conn.execute("SELECT value FROM app_state WHERE key = %s", (self.SUGGEST_KEY,)).fetchone()
+        if not row:
+            return None
+        try:
+            d = json.loads(row["value"])
+        except ValueError:
+            return None
+        if d.get("sig") != self._sig_text(sig):
+            return None
+        self._suggest_mem = (sig, d["pairs"])
+        self._suggest_hidden = d.get("hidden") or {}
+        return d["pairs"]
 
     def _get_pool(self) -> ConnectionPool:
         """Bağlantı havuzu (her istekte yeni bağlantı açmak yerine); ilk kullanımda şema kurulur."""
@@ -1505,7 +1779,7 @@ class Database:
         key = _KEY_RE.match(bibtex)
         return (meta.get("title"), "; ".join(meta.get("authors") or []), meta.get("container"),
                 meta.get("doi"), key.group(1) if key else None, bibtex, Jsonb(meta), keys.get("language"),
-                keys.get("norm_title"), keys.get("first_author"), *flag_values(meta), record_id)
+                keys.get("norm_title"), keys.get("first_author"), *_with_doi(flag_values(meta), meta), record_id)
 
     @staticmethod
     def _blocked(conn, work_a: int, work_b: int) -> bool:
@@ -1721,23 +1995,31 @@ class Database:
     # tablosunda (dup_scope) ek olarak trigram sayısıyla kesin eleme: similarity = ortak / (|A| + |B| − ortak) ≤
     # min(|A|, |B|) / max(|A|, |B|), yani trigram sayıları oranı eşiğin altındaysa benzerlik de altındadır (hiçbir
     # çift kaçmaz; pahalı similarity() çağrısı yapılmaz).
+    # 4.5.4 lsh: dar tablonun bant karmaları (dup_lsh.py) varsa büyük yazar bloklarında (ab > %(ab_max)s) yazar dalı
+    # yerine ortak bant (GIN dizini, &&); küçük bloklarda yazar dalı aynen
     @staticmethod
-    def _dup_sql(t: str, nt: bool) -> str:
+    def _dup_sql(t: str, nt: bool, lsh: bool = False) -> str:
         ntc = lambda a, b: f" AND {b}.nt >= {a}.nt * %(min)s AND {a}.nt >= {b}.nt * %(min)s" if nt else ""
+        extra = (", nt" if nt else "") + (", ab, bands" if lsh else "")
+        small = " AND x.ab <= %(ab_max)s" if lsh else ""
+        band = (f"""
+          UNION SELECT x.id, y.id FROM x JOIN {t} y ON x.ab > %(ab_max)s AND y.bands && x.bands
+             AND y.first_author = x.first_author AND y.year BETWEEN x.year - 1 AND x.year + 1
+             AND y.work_id <> x.work_id AND y.is_preprint = x.is_preprint{ntc('x', 'y')}""" if lsh else "")
         return f"""
-        WITH x AS (SELECT id, work_id, norm_title, first_author, year, is_preprint{', nt' if nt else ''} FROM {t}
+        WITH x AS (SELECT id, work_id, norm_title, first_author, year, is_preprint{extra} FROM {t}
                    WHERE id = ANY(%(ids)s) AND norm_title <> ''),
         c AS (
           SELECT x.id AS a, y.id AS b FROM x JOIN {t} y ON x.first_author <> '' AND y.first_author = x.first_author
              AND y.year BETWEEN x.year - 1 AND x.year + 1 AND y.work_id <> x.work_id
-             AND y.is_preprint = x.is_preprint{ntc('x', 'y')}
+             AND y.is_preprint = x.is_preprint{ntc('x', 'y')}{small}
           UNION SELECT x.id, y.id FROM x JOIN {t} y ON x.first_author <> '' AND x.year IS NULL
              AND y.first_author = x.first_author AND y.work_id <> x.work_id
           UNION SELECT x.id, y.id FROM x JOIN {t} y ON x.first_author <> '' AND y.year IS NULL
              AND y.first_author = x.first_author AND y.work_id <> x.work_id
           UNION SELECT x.id, y.id FROM x JOIN {t} y ON md5(y.norm_title) = md5(x.norm_title) AND y.work_id <> x.work_id
           UNION SELECT x.id, y.id FROM x JOIN {t} y ON length(x.norm_title) >= 40
-             AND left(y.norm_title, 40) = left(x.norm_title, 40) AND y.work_id <> x.work_id)
+             AND left(y.norm_title, 40) = left(x.norm_title, 40) AND y.work_id <> x.work_id{band})
         SELECT DISTINCT least(c.a, c.b) AS a, greatest(c.a, c.b) AS b,
                similarity(ra.norm_title, rb.norm_title) AS sim, length(ra.norm_title) AS len,
                (ra.year = rb.year) AS same_year, (ra.first_author <> '' AND ra.first_author = rb.first_author) AS same_author
@@ -1748,6 +2030,7 @@ class Database:
 
     DUP_SQL = _dup_sql.__func__("records", False)          # artımlı tarama: yeni kayıtlar tüm kütüphaneyle
     DUP_SCOPE_SQL = _dup_sql.__func__("dup_scope", True)   # tam / araştırma taraması: dar tarama tablosunda
+    DUP_SCOPE_LSH_SQL = _dup_sql.__func__("dup_scope", True, True)   # 4.5.4 büyük yazar bloğu varsa
     DUP_CHUNK = 2000    # parça başına kayıt
     # paralel bağlantı: Admin > Ayarlar > Performans, yoksa DUP_WORKERS ortam değişkeni, yoksa çekirdek − 2 (2…6)
     DUP_WORKERS = int(os.environ.get("DUP_WORKERS") or max(2, min(6, (os.cpu_count() or 4) - 2)))
@@ -1766,28 +2049,73 @@ class Database:
         if par not in (None, "") and str(par).isdigit():
             conn.execute(f"SET LOCAL max_parallel_workers_per_gather = {int(par)}")
 
-    def scan_duplicates_new(self, progress, cancelled) -> dict:
-        """Artımlı mükerrer tarama: son taramadan sonra eklenen kayıtlar tüm veritabanıyla karşılaştırılır (önceki
-        öneriler korunur). Son tarama zamanı güncellenir; hiç tam tarama yoksa tam tarama gerekir."""
+    @staticmethod
+    def _now_iso() -> str:
+        return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    def _scan_since(self, conn):
+        """Son mükerrer taramanın başladığı an (4.5.4 'since'; eski durumda taramanın bittiği an); tarama yoksa None."""
+        row = conn.execute("SELECT value, updated_at FROM app_state WHERE key = 'duplicates_scan'").fetchone()
+        if not row:
+            return None
+        try:
+            since = json.loads(row["value"]).get("since")
+        except (TypeError, ValueError):
+            since = None
+        return datetime.datetime.fromisoformat(since) if since else row["updated_at"]
+
+    INCREMENTAL_SCOPE_MIN = 5000   # 4.5.4 bundan çok kayıt artımlı taranacaksa dar tablo (+ LSH) üzerinden
+
+    def _scan_ids_scoped(self, progress, cancelled, state: dict, ids: list[int]) -> dict:
+        """Verilen kayıtları bütün kütüphaneyle dar tablo üzerinden karşılaştırır; bu kayıtların önerileri yenilenir."""
+        r = self._scan_dup_scope(progress, cancelled, state, "new", "true", {}, only=ids)
+        if r.get("cancelled"):
+            return r
+        key = r["key"]
         with self.connect() as conn:
-            row = conn.execute("SELECT updated_at FROM app_state WHERE key = 'duplicates_scan'").fetchone()
-            if not row:
+            candidates = conn.execute("SELECT count(*) AS n FROM dup_scan_rows WHERE scan_key = %s", (key,)).fetchone()["n"]
+            progress("Sonuçlar kaydediliyor", candidates, candidates)
+            conn.execute("DELETE FROM dup_pairs WHERE record_a = ANY(%s) OR record_b = ANY(%s)", (ids, ids))
+            pairs = conn.execute(self.DUP_ACCEPT_SQL, {"key": key, "short": SHORT_TITLE, "strong": SIMILARITY_STRONG}).rowcount
+            conn.execute("DELETE FROM dup_scan_rows WHERE scan_key = %s", (key,))
+        self._drop_dup_scope()
+        self._suggest_cache = None
+        return {"candidates": candidates, "pairs": pairs, "scoped": len(ids)}
+
+    def scan_duplicates_new(self, progress, cancelled, state: dict | None = None) -> dict:
+        """Artımlı mükerrer tarama: son taramadan sonra eklenen kayıtlar ve 4.5.4'ten karşılaştırılan alanı (başlık,
+        ilk yazar, yıl, ön baskı) sonradan değişen kayıtlar (dup_dirty) tüm veritabanıyla karşılaştırılır; bu kayıtların
+        eski önerileri yenilenir, diğerleri korunur. Hiç tam tarama yoksa tam tarama gerekir."""
+        state = {} if state is None else state
+        started = state.setdefault("started", self._now_iso())
+        with self.connect() as conn:
+            since = self._scan_since(conn)
+            if since is None:
                 return {"pairs": 0, "scoped": 0, "summary": "Henüz tam tarama yapılmadı: önce tam tarama gerekir."}
-            ids = [r["id"] for r in conn.execute(
-                "SELECT id FROM records WHERE created_at > %s AND norm_title <> '' ORDER BY id", (row["updated_at"],))]
+            new = {r["id"] for r in conn.execute(
+                "SELECT id FROM records WHERE created_at > %s AND norm_title <> ''", (since,))}
+            marks = conn.execute("SELECT d.record_id AS id, r.norm_title <> '' AS ok FROM dup_dirty d "
+                                 "JOIN records r ON r.id = d.record_id WHERE d.changed_at <= %s", (started,)).fetchall()
+            changed = {r["id"] for r in marks if r["ok"]} - new
+        ids = sorted(new | changed)
         if not ids:
             res = {"pairs": 0, "scoped": 0}
         else:
-            res = self.scan_duplicates(progress, cancelled, ids)
+            res = (self._scan_ids_scoped(progress, cancelled, state, ids) if len(ids) > self.INCREMENTAL_SCOPE_MIN
+                   else self.scan_duplicates(progress, cancelled, ids))
             if res.get("cancelled"):
                 return res
         with self.connect() as conn:
+            # yalnızca taranan işaretler: okunduktan sonra kaydedilen ya da yenilenen işaret sonraki taramaya kalır
+            conn.execute("DELETE FROM dup_dirty WHERE changed_at <= %s AND record_id = ANY(%s)",
+                         (started, [r["id"] for r in marks]))
             self.set_state_conn(conn, "duplicates_scan", json.dumps(
-                {"at": __import__("datetime").datetime.now().isoformat(timespec="seconds"), "incremental": True,
-                 "records": conn.execute("SELECT count(*) AS n FROM records").fetchone()["n"], "new_records": len(ids),
+                {"at": self._now_iso(), "since": started, "incremental": True, "records": self._grand_counts(conn)[1],
+                 "new_records": len(new), "changed_records": len(changed),
                  "pairs": conn.execute("SELECT count(*) AS n FROM dup_pairs").fetchone()["n"]}))
         self._suggest_cache = None
-        return {**res, "summary": f"Son taramadan sonra eklenen {len(ids)} kayıt tarandı."}
+        return {**res, "new_records": len(new), "changed_records": len(changed),
+                "summary": f"Son taramadan sonra eklenen {len(new)} ve bilgisi değişen {len(changed)} kayıt tarandı."}
 
     # 3.1.6 Dar tarama tablosu: taranacak kayıtların yalnızca karşılaştırmada kullanılan sütunları (geniş records
     # satırları ve JSONB meta okunmaz; tablo belleğe sığar) ve aday dizinleri. UNLOGGED (WAL yazılmaz; çökmede boşalır,
@@ -1799,27 +2127,70 @@ class Database:
         row = conn.execute("SELECT value FROM app_state WHERE key = 'dup_scope'").fetchone()
         return bool(row and row["value"] == key and conn.execute("SELECT EXISTS (SELECT 1 FROM dup_scope) AS e").fetchone()["e"])
 
-    def _build_dup_scope(self, conn, key: str, where: str, params: dict) -> None:
+    def _build_dup_scope(self, conn, key: str, where: str, params: dict, progress=None) -> None:
         self.apply_tuning(conn)
         conn.execute("DROP TABLE IF EXISTS dup_scope")
+        # ab: kaydın (ilk yazar, yıl) bloğunun büyüklüğü (4.5.4; büyük bloklarda yazar dalı yerine LSH)
         conn.execute(f"""CREATE UNLOGGED TABLE dup_scope AS
                          SELECT y.id, y.work_id, y.norm_title, y.first_author, y.year, y.is_preprint,
-                                cardinality(show_trgm(y.norm_title)) AS nt
+                                cardinality(show_trgm(y.norm_title)) AS nt,
+                                count(*) OVER (PARTITION BY y.first_author, y.year) AS ab, NULL::int8[] AS bands
                          FROM records y WHERE y.norm_title <> '' AND y.work_id IS NOT NULL AND {where}""", params)
         conn.execute("ALTER TABLE dup_scope ADD PRIMARY KEY (id)")
         conn.execute("CREATE INDEX ON dup_scope (first_author, year)")
         conn.execute("CREATE INDEX ON dup_scope (first_author) WHERE year IS NULL")
         conn.execute("CREATE INDEX ON dup_scope (md5(norm_title))")
         conn.execute("CREATE INDEX ON dup_scope (left(norm_title, 40))")
+        big = conn.execute("SELECT EXISTS (SELECT 1 FROM dup_scope WHERE first_author <> '' AND year IS NOT NULL AND ab > %s) AS b",
+                           (dup_lsh.BLOCK_MAX,)).fetchone()["b"]
+        if big:
+            self._lsh_bands(conn, progress)
         conn.execute("ANALYZE dup_scope")
         self.set_state_conn(conn, "dup_scope", key)
+
+    def _lsh_bands(self, conn, progress=None) -> None:
+        """4.5.4 dar tablodaki kayıtların LSH bant karmaları (dup_lsh): trigram karmaları PostgreSQL'den (hashtext),
+        MinHash numpy'da; bant karmaları geçici tablo üzerinden yazılır. BUCKET_MAX'tan kalabalık bantlar (aynı başlıklı
+        yüzlerce kayıt: md5 dalı zaten eşler) silinir. GIN dizini && aramasında kullanılır."""
+        # yalnızca büyük bloğu olan yazarların kayıtları (komşu yılın küçük bloğu da aday olabilir)
+        pool = """first_author IN (SELECT first_author FROM dup_scope WHERE first_author <> '' AND year IS NOT NULL
+                                   AND ab > %s)"""
+        total = conn.execute(f"SELECT count(*) AS n FROM dup_scope WHERE {pool}", (dup_lsh.BLOCK_MAX,)).fetchone()["n"]
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS lsh_tmp (id BIGINT, bands BIGINT[]) ON COMMIT DROP")
+        done = 0
+        with conn.cursor(name="lsh_read") as rd:
+            rd.itersize = 20_000
+            rd.execute(f"""SELECT id, ARRAY(SELECT hashtext(g) FROM unnest(show_trgm(norm_title)) g) AS h
+                           FROM dup_scope WHERE {pool}""", (dup_lsh.BLOCK_MAX,))
+            while True:
+                rows = rd.fetchmany(20_000)
+                if not rows:
+                    break
+                keep = [r for r in rows if r["h"]]
+                bnd = dup_lsh.bands(dup_lsh.signatures([r["h"] for r in keep]))
+                with conn.cursor() as wc, wc.copy("COPY lsh_tmp (id, bands) FROM STDIN") as cp:
+                    cp.set_types(["int8", "int8[]"])
+                    for r, b in zip(keep, bnd.tolist()):
+                        cp.write_row((r["id"], b))
+                done += len(rows)
+                if progress:
+                    progress("Tarama tablosu hazırlanıyor: başlık imzaları", done, total)
+        conn.execute("UPDATE dup_scope d SET bands = t.bands FROM lsh_tmp t WHERE d.id = t.id")
+        conn.execute("DROP TABLE lsh_tmp")
+        conn.execute("""CREATE TEMP TABLE lsh_big ON COMMIT DROP AS
+                        SELECT h FROM dup_scope, unnest(bands) h GROUP BY h HAVING count(*) > %s""", (dup_lsh.BUCKET_MAX,))
+        conn.execute("""UPDATE dup_scope SET bands = ARRAY(SELECT h FROM unnest(bands) h WHERE h NOT IN (SELECT h FROM lsh_big))
+                        WHERE bands && (SELECT coalesce(array_agg(h), '{}') FROM lsh_big)""")
+        conn.execute("DROP TABLE lsh_big")
+        conn.execute("CREATE INDEX dup_scope_bands_idx ON dup_scope USING gin (bands)")
 
     def _drop_dup_scope(self) -> None:
         with self.connect() as conn:
             conn.execute("DROP TABLE IF EXISTS dup_scope")
             conn.execute("DELETE FROM app_state WHERE key = 'dup_scope'")
 
-    def _scan_dup_scope(self, progress, cancelled, state: dict, prefix: str, where: str, params: dict) -> dict:
+    def _scan_dup_scope(self, progress, cancelled, state: dict, prefix: str, where: str, params: dict,
+                        only: list[int] | None = None) -> dict:
         """Kapsamdaki kayıtları dar tablo üzerinden parça parça, paralel ve kaldığı yerden sürdürülebilir tarar. Parça
         sonuçları dup_scan_rows'a (scan_key = state.key) yazılır, state.next_id sıradaki kayıt numarasıdır (görev durumu
         olarak kalıcı; bir parça iki kez taranırsa çakışma yok sayılır). Dönüş: {key, scoped} ya da {cancelled}."""
@@ -1834,9 +2205,14 @@ class Database:
         with self.connect() as conn:
             if not self._dup_scope_ready(conn, key):
                 progress("Tarama tablosu hazırlanıyor", 0, 0)
-                self._build_dup_scope(conn, key, where, params)
+                self._build_dup_scope(conn, key, where, params, progress)
         with self.connect() as conn:
             ids = [r["id"] for r in conn.execute("SELECT id FROM dup_scope ORDER BY id")]
+            lsh = bool(conn.execute("SELECT to_regclass('dup_scope_bands_idx') AS i").fetchone()["i"])
+        sql = self.DUP_SCOPE_LSH_SQL if lsh else self.DUP_SCOPE_SQL
+        if only is not None:   # artımlı: kapsam bütün kütüphane, taranan (x) yalnızca bu kayıtlar
+            keep = set(only)
+            ids = [i for i in ids if i in keep]
         done = bisect_left(ids, state["next_id"])
         rest = ids[done:]
         chunks = [rest[i:i + self.DUP_CHUNK] for i in range(0, len(rest), self.DUP_CHUNK)]
@@ -1846,7 +2222,7 @@ class Database:
                 return None
             with self.connect() as c:
                 self.apply_tuning(c)
-                return c.execute(self.DUP_SCOPE_SQL, {"ids": chunk, "min": SIMILARITY_MIN}).fetchall()
+                return c.execute(sql, {"ids": chunk, "min": SIMILARITY_MIN, "ab_max": dup_lsh.BLOCK_MAX}).fetchall()
 
         stage = "Benzer başlıklı kayıtlar aranıyor" + (" (kaldığı yerden)" if done else "")
         progress(stage, done, len(ids))
@@ -1891,6 +2267,7 @@ class Database:
         if "max_id" not in state:
             with self.connect() as conn:
                 state["max_id"] = conn.execute("SELECT coalesce(max(id), 0) AS m FROM records").fetchone()["m"]
+                state["started"] = self._now_iso()
         r = self._scan_dup_scope(progress, cancelled, state, "full", "y.id <= %(max_id)s", {"max_id": state["max_id"]})
         if r.get("cancelled"):
             return r
@@ -1901,9 +2278,11 @@ class Database:
             conn.execute("DELETE FROM dup_pairs")
             pairs = conn.execute(self.DUP_ACCEPT_SQL, {"key": key, "short": SHORT_TITLE, "strong": SIMILARITY_STRONG}).rowcount
             conn.execute("DELETE FROM dup_scan_rows WHERE scan_key = %s", (key,))
+            # tarama tablosu başlangıçtaki değerlerle kuruldu: ondan sonraki değişiklikler sonraki artımlı taramaya kalır
+            started = state.get("started") or self._now_iso()
+            conn.execute("DELETE FROM dup_dirty WHERE changed_at <= %s", (started,))
             self.set_state_conn(conn, "duplicates_scan", json.dumps(
-                {"at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
-                 "records": conn.execute("SELECT count(*) AS n FROM records").fetchone()["n"],
+                {"at": self._now_iso(), "since": started, "records": self._grand_counts(conn)[1],
                  "candidates": candidates, "pairs": pairs}))
         self._drop_dup_scope()
         self._suggest_cache = None
@@ -1942,6 +2321,7 @@ class Database:
         if research_id is not None:
             return self.scan_duplicates_research(research_id, progress, cancelled, {})
         scope = set(record_ids) if record_ids is not None else None
+        started = self._now_iso()
         with self.connect() as conn:
             ids = sorted(scope) if scope is not None else [
                 r["id"] for r in conn.execute("SELECT id FROM records WHERE norm_title <> '' ORDER BY id")]
@@ -1990,9 +2370,9 @@ class Database:
                 self._suggest_cache = None
                 return {"candidates": len(pairs), "pairs": len(keep), "scoped": len(scope)}
             self.set_state_conn(conn, "duplicates_scan", json.dumps(
-                {"at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
-                 "records": conn.execute("SELECT count(*) AS n FROM records").fetchone()["n"],
+                {"at": self._now_iso(), "since": started, "records": self._grand_counts(conn)[1],
                  "candidates": len(pairs), "pairs": len(keep)}))
+            conn.execute("DELETE FROM dup_dirty WHERE changed_at <= %s", (started,))
         self._suggest_cache = None
         return {"candidates": len(pairs), "pairs": len(keep)}
 
@@ -2027,7 +2407,13 @@ class Database:
         with self._suggest_lock:
             if self._suggest_cache and self._suggest_cache[0] == sig:
                 return self._suggest_cache[1]
-            return self._suggestion_pairs_compute(conn, sig)
+            hit = self._suggest_load(conn, sig)
+            if hit is not None:
+                return hit
+            out = self._suggestion_pairs_compute(conn, sig)
+            self.set_state_conn(conn, self.SUGGEST_KEY, json.dumps(
+                {"sig": self._sig_text(sig), "pairs": out, "hidden": self._suggest_hidden}))
+            return out
 
     @staticmethod
     def _suggest_sig(conn) -> tuple:
@@ -2037,13 +2423,15 @@ class Database:
         return tuple(r.values())
 
     def _suggestion_pairs_compute(self, conn, sig: tuple) -> list[dict]:
+        # 4.4.6: gerçek veride (2,6 milyon kayıt, 190 bin çift) ilk hesap ~135 sn sürüyordu. Pahalı alanlar (sayfa:
+        # meta JSONB'sinin bütünüyle açılması; yaygın başlık sayımı) yalnızca engellenmeyen, eser çifti başına en iyi ve
+        # kimliği çelişmeyen çiftler için alınır; yaygın başlık sorgusu md5(norm_title) dizinini kullanır
         rows = conn.execute(
             """SELECT p.record_a AS a, p.record_b AS b, a.work_id AS wa, b.work_id AS wb, p.similarity AS sim,
                       p.same_year, p.same_author, p.score,
                       a.norm_title AS ta, b.norm_title AS tb, a.year AS ya, b.year AS yb,
                       a.first_author AS fa, b.first_author AS fb, a.container AS ca, b.container AS cb,
-                      a.meta->>'pages' AS pa, b.meta->>'pages' AS pb, a.type_label AS xa, b.type_label AS xb,
-                      a.has_abstract AS aba, b.has_abstract AS abb
+                      a.type_label AS xa, b.type_label AS xb, a.has_abstract AS aba, b.has_abstract AS abb
                FROM dup_pairs p JOIN records a ON a.id = p.record_a JOIN records b ON b.id = p.record_b
                WHERE a.work_id <> b.work_id""").fetchall()
         blocked = {(r["x"], r["y"]) for r in conn.execute(
@@ -2057,11 +2445,14 @@ class Database:
                FROM relations rel JOIN records e ON e.id = rel.earlier_id JOIN records l ON l.id = rel.later_id
                WHERE rel.status <> 'dismissed' AND e.work_id <> l.work_id""")}
         best: dict[tuple, dict] = {}
+        # eşit puanda küçük kayıt numaraları (4.4.6): satır sırası paralel sorguda değişir; önce seçilen kayıt çifti
+        # (ve olasılık bandı) yenilemeden yenilemeye oynuyordu
+        rank = lambda r: (r["score"], -min(r["a"], r["b"]), -max(r["a"], r["b"]))
         for r in rows:
             wa, wb = min(r["wa"], r["wb"]), max(r["wa"], r["wb"])
             if (wa, wb) in blocked:
                 continue
-            if (wa, wb) not in best or r["score"] > best[(wa, wb)]["score"]:
+            if (wa, wb) not in best or rank(r) > rank(best[(wa, wb)]):
                 a, b = (r["a"], r["b"]) if r["wa"] == wa else (r["b"], r["a"])
                 best[(wa, wb)] = {**r, "work_a": wa, "work_b": wb, "record_a": a, "record_b": b}
         works = sorted({w for k in best for w in k})
@@ -2070,21 +2461,28 @@ class Database:
                 """SELECT r.work_id, ri.kind, ri.value FROM record_identifiers ri JOIN records r ON r.id = ri.record_id
                    WHERE ri.kind IN ('doi', 'pmid') AND r.work_id = ANY(%s)""", (works,)):
             ids.setdefault(r["work_id"], {}).setdefault(r["kind"], set()).add(r["value"].lower())
-        titles = sorted({t for p in best.values() for t in (p["ta"], p["tb"]) if t})
-        generic = {r["norm_title"] for r in conn.execute(
-            """SELECT norm_title FROM records WHERE norm_title = ANY(%s)
-               GROUP BY norm_title HAVING count(DISTINCT work_id) >= %s""", (titles, self.GENERIC_TITLE_WORKS))}
-
         def conflict(wa, wb):
             x, y = ids.get(wa, {}), ids.get(wb, {})
             return any(x.get(k) and y.get(k) and not (x[k] & y[k]) for k in ("doi", "pmid"))
-        same = lambda u, v: not u or not v or u.strip().lower() == v.strip().lower()
         hidden = {"identifier_conflict": 0, "generic_title": 0}
-        result = []
-        for (wa, wb), p in best.items():
-            if conflict(wa, wb):
+        kept = {}
+        for k, p in best.items():
+            if conflict(*k):
                 hidden["identifier_conflict"] += 1
-                continue
+            else:
+                kept[k] = p
+        titles = sorted({t for p in kept.values() for t in (p["ta"], p["tb"]) if t})
+        generic = {r["norm_title"] for r in conn.execute(
+            """SELECT norm_title FROM records WHERE md5(norm_title) IN (SELECT md5(t) FROM unnest(%s::text[]) t)
+               AND norm_title = ANY(%s) GROUP BY norm_title HAVING count(DISTINCT work_id) >= %s""",
+            (titles, titles, self.GENERIC_TITLE_WORKS))}
+        pages = {r["id"]: r["pages"] for r in conn.execute(
+            "SELECT id, meta->>'pages' AS pages FROM records WHERE id = ANY(%s)",
+            (sorted({x for p in kept.values() for x in (p["a"], p["b"])}),))}
+        same = lambda u, v: not u or not v or u.strip().lower() == v.strip().lower()
+        result = []
+        for (wa, wb), p in kept.items():
+            p["pa"], p["pb"] = pages.get(p["a"]), pages.get(p["b"])
             if (p["ta"] in generic or p["tb"] in generic) and not (p["same_year"] and p["same_author"]):
                 hidden["generic_title"] += 1
                 continue
@@ -2106,15 +2504,58 @@ class Database:
         self._suggest_hidden = hidden
         return result
 
+    MERGED_KEY = "cache:merged_count"
+    MERGED_SQL = "SELECT count(*) AS n FROM (SELECT work_id FROM records GROUP BY 1 HAVING count(*) > 1) x"
+    MERGED_SLOW_S = 2.0   # son hesap bundan uzun sürdüyse eski sayı hemen döner, yenisi arka planda
+
     def _merged_count(self, conn) -> int:
-        """Birden çok kaydı olan eser sayısı (1 milyon kayıtta 1–3 sn): kayıt / eser yazma sayaçlarıyla önbellekli."""
+        """Birden çok kaydı olan eser sayısı: kayıt / eser imzasıyla önbellekli (bellekte ve app_state'te). 4.4.15: gerçek
+        veride (2,6 milyon kayıt) soğuk hesap 25–76 sn sürüyordu ve Mükerrer kayıtlar özeti yeniden başlatmadan sonra
+        3,5 dk bekliyordu. Kalıcı kopya imzası tutuyorsa ondan okunur. Tutmuyorsa (kayıt eklendi / eser birleşti): son hesap
+        yavaşsa (MERGED_SLOW_S) eski sayı hemen döner, yenisi arka planda hesaplanır (merged_pending; arayüz bekleyip
+        yeniden sorar); hızlıysa (küçük veritabanı) beklenir, sayı her zaman kesin."""
         sig = self._records_sig(conn)
         if self._merged_cache and self._merged_cache[0] == sig:
             return self._merged_cache[1]
-        n = conn.execute("SELECT count(*) AS n FROM (SELECT work_id FROM records GROUP BY 1 HAVING count(*) > 1) x"
-                         ).fetchone()["n"]
+        row = conn.execute("SELECT value FROM app_state WHERE key = %s", (self.MERGED_KEY,)).fetchone()
+        try:
+            saved = json.loads(row["value"]) if row else None
+        except ValueError:
+            saved = None
+        if saved and saved.get("sig") == self._sig_text(sig):
+            self._merged_cache = (sig, saved["n"])
+            return saved["n"]
+        if saved and isinstance(saved.get("n"), int) and (saved.get("secs") or 0) >= self.MERGED_SLOW_S:
+            self._merged_refresh(sig)
+            return saved["n"]
+        return self._merged_compute(conn, sig)
+
+    def _merged_compute(self, conn, sig: tuple) -> int:
+        t0 = time.monotonic()
+        n = conn.execute(self.MERGED_SQL).fetchone()["n"]
         self._merged_cache = (sig, n)
+        self.set_state_conn(conn, self.MERGED_KEY, json.dumps({"sig": self._sig_text(sig), "n": n,
+                                                               "secs": round(time.monotonic() - t0, 2)}))
         return n
+
+    @property
+    def merged_pending(self) -> bool:
+        return self._merged_thread is not None and self._merged_thread.is_alive()
+
+    def _merged_refresh(self, sig: tuple) -> None:
+        """Birleşmiş eser sayısını arka planda yeniden hesaplar (aynı anda tek hesap)."""
+        with self._merged_lock:
+            if self.merged_pending:
+                return
+
+            def run():
+                try:
+                    with self.connect() as conn:
+                        self._merged_compute(conn, sig)
+                except Exception as e:   # sayı bir sonraki istekte yeniden denenir
+                    print(f"Birleşmiş eser sayısı hesaplanamadı: {e}", flush=True)
+            self._merged_thread = threading.Thread(target=run, daemon=True, name="merged-count")
+            self._merged_thread.start()
 
     def duplicate_counts(self) -> dict:
         with self.connect() as conn:
@@ -2124,11 +2565,15 @@ class Database:
             suggested = len(self._clusters(pairs))
             certain = len(self._clusters([p for p in pairs if p["certain"]]))
             hidden = dict(getattr(self, "_suggest_hidden", None) or {})
-            scan = conn.execute("SELECT value, updated_at FROM app_state WHERE key = 'duplicates_scan'").fetchone()
+            scan = conn.execute("SELECT value FROM app_state WHERE key = 'duplicates_scan'").fetchone()
+            at = self._scan_since(conn)
             since = conn.execute("SELECT count(*) AS n FROM records WHERE created_at > %s",
-                                 (scan["updated_at"],)).fetchone()["n"] if scan else None
-        return {"suggested": suggested, "certain": certain, "hidden": hidden, "merged": merged, "dismissed": dismissed,
-                "last_scan": json.loads(scan["value"]) if scan else None, "new_since_scan": since}
+                                 (at,)).fetchone()["n"] if at else None
+            changed = conn.execute("SELECT count(*) AS n FROM dup_dirty").fetchone()["n"] if at else None
+        return {"suggested": suggested, "certain": certain, "hidden": hidden, "merged": merged,
+                "merged_pending": self.merged_pending, "dismissed": dismissed,
+                "last_scan": json.loads(scan["value"]) if scan else None, "new_since_scan": since,
+                "changed_since_scan": changed}
 
     @staticmethod
     def _clusters(pairs: list[dict]) -> list[dict]:
@@ -2258,6 +2703,27 @@ class Database:
     # ======================================================================= #
     # Liste, filtreler, ayrıntı, dışa aktarma (eser başına tek satır)
     # ======================================================================= #
+    # 4.5.4 Kütüphane arama dizini (work_search bütün eserler için; api_search_index): app_state LIBRARY_INDEX =
+    # {"version", "at", ...}; sürüm güncelse özet / anahtar kelime terimleri dizinden aranır (query.FTS)
+    LIBRARY_INDEX = "library_search_index"
+    FTS_TTL = 10   # sn: durum her sorguda okunmasın
+    fts_version: str | None = None   # api_search_index verir (textsearch.VERSION + DERIVE_VERSION; db core'u bilmez)
+
+    def library_fts(self):
+        now = time.monotonic()
+        if self._fts_cache and now - self._fts_cache[0] < self.FTS_TTL:
+            return self._fts_cache[1]
+        val = None
+        try:
+            raw = self.get_state(self.LIBRARY_INDEX)
+            st = json.loads(raw) if raw else None
+            if st and self.fts_version and st.get("version") == self.fts_version and st.get("at"):
+                val = query_lang.FTS(since=datetime.datetime.fromisoformat(st["at"]))
+        except Exception:   # durum okunamazsa düz metin araması (eski davranış)
+            val = None
+        self._fts_cache = (now, val)
+        return val
+
     def _where(self, f: RecordFilter) -> tuple[str, list]:
         where, params = [], []
         if f.search_id:
@@ -2280,7 +2746,7 @@ class Database:
             where.append("r.work_id IN (SELECT fr.work_id FROM fulltexts ft "
                          "JOIN records fr ON fr.id = ft.record_id)")
         if f.q:  # sorgu dili: AND/OR/NOT, "ifade", alan:, * (query.py); QueryError yukarı iletilir
-            cond, qparams = query_lang.where(f.q, include_fulltext=f.fulltext_only)
+            cond, qparams = query_lang.where(f.q, include_fulltext=f.fulltext_only, fts=self.library_fts())
             if cond:
                 where.append(cond)
                 params += qparams
@@ -2323,13 +2789,18 @@ class Database:
             where.append("EXISTS (SELECT 1 FROM record_annotations a WHERE a.record_id = r.id AND a.kind = 'lang' "
                          "AND a.label = ANY(%s))")
             params.append(list(LANG_CHECKS[f.lang_check]))
+        if f.missing in MISSING_FILTERS:
+            where.append(MISSING_FILTERS[f.missing].format(w="r.work_id"))
         return (f"WHERE {' AND '.join(where)}" if where else ""), params
 
     @staticmethod
     def _order(sort: str, desc: bool) -> str:
+        """Boşlar sonda. 4.4.31: boş olamayan sütunda NULLS LAST yazılmaz (sonuç aynı): azalan sırada dizinin sırasıyla
+        (created_at DESC, id DESC) eşleşmediği için Eklenme sıralaması bütün tabloyu tarıyordu (ilk sayfa 2,5–16 sn)."""
         expr = SORTS.get(sort, SORTS["created"])
         d = "DESC" if desc else "ASC"
-        return f"ORDER BY {expr} {d} NULLS LAST, r.id {d}"
+        nulls = "" if sort in NOT_NULL_SORTS or sort not in SORTS else " NULLS LAST"
+        return f"ORDER BY {expr} {d}{nulls}, r.id {d}"
 
     def _representatives(self, f: RecordFilter) -> tuple[str, list]:
         """Filtreye uyan kayıtlardan her eser için bir temsilci (en küçük kimlikli). Anti-join: kaydın eserinde filtreye
@@ -2343,6 +2814,15 @@ class Database:
                 + (f" AND ({ycond})" if cond else "") + ")")
         return (f"SELECT r.* FROM records r WHERE {f'({cond}) AND ' if cond else ''}{anti}",
                 params + params if cond else [])
+
+    @staticmethod
+    def writes_sig(conn, tables) -> tuple:
+        """4.4.30 tabloların kaydedilmiş yazma izi (table_writes): tablo başına (sayı, en küçük, en büyük numara). Kesin;
+        yazma yokken hep aynı, kaydedilmiş her yazmada değişir (birkaç ms; dizinden)."""
+        rows = {r["tbl"]: (r["n"], r["lo"], r["hi"]) for r in conn.execute(
+            """SELECT tbl, count(*) AS n, min(id) AS lo, max(id) AS hi FROM table_writes WHERE tbl = ANY(%s)
+               GROUP BY tbl""", (list(tables),))}
+        return tuple((t, *rows.get(t, (0, 0, 0))) for t in sorted(tables))
 
     @staticmethod
     def _records_sig(conn) -> tuple:
@@ -2366,29 +2846,17 @@ class Database:
 
     # filtrelerin baktığı ve kesin bileşeni olmayan tablolar (diğerleri aşağıda kesin değerle izlenir). records da
     # burada: süzgeçler kayıt içeriğine (yıl, tür, dil, özet…) bakar ve metadata tamamlama bunları günceller
-    TOTAL_TABLES = ("records", "record_edits", "search_records", "research_records", "research_decisions",
-                    "research_collection_records")
+    # filtrelerin baktığı tablolar (araştırma havuzu research_pool kararlar, araştırma kayıtları ve kayıtların eseri
+    # değişince tetikleyicilerle değişir; hepsi izleniyor). 4.4.31: imza yalnızca yazma izi; eskiden ek olarak büyük
+    # tabloları sayan kesin değerler (2 milyon kararda count(*)) her liste isteğinde ~1 sn sürüyordu
+    TOTAL_TABLES = ("records", "works", "record_edits", "record_annotations", "relations", "fulltexts", "type_overrides",
+                    "search_records", "research_records", "research_decisions", "research_collection_records")
     TOTAL_CACHE_SIZE = 32
 
     def _filtered_total(self, conn, clause: str, params: list) -> int:
         """Filtreye uyan eser sayısı. Sayfa değiştirirken aynı filtre yeniden sayılmasın diye (büyük çalışmada / dil
-        süzgecinde 1,5–3 sn) filtre başına önbellekli; imza kayıt / eser ve filtrelerin baktığı tabloların yazma
-        sayaçları ile kesin küçük değerler (çalışma satırı, son düzeltme)."""
-        stat = tuple(r["ch"] for r in conn.execute(
-            """SELECT n_tup_ins + n_tup_upd + n_tup_del AS ch FROM pg_stat_user_tables
-               WHERE relname = ANY(%s) ORDER BY relname""", (list(self.TOTAL_TABLES),)))
-        exact = conn.execute("""SELECT (SELECT count(*) FROM research_records) AS rr,
-                                       (SELECT max(added_at) FROM research_records) AS ra,
-                                       (SELECT count(*) FROM research_decisions) AS rd,
-                                       (SELECT count(*) FROM research_collection_records) AS rc,
-                                       (SELECT max(added_at) FROM research_collection_records) AS rca,
-                                       (SELECT max(decided_at) FROM research_decisions) AS rdt,
-                                       (SELECT max(edited_at) FROM record_edits) AS e,
-                                       (SELECT max(created_at) FROM record_annotations) AS a,
-                                       (SELECT count(*) FROM relations) AS rn, (SELECT max(updated_at) FROM relations) AS ru,
-                                       (SELECT count(*) FROM fulltexts) AS f, (SELECT count(*) FROM type_overrides) AS o,
-                                       (SELECT count(*) FROM record_annotations WHERE kind = 'lang_excluded') AS lx""").fetchone()
-        sig = self._records_sig(conn) + stat + tuple(exact.values())
+        süzgecinde 1,5–3 sn) filtre başına önbellekli; imza filtrelerin baktığı tabloların yazma izi (writes_sig)."""
+        sig = self.writes_sig(conn, self.TOTAL_TABLES)
         key = (clause, repr(params))
         hit = self._total_cache.get(key)
         if hit and hit[0] == sig:
@@ -2399,6 +2867,21 @@ class Database:
         self._total_cache[key] = (sig, n)
         return n
 
+    # 4.5.4 metin sorgusunda sayfa: eşleşen kayıtlar önce ayrılır (dizinle), eser başına temsilci (en küçük kimlik) ve
+    # sıralama onların üzerinde. Sıralama dizini boyunca yürüyüp her satırda koşulu denetleyen plan, eşleşmeler
+    # sıralamanın başında seyrekse (yeni eklenenlerde "sepsis" az) yüz binlerce satır okuyordu (2,6 milyon kayıtta
+    # 15–100 sn; bununla 2–10 sn). Eşleşme çok genişse (ör. tek harf) eski plan erken durduğu için daha hızlı.
+    MATCH_FIRST_MAX = 600_000
+
+    def _page_match_first(self, conn, clause: str, params: list, sort: str, desc: bool, limit: int, offset: int) -> list:
+        expr = SORTS.get(sort, SORTS["created"])
+        d = "DESC" if desc else "ASC"
+        nulls = "" if sort in NOT_NULL_SORTS or sort not in SORTS else " NULLS LAST"
+        return [r["id"] for r in conn.execute(
+            f"""WITH m AS MATERIALIZED (SELECT r.id, r.work_id, {expr} AS k FROM records r {clause}),
+                     rep AS (SELECT DISTINCT ON (work_id) id, k FROM m ORDER BY work_id, id)
+                SELECT id FROM rep ORDER BY k {d}{nulls}, id {d} LIMIT %s OFFSET %s""", params + [limit, offset])]
+
     def list_records(self, f: RecordFilter, sort: str, desc: bool,
                      limit: int, offset: int) -> dict:
         clause, params = self._where(f)
@@ -2406,15 +2889,18 @@ class Database:
         with self.connect() as conn:
             grand, grand_records = self._grand_counts(conn)
             total = self._filtered_total(conn, clause, params) if clause else grand
-            page_ids = [r["id"] for r in conn.execute(
-                f"SELECT r.id FROM ({reps}) r {self._order(sort, desc)} LIMIT %s OFFSET %s",
-                rparams + [limit, offset])]
+            if f.q and total <= self.MATCH_FIRST_MAX:
+                page_ids = self._page_match_first(conn, clause, params, sort, desc, limit, offset)
+            else:
+                page_ids = [r["id"] for r in conn.execute(
+                    f"SELECT r.id FROM ({reps}) r {self._order(sort, desc)} LIMIT %s OFFSET %s",
+                    rparams + [limit, offset])]
             items = conn.execute(
                 f"""SELECT r.id, r.source, r.title, r.authors, r.year, r.container,
                            r.entry_type, r.doi, r.language, r.created_at, r.work_id,
                            {TYPE_EXPR} AS type_label, r.design_label, r.design_reliable,
                            r.meta->>'publisher' AS publisher,
-                           (r.meta->>'cited_by')::int AS cited_by,
+                           {CITED_BY.format(r="r")} AS cited_by,
                            w.n AS work_size, w.sources AS work_sources,
                            EXISTS (SELECT 1 FROM fulltexts ft JOIN records fr ON fr.id = ft.record_id
                                     WHERE fr.work_id = r.work_id) AS has_fulltext
@@ -2458,12 +2944,18 @@ class Database:
         İki tarafı aynı esere bağlanmış ilişkiler yok sayılır."""
         if not work_ids:
             return {}
+        # 4.4.31: sayfadaki eserlerin kayıtlarından başlar (dizinle); eskiden bütün doğrulanmış ilişkiler kayıtlarla
+        # birleştirilip sonra süzülüyordu (sayfa başına 0,3–2 sn)
         rows = conn.execute(
-            """WITH rel AS (
+            """WITH ids AS (SELECT id FROM records WHERE work_id = ANY(%(w)s)),
+               rr AS (SELECT r.* FROM relations r WHERE r.id IN (
+                        SELECT id FROM relations WHERE earlier_id IN (SELECT id FROM ids)
+                        UNION SELECT id FROM relations WHERE later_id IN (SELECT id FROM ids))),
+               rel AS (
                  SELECT r.kind,
                         CASE WHEN r.kind IN ('preprint', 'version') THEN l.work_id ELSE e.work_id END AS parent,
                         CASE WHEN r.kind IN ('preprint', 'version') THEN e.work_id ELSE l.work_id END AS child
-                 FROM relations r JOIN records e ON e.id = r.earlier_id JOIN records l ON l.id = r.later_id
+                 FROM rr r JOIN records e ON e.id = r.earlier_id JOIN records l ON l.id = r.later_id
                  WHERE r.status = 'confirmed' AND e.work_id <> l.work_id)
                SELECT DISTINCT ON (rel.parent, rel.child) rel.kind, rel.parent, rel.child
                FROM rel WHERE rel.parent = ANY(%(w)s) OR rel.child = ANY(%(w)s)
@@ -2589,16 +3081,31 @@ class Database:
         with self.connect() as conn:
             return self.upsert_relation(conn, kind, earlier, later, None, "confirmed", "manual")
 
+    REL_SUMMARY_KEY = "cache:relation_summary"
+
     def relation_summary(self) -> dict:
+        """İlişki sayıları ve geri çekilmiş eser sayısı. 4.4.15: kesin imzayla (ilişki sayısı ve son güncelleme, kaynağın
+        geri çekilmiş işaretli kayıtları, kayıt / eser imzası) app_state'te önbellekli: soğuk hesap gerçek veride ~7 sn."""
         with self.connect() as conn:
-            rows = conn.execute("SELECT status, count(*) AS n FROM relations rel WHERE "
-                                + REL_DIFFERENT_WORKS.format(r="rel") + " GROUP BY 1").fetchall()
-            retracted = conn.execute(
-                f"SELECT count(DISTINCT work_id) AS n FROM ({RELATION_SETS['retracted']}) s").fetchone()["n"]
-        out = {r["status"]: r["n"] for r in rows}
-        return {"confirmed": out.get("confirmed", 0), "suggested": out.get("suggested", 0),
-                "dismissed": out.get("dismissed", 0), "retracted": retracted,
-                "last_scan": json.loads(self.get_state("relations_scan") or "null")}
+            x = conn.execute("""SELECT (SELECT count(*) FROM relations) AS n, (SELECT max(updated_at) FROM relations) AS u,
+                                       (SELECT count(*) FROM records WHERE retracted) AS r""").fetchone()
+            sig = self._sig_text((x["n"], x["u"], x["r"], *self._records_sig(conn)))
+            row = conn.execute("SELECT value FROM app_state WHERE key = %s", (self.REL_SUMMARY_KEY,)).fetchone()
+            try:
+                saved = json.loads(row["value"]) if row else None
+            except ValueError:
+                saved = None
+            if saved and saved.get("sig") == sig:
+                counts = saved["counts"]
+            else:
+                rows = conn.execute("SELECT status, count(*) AS n FROM relations rel WHERE "
+                                    + REL_DIFFERENT_WORKS.format(r="rel") + " GROUP BY 1").fetchall()
+                out = {r["status"]: r["n"] for r in rows}
+                counts = {"confirmed": out.get("confirmed", 0), "suggested": out.get("suggested", 0),
+                          "dismissed": out.get("dismissed", 0), "retracted": conn.execute(
+                              f"SELECT count(DISTINCT work_id) AS n FROM ({RELATION_SETS['retracted']}) s").fetchone()["n"]}
+                self.set_state_conn(conn, self.REL_SUMMARY_KEY, json.dumps({"sig": sig, "counts": counts}))
+        return {**counts, "last_scan": json.loads(self.get_state("relations_scan") or "null")}
 
     @staticmethod
     def _relation_group_list(conn, status: str, q: str | None) -> list[dict]:
@@ -2874,6 +3381,30 @@ class Database:
                    FROM records r LEFT JOIN record_identifiers ri ON ri.record_id = r.id
                    WHERE r.work_id = ANY(%s) GROUP BY r.work_id ORDER BY r.work_id""", (list(work_ids),)).fetchall()
 
+    def set_oc_counts(self, rows: list[tuple[str, int | None]]) -> int:
+        """4.4.13 OpenCitations Index sayıları (doi, sayı): tabloya yazılır, o DOI'yi taşıyan kayıtların atıf sayısı
+        kaynağın bildirdiği sayı ile bunun en büyüğü olur. Dönüş: atıf sayısı değişen kayıt."""
+        rows = [(str(d).lower(), c) for d, c in rows if d]
+        if not rows:
+            return 0
+        with self.connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany("""INSERT INTO oc_citations (doi, count) VALUES (%s, %s) ON CONFLICT (doi)
+                                   DO UPDATE SET count = EXCLUDED.count, fetched_at = now()""", rows)
+            return conn.execute(
+                f"""UPDATE records r SET cited_by = GREATEST({META_CITED}, c.count)
+                    FROM record_identifiers ri JOIN oc_citations c ON c.doi = ri.value
+                    WHERE ri.record_id = r.id AND ri.kind = 'doi' AND c.doi = ANY(%s)
+                      AND r.cited_by IS DISTINCT FROM GREATEST({META_CITED}, c.count)""",
+                ([d for d, _ in rows],)).rowcount
+
+    def work_oc_citations(self, conn, work_id: int) -> list[dict]:
+        """Eserin DOI'lerinin OpenCitations Index sayıları (kayıt ayrıntısı)."""
+        return conn.execute("""SELECT DISTINCT c.doi, c.count, c.fetched_at FROM oc_citations c
+                               JOIN record_identifiers ri ON ri.kind = 'doi' AND ri.value = c.doi
+                               JOIN records x ON x.id = ri.record_id WHERE x.work_id = %s ORDER BY c.doi""",
+                            (work_id,)).fetchall()
+
     def mark_checked(self, step: str, work_ids) -> None:
         """Eserlerin bu adımda denendiğini yazar (bulunsun bulunmasın; bekleme süresi buradan başlar)."""
         ids = sorted(set(work_ids))
@@ -3043,17 +3574,16 @@ class Database:
 
     def lang_report(self) -> dict:
         """Rapor (1 milyon dil sonucunda ~2,5 sn): dil sonuçlarının toplamları önbellekli. İmza dil sonuçları (son yazılan,
-        elle seçimler, yazma sayacı) ve eser sayısı (birleşme eser bazlı sayıları değiştirir); yeni gelen kayıtların
+        elle seçimler, yazma izi) ve eser sayısı (birleşme eser bazlı sayıları değiştirir); yeni gelen kayıtların
         henüz dil sonucu yoktur, yalnızca toplam ve bekleyen sayısını değiştirir (her istekte ayrıca)."""
         with self.connect() as conn:
-            stat = conn.execute("""SELECT n_tup_ins + n_tup_upd + n_tup_del AS ch FROM pg_stat_user_tables
-                                   WHERE relname = 'record_annotations'""").fetchone()
+            stat = self.writes_sig(conn, ["record_annotations"])
             # kesin: dil sonuçları her yazılışta yeniden eklenir (created_at); elle seçim de (dizinli, birkaç ms)
             exact = conn.execute("""SELECT (SELECT max(created_at) FROM record_annotations) AS m,
                                            (SELECT count(*) FROM record_annotations WHERE kind = 'lang'
                                               AND label = 'manual') AS n,
                                            (SELECT count(*) FROM works) AS w""").fetchone()
-            sig = (stat["ch"] if stat else None, exact["m"], exact["n"], exact["w"])
+            sig = (stat, exact["m"], exact["n"], exact["w"])
             if not (self._lang_report_cache and self._lang_report_cache[0] == sig):
                 self._lang_report_cache = (sig, self._lang_report(conn))
             out = dict(self._lang_report_cache[1])
@@ -3153,6 +3683,14 @@ class Database:
             "SELECT work_id FROM research_pool WHERE project_id = %s AND state = 'in' AND work_id = ANY(%s)",
             (research_id, sorted(among)))}
 
+    def dup_suspect_works(self, conn, research_id: int | None = None) -> set[int]:
+        """4.4.14 veri kalitesi: karar bekleyen mükerrer önerilerindeki eserler (araştırmada: iki eseri de havuzda olanlar)."""
+        pairs = self._suggestion_pairs(conn)
+        if research_id is not None:
+            works = self.research_works(conn, research_id, self._pair_works(pairs))
+            pairs = [p for p in pairs if p["work_a"] in works and p["work_b"] in works]
+        return self._pair_works(pairs)
+
     def research_duplicates(self, research_id: int) -> dict:
         """Araştırmadaki olası mükerrerler: iki eseri de araştırmada olan öneriler (grup sayısı; kesinler ayrıca)."""
         with self.connect() as conn:
@@ -3226,23 +3764,15 @@ class Database:
         return n
 
     # Filtre sayımları tüm veritabanı üzerindedir (filtreden bağımsız) ve 1 milyona yakın kayıtta 8–11 sn sürüyordu:
-    # sonuç, ilgili tabloların değişiklik sayaçlarıyla (pg_stat_user_tables) imzalanıp bellekte tutulur; veri
+    # sonuç, ilgili tabloların yazma iziyle (writes_sig; 4.4.30'a kadar pg_stat sayaçları) imzalanıp bellekte tutulur; veri
     # değişmedikçe yanıt anında döner. İlk hesaplama sorguları paralel bağlantılarla çalıştırır.
-    FACET_TABLES = ("records", "works", "record_edits", "relations", "fulltexts", "type_overrides")
+    FACET_TABLES = ("records", "works", "record_edits", "record_annotations", "relations", "fulltexts", "type_overrides",
+                    "record_identifiers", "searches", "search_records")
 
     def _facets_sig(self, conn) -> tuple:
-        # Sayaçlar (pg_stat) tüm yazmaları kapsar ama ~1 sn gecikebilir; küçük tabloların kesin değerleri (etiket,
-        # ilişki, tam metin, tür eşlemesi) ve son kayıt numarası bu gecikmeyi kapatır (toplam birkaç ms)
-        rows = conn.execute(
-            """SELECT relname, n_tup_ins + n_tup_upd + n_tup_del AS ch, n_live_tup FROM pg_stat_user_tables
-               WHERE relname = ANY(%s) ORDER BY relname""", (list(self.FACET_TABLES),)).fetchall()
-        exact = conn.execute(
-            """SELECT (SELECT max(id) FROM records) AS r, (SELECT count(*) FROM record_edits) AS e,
-                      (SELECT max(edited_at) FROM record_edits) AS et, (SELECT count(*) FROM relations) AS l,
-                      (SELECT max(updated_at) FROM relations) AS lt, (SELECT count(*) FROM fulltexts) AS f,
-                      (SELECT count(*) FROM type_overrides) AS o,
-                      (SELECT count(*) FROM record_annotations WHERE kind = 'lang_excluded') AS lx""").fetchone()
-        return tuple((r["relname"], r["ch"], r["n_live_tup"]) for r in rows) + tuple(exact.values())
+        # 4.4.31 yazma izi tüm kaydedilmiş yazmaları kapsar (dil dışlamaları record_annotations'ta); ek kesin sayımlar
+        # gereksizleşti
+        return self.writes_sig(conn, self.FACET_TABLES)
 
     def record_sources(self) -> list[str]:
         """Kayıtları olan kaynaklar (Kütüphane'nin kaynak filtresi). UNIQUE (source, source_id) dizininde gevşek
@@ -3327,6 +3857,7 @@ class Database:
             rec["relations"] = self.work_relations(conn, rec["work_id"])
             rec["annotations"] = self.work_annotations(conn, rec["work_id"])  # ORCID, ROR, eklenen kimlikler
             rec["rel"] = self.relation_flags(conn, [rec["work_id"]]).get(rec["work_id"], {})
+            rec["oc_citations"] = self.work_oc_citations(conn, rec["work_id"])
         rec["work"] = {"id": rec["work_id"], "members": members,
                        "shared": self._shared_ids(members), "manual": bool(manual and manual["manual"])}
         rec["member_metas"] = [metas[m["id"]] for m in members if m["id"] != record_id]
@@ -3816,6 +4347,11 @@ class Database:
         names = [t for t in (tables or self.MAINTAIN_TABLES)]
         t0 = _time.monotonic()
         with psycopg.connect(self.url, autocommit=True, connect_timeout=5) as conn:
+            # 4.4.29 yazma izinin eskileri: tablo başına son satır kalır (imza en küçük numarayla değişir, tekrar etmez)
+            if set(names) & set(WRITE_TRACKED):
+                conn.execute("""DELETE FROM table_writes w WHERE w.tbl = ANY(%s)
+                                AND w.id < (SELECT max(x.id) FROM table_writes x WHERE x.tbl = w.tbl)""", (names,))
+                names = [*names, "table_writes"] if "table_writes" not in names else names
             for i, t in enumerate(names):
                 if progress:
                     progress(f"{t} tablosu", i, len(names))

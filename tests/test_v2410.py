@@ -55,10 +55,10 @@ def test_relations_step_excludes_retracted(client, db, fake):
     assert pv["reasons"] == {"retracted": 1}
     pass_filter(client, pid, {"retracted": False})
     complete_topic(client, pid, "sepsis OR machine", skip_rest=False)
-    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints", "citations"]})
     client.post(f"/api/research/{pid}/prep/run", json={"step": "relations"})
-    end = time.time() + 60
-    while time.time() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
+    end = time.monotonic() + 60
+    while time.monotonic() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
         time.sleep(0.3)
     r = _put(client, pid, "relations", {}).json()
     res = {s["key"]: s for s in r["steps"]}["relations"]["data"]["results"]["relations"]

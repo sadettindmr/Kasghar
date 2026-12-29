@@ -172,7 +172,7 @@ def _research(client, db, fake):
     put_filter(client, pid)
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)
-    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints", "citations"]})
     _put(client, pid, "relations", {"skipped": ["relations"]})
     client.post(f"/api/research/{pid}/prep/lang")
     wait_for(lambda: not client.get(f"/api/research/{pid}/prep").json()["task"])
@@ -311,7 +311,7 @@ def test_prisma_lines_without_ai_suffix():
 
 
 def test_static_ui(client):
-    js = client.get("/language.js").text
+    js = client.get("/language.js").text + client.get("/lang-decide.js").text   # 4.4.10 ortak bileşen
     assert "/api/languages/compare" in js and "/api/languages/filter/parse" in js and "aiCheckNote()" in js and "model beyanı" in js
     assert "/api/languages/list" not in js and "/api/languages/set" not in js
     aj = client.get("/ai-judge.js").text

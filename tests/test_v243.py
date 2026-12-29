@@ -81,8 +81,8 @@ def test_work_year_and_language():
 
 
 def _wait_task(client, pid):
-    end = time.time() + 60
-    while time.time() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
+    end = time.monotonic() + 60
+    while time.monotonic() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
         time.sleep(0.3)
 
 

@@ -128,10 +128,10 @@ def test_research_duplicates_use_library_scan_when_available(client, db, fake):
     # 4.3.1: k.'nın tam zenginleştirmesi atlanır (sahte kaynağın eklediği kayıt DOI'leri çelişen çift yapar)
     for step, subs in (("dedup", ["duplicates", "preprints"]), ("relations", ["relations"])):
         if step == "relations":
-            assert _put(client, pid, "dedup", {"skipped": ["enrich_full"]}).status_code == 200
+            assert _put(client, pid, "dedup", {"skipped": ["enrich_full", "citations"]}).status_code == 200
         client.post(f"/api/research/{pid}/prep/run", json={"subs": subs})
-        end = time.time() + 60
-        while time.time() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
+        end = time.monotonic() + 60
+        while time.monotonic() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
             time.sleep(0.3)
     with db.connect() as conn:
         ev = {r["data"]["sub"]: r["data"] for r in conn.execute(

@@ -20,13 +20,13 @@ Then open **http://localhost:8787**. Images are provided for `linux/amd64` and `
 | Task | Command |
 |---|---|
 | Stop / start | `docker stop kasghar` / `docker start kasghar` |
-| Update | Back up first (Admin > Backup), then `docker pull ghcr.io/sadettindmr/kasghar:latest`, `docker rm -f kasghar`, and run the install command again |
+| Update | Back up first (Admin > Data > Backup / restore), then `docker pull ghcr.io/sadettindmr/kasghar:latest`, `docker rm -f kasghar`, and run the install command again |
 | Use another port | Replace `8787` in the command |
 | Save files to a folder | Add `-v ~/Kasghar:/exports -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST=~/Kasghar` |
 | Use local AI models (Ollama) on Linux | Add `--add-host=host.docker.internal:host-gateway` |
 | Save files to a folder on Windows (PowerShell) | Add `-v "$env:USERPROFILE\Kasghar:/exports" -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST="$env:USERPROFILE\Kasghar"` |
 
-Your data stays in the `kasghar-data` Docker volume. `docker volume rm kasghar-data` deletes it permanently. There is no login: keep `127.0.0.1` in the port option so that only your computer can reach the application.
+Your data stays in the `kasghar-data` Docker volume. `docker volume rm kasghar-data` deletes it permanently. There are no user accounts: keep `127.0.0.1` in the port option so that only your computer can reach the application. The application also checks this itself: requests that use another host name (e.g. from your local network) are refused, and so are writing requests sent by other websites. An optional access password can be set in Admin > Settings > Access and security. To open the application under another name, start the container with `-e KASGHAR_ALLOWED_HOSTS=name1,name2` and set a password. Forgot the password: start the container once with `-e KASGHAR_RESET_PASSWORD=1`.
 
 ### Source code
 
@@ -64,12 +64,12 @@ Ardından **http://localhost:8787** adresini açın. Windows, macOS (Apple silic
 | İşlem | Komut |
 |---|---|
 | Durdur / başlat | `docker stop kasghar` / `docker start kasghar` |
-| Güncelle | Önce yedek alın (Admin > Yedekleme); sonra `docker pull ghcr.io/sadettindmr/kasghar:latest`, `docker rm -f kasghar` ve yeniden kurulum komutu |
+| Güncelle | Önce yedek alın (Admin > Veri > Yedekle / geri yükle); sonra `docker pull ghcr.io/sadettindmr/kasghar:latest`, `docker rm -f kasghar` ve yeniden kurulum komutu |
 | Başka port | Komuttaki `8787`'yi değiştirin |
 | Dosyaları klasöre kaydet | `-v ~/Kasghar:/exports -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST=~/Kasghar` ekleyin |
 | Windows'ta dosyaları klasöre kaydet (PowerShell) | `-v "$env:USERPROFILE\Kasghar:/exports" -e EXPORT_DIR_CONTAINER=/exports -e EXPORT_DIR_HOST="$env:USERPROFILE\Kasghar"` ekleyin |
 
-Veriler `kasghar-data` adlı Docker volume'ündedir; `docker volume rm kasghar-data` kalıcı olarak siler. Giriş (parola) yoktur: yalnızca kendi bilgisayarınızdan erişilsin diye `127.0.0.1`'i değiştirmeyin.
+Veriler `kasghar-data` adlı Docker volume'ündedir; `docker volume rm kasghar-data` kalıcı olarak siler. Kullanıcı hesabı yoktur: yalnızca kendi bilgisayarınızdan erişilsin diye `127.0.0.1`'i değiştirmeyin. Uygulama bunu kendisi de denetler: başka bir adla (ör. yerel ağdan) gelen istekler ve başka web sitelerinin gönderdiği yazan istekler reddedilir. İsteğe bağlı erişim parolası Admin > Ayarlar > Erişim ve güvenlik'ten ayarlanır. Uygulamayı başka bir adla açmak için kapsayıcıyı `-e KASGHAR_ALLOWED_HOSTS=ad1,ad2` ile başlatın ve parola ayarlayın. Parolayı unuttuysanız kapsayıcıyı bir kez `-e KASGHAR_RESET_PASSWORD=1` ile başlatın.
 
 ### Kaynak kod
 

@@ -6,6 +6,7 @@ Gruplar:
 - Birim testleri: metin temizleme, başlık biçimi, dosya adları, sorgu dili, içe aktarma biçimleri,
   dışa aktarma gidiş-dönüş (yalnızca bellek), kaynakça
 - Arayüz ve API: sayfaların ve temel uç noktaların yanıt vermesi (yerel istekler)
+- Güvenlik (4.5.3): yabancı adla gelen istek ve başka siteden yazan istek reddediliyor mu, güvenlik başlıkları, parola
 - Kaynak bağlantıları (isteğe bağlı): her kaynağın bağlantı testi (ağ isteği gönderir)
 """
 
@@ -16,6 +17,7 @@ import os
 import stat
 import time
 import traceback
+import urllib.error
 import urllib.request
 
 
@@ -253,8 +255,12 @@ def run(db, fulltext_store, settings_path, export_dir, network: bool = False, ba
 
     # --- Arayüz ve API ---
     G = "Arayüz ve API"
+    import security
+
     def get(path):
-        with urllib.request.urlopen(base_url + path, timeout=30) as r:
+        # iç belirteç: erişim parolası ayarlıysa da uygulamanın kendi istekleri geçer (belirteç süreçten çıkmaz)
+        req = urllib.request.Request(base_url + path, headers={security.INTERNAL_HEADER: security.INTERNAL_TOKEN})
+        with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, r.read()
     for path in ["/", "/api/multi/sources", "/api/multi/runs", "/help", "/help/kilavuz.md", "/duplicates", "/relations", "/language", "/citations", "/analysis", "/logs", "/admin", "/api/about", "/api/sources",
                  "/api/analysis/types", "/api/trash", "/api/quotas", "/api/maintenance",
@@ -266,6 +272,50 @@ def run(db, fulltext_store, settings_path, export_dir, network: bool = False, ba
             assert status == 200, f"HTTP {status}"
             return f"{len(body):,} bayt".replace(",", ".")
         _run(results, G, path, t)
+
+    # --- Güvenlik ---
+    G = "Güvenlik"
+
+    def status_of(req):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers)
+
+    def t_host():
+        if security.allowed_hosts() is None:
+            return "warn", "KASGHAR_ALLOWED_HOSTS=*: her adla gelen istek kabul ediliyor (erişim parolası ayarlayın)"
+        code, _ = status_of(urllib.request.Request(base_url + "/api/about", headers={"Host": "kasghar-selftest.invalid"}))
+        assert code == 403, f"yabancı adla gelen istek reddedilmedi (HTTP {code})"
+        extra = sorted(security.allowed_hosts() - security.LOOPBACK)
+        return "reddedildi (HTTP 403); izinli adlar: localhost, 127.0.0.1, ::1" + (", " + ", ".join(extra) if extra else "")
+
+    def t_csrf():
+        req = urllib.request.Request(base_url + "/api/auth/logout", data=b"{}", method="POST",
+                                     headers={"Origin": "http://kasghar-selftest.invalid", "Content-Type": "application/json"})
+        code, _ = status_of(req)
+        assert code == 403, f"başka siteden gelen yazan istek reddedilmedi (HTTP {code})"
+        return "başka siteden gelen yazan istek reddedildi (HTTP 403)"
+
+    def t_headers():
+        code, h = status_of(urllib.request.Request(base_url + "/help", headers={security.INTERNAL_HEADER: security.INTERNAL_TOKEN}))
+        low = {k.lower(): v for k, v in h.items()}
+        missing = [k for k in [*security.HEADERS, "Content-Security-Policy"] if k.lower() not in low]
+        assert not missing, "eksik başlık: " + ", ".join(missing)
+        return f"{len(security.HEADERS) + 1} başlık"
+
+    def t_password():
+        import api_security
+        on = api_security.guard.enabled()
+        extra = security.allowed_hosts() is None or bool(security.allowed_hosts() - security.LOOPBACK)
+        if extra and not on:
+            return "warn", "Uygulama başka adlarla da açılabiliyor ama erişim parolası ayarlı değil"
+        return "erişim parolası ayarlı" if on else "erişim parolası ayarlı değil (yalnızca bu bilgisayardan erişim)"
+    _run(results, G, "Yalnızca bu bilgisayardan erişim", t_host)
+    _run(results, G, "Siteler arası istek sahteciliği koruması", t_csrf)
+    _run(results, G, "Güvenlik başlıkları", t_headers)
+    _run(results, G, "Erişim parolası", t_password)
 
     # --- Kaynak bağlantıları ---
     G = "Kaynak bağlantıları"

@@ -12,7 +12,9 @@ ilk geçişe göre yeniden numaralanır."""
 
 from __future__ import annotations
 
+import base64
 import io
+import zipfile
 import json
 import os
 import re
@@ -25,8 +27,13 @@ from pydantic import BaseModel, Field
 
 import ai
 import api_ai
+import api_dual
+import api_probast
 import bibliography
+import checklist
+import cite_check
 import export
+import figures
 import ft_passages
 import refscore
 import research
@@ -46,7 +53,9 @@ PREVIOUS_MAX = 8000        # sonraki bölümlerin gördüğü önceki bölümler
 FILES_MAX = 30             # araştırma makalesinde çalışma dosyası
 FILE_BYTES = 1024 ** 2     # dosya başına (metin)
 FILE_FACT_MAX = 8000       # bir dosyanın modele giden kısmı
-FILE_EXT = {".csv": "table", ".tsv": "table", ".txt": "text", ".md": "text"}
+FILE_EXT = {".csv": "table", ".tsv": "table", ".txt": "text", ".md": "text", ".png": "image", ".jpg": "image",
+            ".jpeg": "image"}
+IMAGE_BYTES = 5 * 1024 ** 2   # 4.4.22 şekil dosyası (PNG / JPEG; base64 olarak saklanır)
 
 
 def _task():
@@ -72,6 +81,8 @@ def _settings(rows: dict, step: str) -> dict:
            "ref_ids": [int(x) for x in d.get("ref_ids") or []]}
     if step == "writing_original":
         out["study"] = _study(d)
+    else:
+        out["checklist"] = checklist.clean(d.get("checklist"))   # 4.4.20 PRISMA 2020 kontrol listesi
     return out
 
 
@@ -82,7 +93,8 @@ def _plan(proj: dict, rows: dict) -> writing.Plan:
 
 def _sections(conn, pid: int) -> dict[str, dict]:
     return {r["section"]: dict(r) for r in conn.execute(
-        "SELECT section, text, status, model, issues, updated_at FROM research_writing WHERE project_id = %s", (pid,))}
+        "SELECT section, text, status, model, issues, cite_check, updated_at FROM research_writing WHERE project_id = %s",
+        (pid,))}
 
 
 def _files(conn, pid: int, content: bool = False) -> list[dict]:
@@ -107,12 +119,17 @@ def _numbered(conn, ref_ids: list[int]) -> list[dict]:
     return [{**rows[rid], "record_id": rid, "n": i + 1} for i, rid in enumerate(ref_ids) if rid in rows]
 
 
+def _cite_running():
+    import api_cite_check
+    return api_cite_check.running()
+
+
 def step_ctx(conn, pid: int, rows: dict) -> dict:
     proj = _load(conn, pid)[0]
     pl, secs = _plan(proj, rows), _sections(conn, pid)
     return {"sections": len(pl.keys), "written": sum(bool((secs.get(k) or {}).get("text")) for k in pl.keys),
             "approved": sum((secs.get(k) or {}).get("status") == "approved" for k in pl.keys),
-            "running": bool(_task()), "settings": _settings(rows, _step(proj))}
+            "running": bool(_task() or _cite_running()), "settings": _settings(rows, _step(proj))}
 
 
 def _open(conn, pid: int, msg: str = "Önceki adımlar tamamlanmadan düzenlenemez.") -> tuple[dict, dict, str]:
@@ -126,6 +143,8 @@ def _open(conn, pid: int, msg: str = "Önceki adımlar tamamlanmadan düzenlenem
 
 @router.get("/api/research/{pid}/writing")
 def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, le=writing.REFS_MAX)):
+    import api_cite_check
+
     def run():
         with db.connect() as conn:
             p, rows = _load(conn, pid)
@@ -137,6 +156,7 @@ def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, l
             n = refs or st["refs"] or writing.REFS_DEFAULT
             sel = refscore.select(items, n)
             numbered = _numbered(conn, st["ref_ids"])
+            cites = api_cite_check.view(secs)
             out = {"accessible": s["accessible"], "kind": pl.kind, "step": step, "settings": st, "pool": len(items),
                    "scored": sum(x["score"] is not None for x in items), "preview_refs": n,
                    "selected": [{k: x.get(k) for k in ("record_id", "work_id", "title", "year", "first_author", "role",
@@ -144,7 +164,8 @@ def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, l
                    "refs": [{k: x.get(k) for k in ("n", "record_id", "title", "year", "first_author")} for x in numbered],
                    "sections": [{**{k: x[k] for k in ("key", "num", "title", "level")},
                                  **{k: (secs.get(x["key"]) or {}).get(k) for k in ("text", "status", "model", "issues",
-                                                                                  "updated_at")}}
+                                                                                  "updated_at")},
+                                 "cite": cites.get(x["key"])}
                                 for x in pl.sections],
                    "styles": bibliography.STYLES}
             if pl.kind == "original":
@@ -162,8 +183,18 @@ def writing_view(pid: int, refs: int | None = Query(None, ge=writing.REFS_MIN, l
                 "allow_data": bool(p.get("allow_data")), "ctx": ai.ctx_tokens(p)}
     except HTTPException:
         prov = None
+    ct = api_cite_check.last()
+    try:
+        cp = api_ai.provider(task=api_cite_check.KIND)
+        cprov = {"name": cp["name"], "model": cp.get("model"), "cloud": bool(cp.get("cloud")),
+                 "allow_data": bool(cp.get("allow_data")), "per_s": api_ai.speed("citecheck", cp)["sec"]}
+    except HTTPException:
+        cprov = None
     return {**out, "task": t.snapshot() if t else None, "provider": prov,
-            "estimate_s": round(api_ai.speed("writing", p)["sec"] * len(out["sections"])) if prov else None}
+            "estimate_s": round(api_ai.speed("writing", p)["sec"] * len(out["sections"])) if prov else None,
+            "cite_task": ct.snapshot() if ct else None, "cite_provider": cprov,
+            "cite_pairs": sum(len(cite_check.pairs(x.get("text") or "", len(out["settings"]["ref_ids"])))
+                              for x in out["sections"])}
 
 
 # --- 4.4.4 araştırma makalesi: çalışma verisi ve dosyaları -----------------------------------------------------------
@@ -231,7 +262,15 @@ async def writing_files_upload(pid: int, files: list[UploadFile] = File(...)):
         name = os.path.basename(f.filename or "dosya.txt")
         ext = os.path.splitext(name)[1].lower()
         if ext not in FILE_EXT:
-            raise HTTPException(422, f"Desteklenmeyen dosya: {name} (CSV, TSV, TXT ya da MD).")
+            raise HTTPException(422, f"Desteklenmeyen dosya: {name} (CSV, TSV, TXT, MD, PNG ya da JPEG).")
+        if FILE_EXT[ext] == "image":
+            data = await f.read(IMAGE_BYTES + 1)
+            if len(data) > IMAGE_BYTES:
+                raise HTTPException(413, f"Şekil dosyası çok büyük: {name} (en fazla 5 MB).")
+            if not figures.image_kind(data):
+                raise HTTPException(422, f"Şekil okunamadı: {name} (PNG ya da JPEG olmalı).")
+            up.append((name, "image", base64.b64encode(data).decode("ascii")))
+            continue
         data = await f.read(FILE_BYTES + 1)
         if len(data) > FILE_BYTES:
             raise HTTPException(413, f"Dosya çok büyük: {name} (en fazla 1 MB).")
@@ -307,8 +346,9 @@ def writing_run(pid: int, body: RunIn):
         raise HTTPException(409, f"“{p['name']}” sağlayıcısında model seçilmemiş (Admin > Ayarlar > Yapay zekâ).")
     if p.get("cloud") and not p.get("allow_data"):
         raise HTTPException(409, f"“{p['name']}” bulut sağlayıcısına kayıt verisi gönderme onayı verilmemiş (Admin > Ayarlar > Yapay zekâ).")
-    if _task():
-        raise HTTPException(429, "Yazım zaten sürüyor.")
+    import api_cite_check
+    if _task() or api_cite_check.running():
+        raise HTTPException(429, "Yazım ya da atıf denetimi sürüyor.")
 
     def run():
         with db.connect() as conn:
@@ -382,7 +422,8 @@ def _facts_review(conn, pid: int, rows: dict, refs: list[dict]) -> tuple[dict[st
     screening = {"pipeline": done, "ai_use": "AI suggestions (local language models) were shown as a second opinion; "
                                              "every AI decision was reviewed and confirmed by the reviewer before it "
                                              "was applied.",
-                 "reviewers": "{{to be completed: number of reviewers and how disagreements were resolved}}"}
+                 "reviewers": api_dual.writing_text(conn, pid)   # 4.4.25 ikinci değerlendirici
+                 or "{{to be completed: number of reviewers and how disagreements were resolved}}"}
     prisma = {k: c.get(k) for k in ("identified", "removed_total", "duplicates_removed", "records_screened",
                                     "screening_excluded", "sought", "not_retrieved", "assessed", "ft_excluded",
                                     "ft_reasons", "included", "automation_excluded")}
@@ -407,10 +448,27 @@ def _facts_review(conn, pid: int, rows: dict, refs: list[dict]) -> tuple[dict[st
              if inc else "No included studies.",
              "reviews": ("Previous reviews in the reference list:\n" + "\n".join(reviews)) if reviews
              else "No previous reviews in the reference list."}
+    rob_text, rob_table = api_probast.writing_facts(conn, pid, rows, refs)   # 4.4.5 ü. yanlılık riski
+    facts["rob"] = rob_text[:FACT_MAX * 2] or "No risk of bias assessment data."
     keys = {f["key"] for f in fields}
-    named = {"prisma": writing.prisma_table(c), "characteristics": writing.table("characteristics", studies, keys),
-             "performance": writing.table("performance", studies, keys)}
+    named = {"characteristics": writing.table("characteristics", studies, keys),
+             "performance": writing.table("performance", studies, keys), "rob": rob_table,
+             # 4.4.22 şekiller
+             "fig_prisma": writing.figure("prisma", "PRISMA 2020 flow diagram of study selection", figures.prisma_data(c))}
+    years = [r.get("year") for r in inc if r.get("year")]
+    if years:
+        named["fig_years"] = writing.figure("years", "Included studies by publication year", {"years": years})
+    auc = figures.auc_rows(studies) if "discrimination" in keys else []
+    if len(auc) >= 2:
+        named["fig_auc"] = writing.figure("auc", "Discrimination (AUC / C-statistic) of the models in the included "
+                                                 "studies, as extracted (first reported value per study)", rows=auc)
+    rob_parts = api_probast.figure_parts(conn, pid, rows)
+    if rob_parts:
+        named["fig_rob"] = writing.figure("rob", "Summary of risk of bias and applicability judgements (percentage of "
+                                                 "assessed studies)", {"parts": rob_parts})
     tables = {sec: [named[n] for n in names if named.get(n)] for sec, names in writing.REVIEW_TABLES.items()}
+    pl = writing.plan("review")
+    facts["figures"] = writing.figures_fact(writing.number_figures(tables, pl.keys), pl.by_key) or "No figures."
     return facts, tables
 
 
@@ -426,11 +484,18 @@ def _facts_original(conn, pid: int, rows: dict, pl: writing.Plan) -> tuple[dict[
     facts = {"protocol": _j(_protocol(rows)), "study": _j(overview, FACT_MAX),
              "key_findings": f.get("key_findings") or "", "limitations": f.get("limitations") or ""}
     tables: dict[str, list[dict]] = {}
-    n_table = 0
+    n_table = n_fig = 0
     for key in pl.keys:
         parts = [f[key]] if f.get(key) else []
         for x in (y for y in files if y["section"] == key):
-            if x["kind"] == "table":
+            if x["kind"] == "image":   # 4.4.22 şekil: makaleye olduğu gibi, modele yalnızca başlığı
+                n_fig += 1
+                t = writing.figure("image", x["title"] or x["name"])
+                t["image"] = base64.b64decode(x["content"])
+                t["ext"] = "jpg" if figures.image_kind(t["image"]) == "jpeg" else "png"
+                tables.setdefault(key, []).append(t)
+                parts.append(f"Figure {n_fig}. {t['caption']} (inserted after this section; refer to it as Figure {n_fig})")
+            elif x["kind"] == "table":
                 t = writing.csv_table(x["content"], x["title"] or x["name"])
                 if t:
                     n_table += 1
@@ -442,6 +507,7 @@ def _facts_original(conn, pid: int, rows: dict, pl: writing.Plan) -> tuple[dict[
                 parts.append(f"File “{x['title'] or x['name']}”:\n" + x["content"][:FILE_FACT_MAX])
         if parts:
             facts[f"section:{key}"] = "\n\n".join(parts)
+    writing.number_figures(tables, pl.keys)
     return facts, tables
 
 
@@ -617,7 +683,7 @@ def _document(pid: int) -> tuple[str, writing.Plan, dict[str, str], dict, list[s
 def _docx(title: str, pl: writing.Plan, texts: dict[str, str], tables: dict[str, list[dict]], refs: list[str]) -> bytes:
     from docx import Document
     from docx.enum.text import WD_COLOR_INDEX
-    from docx.shared import Pt
+    from docx.shared import Inches, Pt
 
     doc = Document()
     st = doc.styles["Normal"]
@@ -669,6 +735,12 @@ def _docx(title: str, pl: writing.Plan, texts: dict[str, str], tables: dict[str,
         doc.add_heading(f"{s['num'] + '. ' if s['num'] != '0' else ''}{s['title']}", s["level"])
         body(texts.get(s["key"]) or "{{to be completed: section not written}}")
         for t in tables.get(s["key"]) or []:
+            if t.get("kind") == "figure":
+                png = figures.render(t)
+                if png:
+                    doc.add_picture(io.BytesIO(png), width=Inches(6.0))
+                runs(doc.add_paragraph(), f"**{t['title']}**" + ("" if png else " {{to be completed: figure}}"))
+                continue
             add_table(t["header"], t["rows"], t["title"])
     doc.add_heading("6. References", 1)
     for r in refs:
@@ -693,3 +765,39 @@ def writing_export(pid: int, format: str = Query("docx", pattern="^(docx|md)$"))
     data = _docx(title, pl, texts, tables, refs)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={**headers, "Content-Disposition": f'attachment; filename="makale_{pid}_{stamp}.docx"'})
+
+
+# --- 4.4.22 şekiller --------------------------------------------------------------------------------------------------
+def _figures(pid: int) -> list[dict]:
+    _title, pl, _texts, tables, _refs, _counts = _document(pid)
+    return [t for k in pl.keys for t in tables.get(k) or [] if t.get("kind") == "figure"]
+
+
+@router.get("/api/research/{pid}/writing/figures")
+def writing_figures(pid: int):
+    """Makalenin şekilleri (numara, başlık, bölüm); görüntü …/figures/{n}.png ile."""
+    figs = _db_call(_figures, pid)
+    return {"figures": [{"n": f["n"], "title": f["title"], "section": f["section"], "kind": f["fig"], "file": f["file"]}
+                        for f in figs]}
+
+
+@router.get("/api/research/{pid}/writing/figures.zip")
+def writing_figures_zip(pid: int):
+    figs = _db_call(_figures, pid)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in figs:
+            png = figures.render(f)
+            if png:
+                z.writestr(f"figures/{f['file']}", png)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="makale_{pid}_figures.zip"'})
+
+
+@router.get("/api/research/{pid}/writing/figures/{n}.png")
+def writing_figure(pid: int, n: int):
+    f = next((x for x in _db_call(_figures, pid) if x["n"] == n), None)
+    png = figures.render(f) if f else None
+    if not png:
+        raise HTTPException(404, "Şekil bulunamadı.")
+    return Response(png, media_type="image/jpeg" if f.get("ext") == "jpg" else "image/png")

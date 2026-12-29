@@ -24,7 +24,7 @@
 </header>
 <main>
   <h1>Admin</h1>
-  <p class="lead">Uygulamanın yönetimi: ayarlar (genel, arama kaynakları, tam metin deposu, yayın türü eşlemesi), arama geçmişi, çöp kutusu, yedekleme ve otomatik testler. Ayarlar sunucuda saklanır; API anahtarları kaydedildikten sonra bir daha gösterilmez.</p>
+  <p class="lead">Uygulamanın yönetimi üç başlıkta: Ayarlar (genel, arama kaynakları, yapay zekâ, yayın türleri, tam metin deposu, performans, erişim ve güvenlik), Veri (arama geçmişi, yedekleme) ve Bakım (tablo bakımı, tam metin denetimi, çöp kutusu, testler, günlük). Ayarlar sunucuda saklanır; API anahtarları kaydedildikten sonra bir daha gösterilmez.</p>
   <div id="panels"></div>
   <div id="loadMsg" class="msg err" hidden></div>
 </main>
@@ -32,6 +32,7 @@
 <script src="/i18n.js"></script>
 <script src="/common.js"></script>
 <script src="/ai-settings.js"></script>
+<script src="/ai-judge.js"></script>
 <script>
 (() => {
   // Önceki sürüm e-postayı tarayıcıda saklıyordu; ayarlarda yoksa öneri olarak kullanılır
@@ -95,7 +96,7 @@
         el("thead", {}, el("tr", {}, ...["Dosya", "Tarih", "İçerik", "Boyut", ""].map((h) => el("th", { text: t(h) })))),
         el("tbody", {}, ...items.map((b) => {
           const dl = el("a", { class: "button-link secondary small", href: `/api/backups/${encodeURIComponent(b.name)}/download?source=${b.source}`, download: b.name, text: t("İndir") });
-          const rs = b.kind === "fulltext" ? null : el("button", { type: "button", class: "danger small", text: t("Geri yükle…"), disabled: !!b.error || running });
+          const rs = b.kind === "fulltext" ? null : el("button", { type: "button", class: "danger-outline small", text: t("Geri yükle…"), disabled: !!b.error || running });
           rs?.addEventListener("click", () => restore(b));
           const del = b.source === "server" ? el("button", { type: "button", class: "link", text: t("Sil") }) : null;
           del?.addEventListener("click", async () => {
@@ -173,8 +174,8 @@
       el("section", { class: "card" },
         el("div", { class: "card-head" }, el("h2", { text: "Adım adım" })),
         el("ol", { class: "steps" },
-          el("li", { text: "Yedek almak: Admin > Yedekleme > Yedek al. Bitince listeden “İndir” ile dosyayı bilgisayarınıza kaydedin ve uygulamanın dışında güvenli bir yere (harici disk, bulut) kopyalayın." }),
-          el("li", { text: "Yeni bir bilgisayara taşımak: Kasghar'ı orada aynı ya da daha yeni sürümle kurun, Admin > Yedekleme'de dosyayı yükleyin ve listeden “Geri yükle…”ye basın. Araştırmalar, adımlar ve kararlar olduğu gibi taşınır." }),
+          el("li", { text: "Yedek almak: Admin > Veri > Yedekle / geri yükle > Yedek al. Bitince listeden “İndir” ile dosyayı bilgisayarınıza kaydedin ve uygulamanın dışında güvenli bir yere (harici disk, bulut) kopyalayın." }),
+          el("li", { text: "Yeni bir bilgisayara taşımak: Kasghar'ı orada aynı ya da daha yeni sürümle kurun, Admin > Veri > Yedekle / geri yükle'de dosyayı yükleyin ve listeden “Geri yükle…”ye basın. Araştırmalar, adımlar ve kararlar olduğu gibi taşınır." }),
           el("li", { text: "Geri yüklemeden sonra: araştırmanın j. Anahtar kelime taraması adımında “Dizini güncelle” (arama dizini yedeğe girmez); kaynak dili dizinleri açılışta kendiliğinden kurulur." }),
           el("li", { text: "Sürüm farkı: daha eski bir sürümün yedeği yeni sürüme yüklenebilir; eksik sütunlar varsayılan değerleri alır. Yeni sürümün yedeği eski sürüme yüklenemez." }))));
   }
@@ -255,7 +256,46 @@
               el("td", { text: r.design ? t(r.design) + (src.reliable ? "" : " " + t("(güvenilir değil)")) : "—" }))))))))));
     };
     api("/api/types").then(draw).catch((err) => box.replaceChildren(el("p", { class: "msg err", text: err.message })));
-    return box;
+    return el("div", {}, box, uncertainTypesCard());
+  }
+
+  // 4.4.12 Türü belirsiz eserler: kaynakların yalnızca "dergi makalesi / diğer" dediği eserler (ön elemede yayın türüyle
+  // elenemez). Sayılar kaynağa ve türe göre (büyük kütüphanede ~1 dk; açılınca bir kez, sonra önbellekten), "Diğer"e
+  // düşen kaynak etiketleri (eşlemesi yukarıda değiştirilebilir) ve yapay zekâ tür önerileri (ai-judge.js, pubtype).
+  function uncertainTypesCard() {
+    const counts = el("div", {}, el("p", { class: "hint", text: t("Sayılıyor… (büyük kütüphanede bir dakika sürebilir)") }));
+    const ai = el("div", {});
+    const recount = el("button", { type: "button", class: "secondary small", text: t("Yeniden say") });
+    const table = (head, rows) => el("div", { class: "table-scroll" }, el("table", { class: "about-table type-table" },
+      el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i === head.length - 1 ? "num" : null, text: t(h) })))),
+      el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((v, i) => el("td", { class: i === r.length - 1 ? "num" : null, text: v })))))));
+    async function loadCounts() {
+      recount.disabled = true;
+      try {
+        const d = await api("/api/types/uncertain");
+        counts.replaceChildren(
+          el("p", {}, el("b", { text: t(`Türü güvenilir bilinmeyen ${nf.format(d.works)} eser`) }), " ",
+            el("span", { class: "hint", text: t("Bir eser birden çok kaynaktan geldiyse her kaynağın satırında sayılır.") })),
+          d.by_type.length ? table(["Kaynak", "Kaynağın verdiği tür", "Eser"], d.by_type.map((r) => [r.source, t(r.type_label || "—"), nf.format(r.works)])) : null,
+          d.other_labels.length ? el("h4", { class: "wiz-sub", text: t("“Diğer”e düşen kaynak etiketleri") }) : null,
+          d.other_labels.length ? el("p", { class: "hint", text: t("Bu etiketler Kasghar'ın bir türüne eşlenmemiş; doğru türü biliyorsanız yukarıdaki Yayın türü eşlemesi tablosunda kaynağın satırından seçin (o kaynağın o etiketli bütün kayıtları güncellenir).") }) : null,
+          d.other_labels.length ? table(["Kaynak", "Kaynaktaki terim", "Eser"], d.other_labels.map((r) => [r.source, r.source_label, nf.format(r.works)])) : null);
+      } catch (err) { counts.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+      recount.disabled = false;
+    }
+    recount.addEventListener("click", loadCounts);
+    const det = el("details", { class: "type-map" }, el("summary", {}, el("b", { text: t("Sayılar ve yapay zekâ önerileri") })),
+      el("div", { class: "actions" }, recount), counts, ai);
+    det.addEventListener("toggle", () => {
+      if (!det.open || det.dataset.loaded) return;
+      det.dataset.loaded = "1";
+      loadCounts();
+      ai.replaceChildren(aiJudge("pubtype").node);
+    });
+    return el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: t("Türü belirsiz eserler") }),
+        el("p", { text: t("Kaynakların çoğu (Crossref, OpenAlex, Scopus…) editöryal, mektup ve yorumları da “dergi makalesi” olarak bildirir; bu yüzden yayın türü yalnızca PubMed / Europe PMC'de ya da daha ayrıntılı bir türde güvenilir sayılır. Hiçbir kaydında güvenilir tür olmayan eserler araştırmalarda h. Ön elemede yayın türüyle elenemez, havuzda kalır. Burada bu eserleri kaynağa göre görür, eşlenmemiş etiketleri düzeltir ve yapay zekâya türlerini sorarsınız; uyguladığınız tür eserin türü olarak (elle düzeltme) yazılır.") })),
+      det);
   }
 
   // --- Ayarlar > Kaynaklar: her kaynağın sınırları ve kotaları (OpenAlex günlük bütçesi dahil) ---
@@ -317,16 +357,64 @@
     }
     return { load, node: el("section", { class: "card" },
       el("div", { class: "card-head" }, el("h2", { text: "Tablo bakımı" }),
-        el("p", { text: "Silinen ve güncellenen satırların bıraktığı boşluğu temizler ve sorgu planlayıcısının istatistiklerini günceller (VACUUM ANALYZE); listeler ve aramalar hızlı kalır. Uygulama kullanılırken çalışabilir, veriyi değiştirmez. 1.000 ve üzeri kaydı etkileyen silme, içe aktarma, çöp kutusu ve geri yükleme işlemlerinden sonra kendiliğinden arka planda çalışır." }),
+        el("p", { text: "Silinen ve güncellenen satırların bıraktığı boşluğu temizler ve sorgu planlayıcısının istatistiklerini günceller (VACUUM ANALYZE); listeler ve aramalar hızlı kalır. Uygulama kullanılırken çalışabilir, veriyi değiştirmez. 1.000 ve üzeri kaydı etkileyen silme, içe aktarma, çöp kutusu ve geri yükleme işlemlerinden ve 1.000'den çok eseri çalışma tablosundan çıkaran araştırma kontrol noktalarından sonra kendiliğinden arka planda çalışır." }),
         el("div", { class: "actions" }, run)),
       status, info) };
   }
 
-  // --- Admin menüsü: tek sol menü. groups = [{ id, name, items: [{ id, name, node, onShow, group?, child? }] } | { id, name, href }]
-  // Alt bölümler (child) kendinden önceki gruba (group) bağlıdır; dar ekranda menü ☰ düğmesiyle açılır.
+  // --- Bakım > Arama dizini (4.5.4): Kütüphane'de özet ve anahtar kelime araması için tam metin dizini ---
+  function searchIndexPanel() {
+    const info = el("div", {});
+    const status = el("div", { hidden: true, role: "status" });
+    const run = el("button", { type: "button", text: "Dizini kur / güncelle" });
+    const gb = (n) => `${(n / 1024 ** 3).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
+    const fmtDate = (iso) => iso ? new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "—";
+    async function follow(job) {
+      run.disabled = true;
+      const r = await followTaskBox(job, status);
+      run.disabled = false;
+      toast(r.state === "done" ? "ok" : "err", r.state === "done" ? t(r.result?.summary || "Tamamlandı.") : (r.error || t("İşlem başarısız.")));
+      load();
+    }
+    run.addEventListener("click", async () => { try { follow((await api("/api/library/search-index", {})).task); } catch (err) { toast("err", err.message); } });
+    async function load() {
+      let d;
+      try { d = await api("/api/library/search-index"); } catch (err) { info.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      if (d.task && run.disabled === false) follow(d.task);
+      const st = d.state;
+      info.replaceChildren(el("ul", { class: "sec-list" },
+        el("li", {}, el("strong", { text: t("Durum") + ": " }),
+          el("span", { class: d.ready ? "ok-text" : "warn-text", text: d.ready ? t("hazır; özet ve anahtar kelime aramaları dizinden yapılıyor") : st ? t("güncellenmeli (kural değişti)") : t("kurulmadı; özet ve anahtar kelime aramaları düz metinle (yavaş)") })),
+        st ? el("li", { text: t(`Son güncelleme: ${fmtDate(st.at)} · dizinde ${nf.format(st.works)} eser · ${st.duration_s} sn`) }) : null,
+        el("li", { text: t(`Disk: ${gb(d.bytes)} (veritabanında yaklaşık ${nf.format(d.works_estimate)} eser)`) })));
+    }
+    return { load, node: el("section", { class: "card" },
+      el("div", { class: "card-head" }, el("h2", { text: "Arama dizini" }),
+        el("p", { text: "Kütüphane'de özet ve anahtar kelime aramalarını (abstract:, keyword:) hızlandıran tam metin dizini. Araştırmaların anahtar kelime taramasıyla aynı dizindir: araştırmalarda dizine alınmış eserler yeniden işlenmez. Kurulduktan sonra kayıtlar değiştikçe arka planda kendiliğinden güncellenir. Dizinle arama kelime esaslıdır (İngilizce kök: infection = infections; * ile önek), düz metindeki gibi kelime içinde geçen parçayı bulmaz. Veriyi değiştirmez; yedeğe girmez." }),
+        el("div", { class: "actions" }, run)),
+      status, info) };
+  }
+
+  // --- Admin menüsü: tek sol menü. groups = [{ id, name, icon, items: [{ id, name, node, onShow, group?, child?,
+  // danger?, href? }] }]. Alt bölümler (child) kendinden önceki gruba (group) bağlıdır; href'li öğe başka sayfayı açar;
+  // danger öğesi (geri alınamayan işlem) ayırıcı çizginin altında, kırmızı. Dar ekranda menü ☰ düğmesiyle açılır.
+  // İçeriğin üstünde konum satırı (Ayarlar › Kaynaklar › Crossref).
+  const NAV_ICONS = {
+    settings: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    data: '<ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/>',
+    tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.6-.6-2.6z"/>',
+  };
+  const navIcon = (name) => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "adm-icon"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = NAV_ICONS[name] || "";
+    return s;
+  };
   function adminNav(groups) {
     const nav = el("nav", { class: "set-nav adm-nav", id: "admNav", "aria-label": t("Admin bölümleri") });
+    const crumb = el("p", { class: "adm-crumb", "aria-live": "polite" });
     const body = el("div", { class: "set-body" });
+    const content = el("div", { class: "adm-content" }, crumb, body);
     const toggle = el("button", { type: "button", class: "adm-nav-toggle", "aria-expanded": "false", "aria-controls": "admNav" });
     const items = [], open = new Set();
     const setOpen = (on) => { nav.classList.toggle("open", on); toggle.setAttribute("aria-expanded", String(on)); };
@@ -336,15 +424,16 @@
       for (const g of nav.querySelectorAll("button.group")) g.setAttribute("aria-expanded", String(open.has(g.dataset.key)));
     };
     for (const g of groups) {
-      if (g.href) { nav.append(el("a", { class: "adm-head adm-link", href: g.href, text: t(g.name) + " →" })); continue; }
-      nav.append(el("div", { class: "adm-head", text: t(g.name) }));
+      nav.append(el("div", { class: "adm-head" }, g.icon ? navIcon(g.icon) : null, el("span", { text: t(g.name) })));
       let lastGroup = null;
       for (const sec of g.items) {
+        if (sec.href) { nav.append(el("a", { class: "adm-link", href: sec.href }, el("span", { text: t(sec.name) }), el("span", { class: "adm-ext", "aria-hidden": "true", text: "↗" }))); continue; }
+        if (sec.danger) nav.append(el("div", { class: "adm-sep", role: "separator" }));
         if (sec.group) lastGroup = sec.id;
         else if (sec.child) sec.parent = sec.parent || lastGroup;
         const key = `${g.id}/${sec.id}`;
         const b = el("button", { type: "button", "data-key": key, "data-parent": sec.child ? `${g.id}/${sec.parent}` : null,
-                                 class: sec.child ? "child" : sec.group ? "group" : null },
+                                 class: [sec.child ? "child" : sec.group ? "group" : null, sec.danger ? "danger-item" : null].filter(Boolean).join(" ") || null },
           sec.group ? el("span", { class: "caret", "aria-hidden": "true", text: "▸" }) : null, el("span", { text: t(sec.name) }));
         b.addEventListener("click", () => {
           if (sec.group && b.getAttribute("aria-current") === "true") { open.has(key) ? open.delete(key) : open.add(key); syncGroup(); return; }
@@ -365,13 +454,16 @@
       body.replaceChildren(it.sec.node);
       it.sec.onShow?.();
       const parent = it.sec.child ? items.find((x) => x.key === `${it.g.id}/${it.sec.parent}`) : null;
-      toggle.replaceChildren(el("span", { "aria-hidden": "true", text: "☰ " }),
-        el("span", { text: [it.g.name, parent?.sec.name, it.sec.name].filter(Boolean).map((x) => t(x)).join(" › ") }));
+      const path = [it.g.name, parent?.sec.name, it.sec.name].filter(Boolean).map((x) => t(x));
+      toggle.replaceChildren(el("span", { "aria-hidden": "true", text: "☰ " }), el("span", { text: path.join(" › ") }));
+      crumb.replaceChildren(...path.flatMap((x, i) => [i ? el("span", { class: "sep", "aria-hidden": "true", text: "›" }) : null,
+        el(i === path.length - 1 ? "b" : "span", { text: x })]).filter(Boolean));
       setOpen(false);
+      if (updateHash && content.getBoundingClientRect().top < 0) content.scrollIntoView({ block: "start" });
       if (updateHash) history.replaceState(null, "", "#" + (it.g.items.length === 1 ? it.g.id : it.key));
     }
     syncGroup();
-    return { node: el("div", { class: "set-layout adm-layout" }, el("div", { class: "adm-side" }, toggle, nav), body), show, resolve };
+    return { node: el("div", { class: "set-layout adm-layout" }, el("div", { class: "adm-side" }, toggle, nav), content), show, resolve };
   }
 
   // --- Bakım > Fabrika ayarlarına dön: DB verilerini sil / tüm verileri sıfırla (önce güvenlik yedeği) ---
@@ -394,7 +486,7 @@
           el("div", { class: "dd-alarm", "aria-hidden": "true" }, el("span", { class: "dd-ring" }), el("span", { class: "dd-icon", text: "!" })),
           el("h2", { id: "ddTitle", text: t(title) }),
           el("ul", { class: "dd-list" }, ...lines.map((l) => el("li", { text: t(l) }))),
-          el("p", { class: "dd-backup", text: t("Önce tam bir güvenlik yedeği alınır; Yedekleme > Geri yükle ile geri dönebilirsiniz.") }),
+          el("p", { class: "dd-backup", text: t("Önce tam bir güvenlik yedeği alınır; Veri > Yedekle / geri yükle ile geri dönebilirsiniz.") }),
           el("label", { class: "dd-confirm" }, el("span", { text: t("Onaylamak için SIFIRLA yazın") }), input),
           el("div", { class: "actions" }, ok, cancel));
         const close = (v) => { clearInterval(timer); dlg.close(); dlg.remove(); resolve(v); };
@@ -433,7 +525,7 @@
     allBtn.addEventListener("click", () => run("all", allBtn));
     return el("section", { class: "card" },
       el("div", { class: "card-head" }, el("h2", { text: "Fabrika Ayarlarına Dön" }),
-        el("p", { text: "Her iki işlemden önce mevcut durumun tam güvenlik yedeği (tam metinler ve ayarlar dahil) otomatik alınır; Yedekleme > Geri yükle ile geri dönebilirsiniz. Süren arka plan işleri varsa önce bitmelerini bekleyin." })),
+        el("p", { text: "Her iki işlemden önce mevcut durumun tam güvenlik yedeği (tam metinler ve ayarlar dahil) otomatik alınır; Veri > Yedekle / geri yükle ile geri dönebilirsiniz. Süren arka plan işleri varsa önce bitmelerini bekleyin." })),
       el("div", { class: "op danger-zone" },
         el("div", {}, el("b", { text: "DB verilerini sil" }),
           el("p", { class: "field-help", text: "Veritabanındaki indirilmiş tüm kayıtları (aramalar, eserler, ilişkiler, atıf ağları, düzeltmeler, günlük, çöp kutusu) ve bunlara bağlı tam metin dosyalarını siler. Kaynaklara girilen e-posta ve API anahtarları ile diğer ayarlar korunur." })),
@@ -588,6 +680,63 @@
       el("p", { class: "hint", text: t("Sunucu ayarlarını değiştirmek için örnek: docker run … -e PG_SHARED_BUFFERS=2GB -e PG_CACHE=6GB") })));
   }
 
+  // 4.5.3 Erişim ve güvenlik: yalnızca bu bilgisayardan erişim, siteler arası istek koruması, isteğe bağlı parola
+  function securityPanel() {
+    const box = el("div", {}, el("p", { class: "hint", text: t("Yükleniyor…") }));
+    const load = async () => {
+      let d;
+      try { d = await api("/api/security"); } catch (err) { box.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      const access = el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: t("Erişim") }),
+          el("p", { text: t("Kasghar'da kullanıcı hesabı yoktur: yalnızca kurulduğu bilgisayardan kullanılmak üzere tasarlanmıştır. Sunucu bunu kendisi de denetler.") })),
+        el("ul", { class: "sec-list" },
+          el("li", { text: d.loopback ? t(`Bu sayfayı bu bilgisayardan açtınız (${d.host}).`) : t(`Bu sayfa başka bir adla açıldı (${d.host}): KASGHAR_ALLOWED_HOSTS ile izin verilmiş.`) }),
+          el("li", { text: d.allowed_hosts === null
+            ? t("Uyarı: KASGHAR_ALLOWED_HOSTS=* ile her adla gelen istek kabul ediliyor. Ağdaki herkes uygulamaya ulaşabilir; mutlaka parola ayarlayın.")
+            : t("Yalnızca şu adlarla gelen istekler kabul edilir: ") + d.allowed_hosts.join(", ") + t(". Ağdaki başka bir cihaz, port açık kalsa bile uygulamayı açamaz.") }),
+          el("li", { text: t("Başka bir web sitesinin tarayıcınız üzerinden arka planda uygulamaya veri sildirmesi ya da ayar değiştirmesi engellenir (siteler arası istek sahteciliği koruması).") }),
+          el("li", { text: t("Güvenlik başlıkları her yanıtta gönderilir: ") + d.headers.join(", ") })),
+        (d.extra_hosts?.length || d.allowed_hosts === null) && !d.password
+          ? el("p", { class: "msg warn", text: t("Uygulama başka adlarla da açılabiliyor ama parola ayarlı değil: aşağıdan bir parola ayarlayın.") }) : null,
+        el("p", { class: "hint", text: t("Kurulum komutunda portu yalnızca bu bilgisayara açın: docker run -p 127.0.0.1:8787:8000 …") }));
+      const cur = el("input", { id: "secCur", type: "password", autocomplete: "current-password", maxlength: 200 });
+      const nw = el("input", { id: "secNew", type: "password", autocomplete: "new-password", maxlength: 200 });
+      const nw2 = el("input", { id: "secNew2", type: "password", autocomplete: "new-password", maxlength: 200 });
+      const msg = el("p", { role: "status", hidden: true });
+      const say = (cls, text) => { msg.className = `msg ${cls}`; msg.textContent = t(text); msg.hidden = false; };
+      const save = el("button", { type: "button", text: t(d.password ? "Parolayı değiştir" : "Parolayı ayarla") });
+      const remove = el("button", { type: "button", class: "danger-outline", text: t("Parolayı kaldır"), hidden: !d.password });
+      const logout = el("button", { type: "button", class: "secondary", text: t("Çıkış yap"), hidden: !d.password });
+      save.addEventListener("click", async () => {
+        if (nw.value.length < d.password_min) return say("err", `Parola en az ${d.password_min} karakter olmalı.`);
+        if (nw.value !== nw2.value) return say("err", "Yeni parolalar aynı değil.");
+        try { await api("/api/security/password", { new: nw.value, current: cur.value || null }, "PUT"); toast("ok", t("Parola kaydedildi.")); load(); }
+        catch (err) { say("err", err.message); }
+      });
+      remove.addEventListener("click", async () => {
+        if (!(await confirmDialog({ title: t("Parolayı kaldır"), danger: true, confirmText: t("Kaldır"), message: t("Uygulama parola sormadan açılır (yalnızca bu bilgisayardan erişim denetimi sürer).") }))) return;
+        try { await api("/api/security/password", { new: null, current: cur.value || null }, "PUT"); toast("ok", t("Parola kaldırıldı.")); load(); }
+        catch (err) { say("err", err.message); }
+      });
+      logout.addEventListener("click", async () => { await api("/api/auth/logout", {}); location.href = "/login"; });
+      const field = (id, label, input, help) => el("div", { class: "field" }, el("label", { for: id, text: t(label) }), input,
+        help ? el("p", { class: "field-help", text: t(help) }) : null);
+      const pw = el("section", { class: "card" },
+        el("div", { class: "card-head" }, el("h2", { text: t("Erişim parolası (isteğe bağlı)") }),
+          el("p", { text: t("Ayarlanırsa uygulama her tarayıcıda bir kez parola sorar (oturum 30 gün açık kalır). Bilgisayarı başkalarıyla paylaşıyorsanız ya da uygulamayı yerel ağa açtıysanız kullanın.") })),
+        el("p", {}, el("b", { text: t(d.password ? "Durum: parola ayarlı." : "Durum: parola ayarlı değil.") })),
+        el("div", { class: "sec-form" },
+          d.password ? field("secCur", "Şu anki parola", cur) : null,
+          field("secNew", "Yeni parola", nw, `En az ${d.password_min} karakter.`),
+          field("secNew2", "Yeni parola (yeniden)", nw2)),
+        msg,
+        el("div", { class: "actions" }, save, remove, logout),
+        el("p", { class: "hint", text: t("Parolayı unutursanız: kapsayıcıyı bir kez -e KASGHAR_RESET_PASSWORD=1 ile başlatın; parola kaldırılır. Parola değişince bütün tarayıcılardaki oturumlar kapanır.") }));
+      box.replaceChildren(access, pw);
+    };
+    return { node: box, load };
+  }
+
   async function load() {
     let list;
     try {
@@ -602,57 +751,63 @@
     const ftSec = list.find((x) => x.kind === "fulltext");
     const ft = ftSec ? fulltextPanel(ftSec) : null;
     const sections = [], sources = [];
+    let perf = null;
     for (const sec of list) {
       if (sec.kind === "fulltext") continue;
       const panel = el("div", {}, sourceCard(sec));
       if (sec.kind === "general") {
         panel.append(appInfoCard());
-        if (ft) panel.append(el("h2", { class: "section-head", id: "fulltext", text: "Tam metin deposu" }), ft.node);
-        sections.push({ id: sec.id, name: sec.name, node: panel, onShow: ft?.onShow });
+        sections.push({ id: sec.id, name: sec.name, node: panel });
       } else if (sec.kind === "performance") {
         const info = el("div", {});
         panel.append(info);
-        sections.push({ id: sec.id, name: sec.name, node: panel, onShow: () => perfInfo(info) });
+        perf = { id: sec.id, name: sec.name, node: panel, onShow: () => perfInfo(info) };
       } else {
         sources.push({ id: sec.id, name: sec.name, node: panel, child: true });
       }
     }
     const quota = quotaPanel();
     sections.push({ id: "sources", name: "Kaynaklar", node: quota.node, onShow: quota.load, group: true }, ...sources);
-    sections.push({ id: "types", name: "Yayın türleri", node: typesPanel() });
     // yapay zekâ sağlayıcıları (ai-settings.js); Sağlayıcı ekle alt bölümü
     const aiSec = aiPanel({ goAdd: () => nav.show("settings/ai-add", true), goMain: () => nav.show("settings/ai", true) });
     sections.push({ id: "ai", name: "Yapay zekâ", node: aiSec.node, onShow: aiSec.load, group: true },
                   { id: "ai-add", name: "Sağlayıcı ekle", node: aiSec.addNode, onShow: aiSec.loadAdd, child: true });
+    sections.push({ id: "types", name: "Yayın türleri", node: typesPanel() });
+    if (ft) sections.push({ id: "fulltext", name: "Tam metin deposu", node: ft.node, onShow: ft.onShow });
+    if (perf) sections.push(perf);
+    const sec = securityPanel();
+    sections.push({ id: "security", name: "Erişim ve güvenlik", node: sec.node, onShow: sec.load });
     const searches = searchesPanel();
-    const maint = maintenancePanel(), trashTab = trashPanel();
-    // tek sol menü — üst başlıklar (Ayarlar, Aramalar, Yedekleme, Bakım, Günlük), altında bölümler,
-    // grupların (Kaynaklar, Yapay zekâ) alt bölümleri açılır kapanır
+    const maint = maintenancePanel(), trashTab = trashPanel(), sidx = searchIndexPanel();
+    // tek sol menü — üç başlık (Ayarlar, Veri, Bakım), altında bölümler; grupların (Kaynaklar, Yapay zekâ) alt
+    // bölümleri açılır kapanır. Geri alınamayan işlem (fabrika ayarları) ayrı, en altta.
     const nav = adminNav([
-      { id: "settings", name: "Ayarlar", items: sections },
-      { id: "searches", name: "Aramalar", items: [{ id: "history", name: "Arama geçmişi", node: searches.node, onShow: searches.load }] },
-      { id: "backup", name: "Yedekleme", items: [{ id: "backup", name: "Yedekle / geri yükle", node: el("div", {}, backupPanel(), ft ? ft.backupCard : null) }] },
-      { id: "maintenance", name: "Bakım", items: [
+      { id: "settings", name: "Ayarlar", icon: "settings", items: sections },
+      { id: "data", name: "Veri", icon: "data", items: [
+        { id: "history", name: "Arama geçmişi", node: searches.node, onShow: searches.load },
+        { id: "backup", name: "Yedekle / geri yükle", node: el("div", {}, backupPanel(), ft ? ft.backupCard : null) }] },
+      { id: "maintenance", name: "Bakım", icon: "tools", items: [
         { id: "tables", name: "Tablo bakımı", node: maint.node, onShow: maint.load },
+        { id: "search-index", name: "Arama dizini", node: sidx.node, onShow: sidx.load },
+        ft ? { id: "fulltext", name: "Tam metin denetimi", node: ft.maintNode, onShow: ft.onShow } : null,
         { id: "trash", name: "Çöp kutusu", node: trashTab.node, onShow: trashTab.onShow },
-        ft ? { id: "fulltext", name: "Tam metin deposu", node: ft.maintNode, onShow: ft.onShow } : null,
         { id: "tests", name: "Testler", node: testsPanel() },
-        { id: "reset", name: "Fabrika ayarlarına dön", node: resetPanel() }].filter(Boolean) },
-      { id: "logs", name: "Günlük", href: "/logs" }]);
+        { id: "logs", name: "Günlük", href: "/logs" },
+        { id: "reset", name: "Fabrika ayarlarına dön", node: resetPanel(), danger: true }].filter(Boolean) }]);
     $("panels").replaceChildren(nav.node);
-    // Adres: #settings/<bölüm>, #searches, #backup, #maintenance/<bölüm>
-    // (eski adresler: #general, #crossref, #types…, #fulltext, #trash, #tests, #settings/maintenance)
+    // Adres: #settings/<bölüm>, #data/<history|backup>, #maintenance/<bölüm>
+    // (eski adresler: #searches, #backup, #general, #crossref, #types…, #fulltext, #trash, #tests, #settings/maintenance)
     const fromHash = () => {
       let [head, sub] = location.hash.slice(1).split("/");
       if (head === "trash" || head === "tests") { sub = head; head = "maintenance"; }
+      if (head === "searches") { head = "data"; sub = "history"; }
+      if (head === "backup") { head = "data"; sub = "backup"; }
       if (head === "settings" && sub === "maintenance") { head = "maintenance"; sub = "tables"; }
-      if (head === "fulltext") { head = "settings"; sub = "general"; }
       if (head && sections.some((x) => x.id === head)) { sub = head; head = "settings"; }
       nav.show(nav.resolve(head || "settings", sub), false);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);  // sayfa içi bağlantılar (ör. #settings/ai)
-    if (location.hash === "#fulltext") $("fulltext")?.scrollIntoView();
   }
 
   // --- kaynak / genel ayar kartı ---

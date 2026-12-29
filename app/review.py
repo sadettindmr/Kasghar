@@ -110,7 +110,7 @@ def _paras(text: str) -> str:
 def multi_report_html(row: dict, labels: dict, version: str, merge: dict | None = None) -> str:
     from html import escape as e
     body, s = row["params"], row["summary"] or {}
-    p, pros = s.get("prisma") or {}, body.get("prospero")
+    pros = body.get("prospero")
     f = multi_prisma(row, labels, merge)
     crit = body.get("criteria") or {}
     n = lambda x: f"{int(x or 0):,}".replace(",", ".")

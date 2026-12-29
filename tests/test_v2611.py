@@ -21,8 +21,8 @@ def _steps(res):
 
 
 def _wait(client, pid):
-    end = time.time() + 60
-    while time.time() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
+    end = time.monotonic() + 60
+    while time.monotonic() < end and client.get(f"/api/research/{pid}/prep").json()["task"]:
         time.sleep(0.3)
 
 
@@ -53,7 +53,7 @@ def test_english_only_flow(client, db, fake):
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)   # 4.1.2: j. konu taraması k–m'den önce
     # j / k: not alanı yok (gönderilse de saklanmaz)
-    r = _put(client, pid, "dedup", {"note": "x", "skipped": ["enrich_full", "duplicates", "preprints"]}).json()
+    r = _put(client, pid, "dedup", {"note": "x", "skipped": ["enrich_full", "duplicates", "preprints", "citations"]}).json()
     assert "note" not in _steps(r)["dedup"]["data"]
     r = _put(client, pid, "relations", {"note": "x", "skipped": ["relations"]}).json()
     assert "note" not in _steps(r)["relations"]["data"] and r["current"] == "language"
@@ -79,9 +79,11 @@ def test_english_only_flow(client, db, fake):
     assert (lp["pool"], lp["src_ok"], lp["uncertain"], lp["excluded"]) == (3, 1, 2, 0)
     st = client.get("/api/ai/judge/lang/status", params={"research_id": pid}).json()
     assert st["candidates"] == 2 and set(st["matrix"]) == {"ex_title", "keep_ft_und"}
-    # sınıf sınıf onay: dışla önerisini tersine çevirmeden, tut önerisini önerildiği gibi
-    assert client.post("/api/ai/judge/lang/apply", json={"decision": "ex_title", "research_id": pid}).json()["changed"] == 1
-    assert client.post("/api/ai/judge/lang/apply", json={"decision": "keep_ft_und", "research_id": pid}).json()["picked"] == 1
+    # 4.4.10 öneriler sınıfa göre uygulanmaz; geçerli dil Dil tespiti panelinde kaydedilir (3 İspanyolca, 4 İngilizce)
+    assert client.post("/api/ai/judge/lang/apply", json={"decision": "ex_title", "research_id": pid}).status_code == 422
+    for rid, code in ((ids[2], "es"), (ids[3], "en")):
+        assert client.post("/api/languages/decide", json={"kind": "nosrc", "research_id": pid, "rids": [rid],
+                                                          "source": "code", "code": code}).json()["works"] == 1
     lp = client.get(f"/api/research/{pid}/language/preview").json()
     assert (lp["kept"], lp["decided_excluded"], lp["uncertain"], lp["by_lang"]) == (1, 1, 0, {"es": 1})
     r = _put(client, pid, "language", {"note": "x"}).json()
@@ -97,7 +99,7 @@ def test_language_criterion_off_excludes_in_language_step(client, db, fake):
     assert _steps(r)["filter"]["data"]["counts"]["excluded"] == 0
     _put(client, pid, "enrich_light", {"skipped": ["abstracts", "ids", "dedup_ids"]})
     complete_topic(client, pid, "sepsis", skip_rest=False)   # 4.1.2: j. konu taraması k–m'den önce
-    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints"]})
+    _put(client, pid, "dedup", {"skipped": ["enrich_full", "duplicates", "preprints", "citations"]})
     _put(client, pid, "relations", {"skipped": ["relations"]})
     lp = client.get(f"/api/research/{pid}/language/preview").json()
     assert (lp["pool"], lp["src_ok"], lp["src_excluded"], lp["uncertain"]) == (4, 1, 1, 2) and lp["by_lang"] == {"de": 1}
@@ -121,4 +123,4 @@ def test_static_ui(client):
     rjs = client.get("/research.js").text
     assert 'row("src_language"' in rjs and "Yalnızca İngilizce" in rjs and "Kontrol noktası: ön eleme" in rjs and "preprocess" not in rjs
     js = client.get("/ai-judge.js").text
-    assert "function langCats" in js and "opts.rules === false" in js and "src_other" in js
+    assert "function langCats" not in js and "opts.rules === false" in js and "src_other" in js

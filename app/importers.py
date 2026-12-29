@@ -131,7 +131,6 @@ def _bib_value(text: str, i: int) -> tuple[str, int]:
         while i < len(text) and text[i].isspace():
             i += 1
         if i < len(text) and text[i] in "{\"":
-            close = "}" if text[i] == "{" else '"'
             depth, j = 0, i
             while j < len(text):
                 ch = text[j]

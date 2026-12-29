@@ -269,8 +269,9 @@ def test_lang_ai_asks_once_per_work_and_applies_to_all(client, db, fake):
         assert api_ai_judge.candidates(conn, "lang", det=det) == [str(a)]
     st = client.get("/api/ai/judge/lang/status").json()
     assert st["candidates"] == 1 and st["suggested"] == 1 and st["pending"] == 0
-    r = client.post("/api/ai/judge/lang/apply", json={"decision": "keep_ft_und"}).json()
-    assert r["picked"] == 1
+    # 4.4.10 geçerli dil uzlaşı panelinden: temsilci kayda verilen karar eserin bütün kayıtlarına yazılır
+    r = client.post("/api/languages/decide", json={"kind": "all", "rids": [a], "source": "code", "code": "en"}).json()
+    assert r["works"] == 1 and r["records"] == 2
     with db.connect() as conn:
         labels = {x["record_id"]: x["label"] for x in conn.execute(
             "SELECT record_id, label FROM record_annotations WHERE kind = 'lang'")}

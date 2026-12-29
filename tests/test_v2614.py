@@ -292,10 +292,10 @@ def test_multi_does_not_wait_for_budget(client, db, fake, budget_src, lim):
     budget_src.lim, budget_src.wait = lim, 3600.0
     fake.reset([article(1)])
     budget_src.reset([article(i) for i in range(10, 15)])
-    t0 = time.time()
+    t0 = time.monotonic()
     mid = start_multi(client, tag="B", sources=[{"id": "fake"}, {"id": "fakebudget"}])
     r = wait_multi(client, mid)
-    assert r["state"] == "done" and time.time() - t0 < 60, r              # sonraki adımlar tamamlandı
+    assert r["state"] == "done" and time.monotonic() - t0 < 60, r              # sonraki adımlar tamamlandı
     per = {x["id"]: x for x in r["summary"]["sources"]}
     assert per["fake"]["state"] == "done" and per["fakebudget"]["state"] == "interrupted"
     assert per["fakebudget"]["saved"] == 2 and r["summary"]["prisma"]["identified"] == 3

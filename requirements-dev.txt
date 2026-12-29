@@ -1,3 +1,4 @@
 # Yalnızca geliştirme / test (Docker imajına girmez): docker compose --profile test run --rm tests
-pytest==8.3.4
+pytest==9.0.3
 httpx==0.27.2
+pyflakes==3.2.0

@@ -81,8 +81,9 @@
       $("netView").replaceChildren(el("p", { class: "msg err", text: err.message })); return;
     }
     data.byId = new Map(data.nodes.map((n) => [n.node, n]));
-    data.refs = new Map(); data.citers = new Map();
-    for (const [a, b] of data.edges) {
+    data.refs = new Map(); data.citers = new Map(); data.ocOnly = new Set();
+    for (const [a, b, via] of data.edges) {
+      if (via === "oc") data.ocOnly.add(`${a}|${b}`);
       (data.refs.get(a) || data.refs.set(a, []).get(a)).push(b);
       (data.citers.get(b) || data.citers.set(b, []).get(b)).push(a);
     }
@@ -109,6 +110,10 @@
     for (let n = target; n; n = prev.get(n)) path.unshift(n);
     return path[0] === root ? path : [root, target];
   }
+
+  // Bağ yalnızca OpenCitations Index'te bulunduysa (OpenAlex'te yok)
+  const ocEdge = (from, to) => data.ocOnly.has(dir === "backward" ? `${from}|${to}` : `${to}|${from}`);
+  const isOa = (n) => /^W\d+$/.test(n.node);
 
   function nodeMeta(n) {
     return [n.authors ? n.authors.split("; ")[0] + (n.authors.includes(";") ? " et al." : "") : null, n.year, n.container]
@@ -167,12 +172,14 @@
       el("div", { class: "focus-title" }, el("b", { translate: "no", text: n.title || n.node }), link),
       el("p", { class: "hint", translate: "no", text: nodeMeta(n) }),
       el("div", { class: "focus-stats" },
-        el("span", { text: t(`Atıf alan: ${nf.format(n.cited_by ?? 0)}`) }),
-        el("span", { text: t(`Kaynakçası: ${nf.format(n.ref_count ?? 0)}`) }),
+        n.cited_by != null ? el("span", { text: t(`Atıf alan: ${nf.format(n.cited_by)}`) }) : null,
+        n.ref_count != null ? el("span", { text: t(`Kaynakçası: ${nf.format(n.ref_count)}`) }) : null,
         el("span", { text: t(`Ağda: ${nf.format(childrenOf(n.node, "backward").length)} kaynak, ${nf.format(childrenOf(n.node, "forward").length)} atıf alan`) }),
         el("span", { text: t(`Derinlik ${n.depth}`) }),
         n.doi ? el("a", { href: `https://doi.org/${n.doi}`, target: "_blank", rel: "noopener", text: "DOI" }) : null,
-        el("a", { href: `https://openalex.org/${n.node}`, target: "_blank", rel: "noopener", text: "OpenAlex" })),
+        isOa(n) ? el("a", { href: `https://openalex.org/${n.node}`, target: "_blank", rel: "noopener", text: "OpenAlex" })
+                : el("span", { class: "mini-tag", text: t("Yalnızca OpenCitations"),
+                               title: t("OpenAlex'te bulunamadı; bilgiler OpenCitations Meta'dan. Genişletmede yalnızca OpenCitations Index sorulur.") })),
       el("div", { class: "focus-actions" },
         expandBtn("backward", "Kaynakçasını getir", n.ref_count, !!n.expanded_backward),
         expandBtn("forward", "Atıf alanları getir", n.cited_by, !!n.expanded_forward)));
@@ -258,8 +265,10 @@
         return el("tr", { class: k.decision ? `dec-${k.decision}` : null },
           el("td", {}, cb),
           el("td", {}, go, el("div", { class: "hint", translate: "no" }, nodeMeta(k),
-            k.record_id ? el("a", { class: "mini-tag ok", href: `/library?record=${k.record_id}`, text: t("Veritabanında") }) : null)),
-          el("td", { class: "num", text: nf.format(k.cited_by ?? 0) }),
+            k.record_id ? el("a", { class: "mini-tag ok", href: `/library?record=${k.record_id}`, text: t("Veritabanında") }) : null,
+            ocEdge(n.node, k.node) ? el("span", { class: "mini-tag", text: "OpenCitations",
+              title: t("Bu bağ yalnızca OpenCitations Index'te bulundu (OpenAlex'te yok).") }) : null)),
+          el("td", { class: "num", text: k.cited_by != null ? nf.format(k.cited_by) : "–" }),
           el("td", { class: "num", text: k.ref_count != null ? nf.format(k.ref_count) : "–" }),
           el("td", { class: "num", text: sub ? nf.format(sub) : "–" }),
           el("td", {}, dec));
@@ -292,8 +301,10 @@
   async function importChecked() {
     const nodes = [...checked].filter((id) => !data.byId.get(id)?.record_id);
     if (!nodes.length) return toast("warn", t("Seçilenlerin hepsi zaten veritabanında."));
+    const bare = nodes.filter((id) => { const x = data.byId.get(id); return x && !isOa(x) && !x.title; }).length;
     if (!(await confirmDialog({ title: t("Veritabanına ekle"), confirmText: t("Evet, ekle"),
-      message: t(`${nf.format(nodes.length)} makale OpenAlex kaydı olarak veritabanına eklenecek ve “Atıf ağı #${netId}” aramasında toplanacak. Aynı DOI'li kayıtlar mevcut eserlere bağlanır.`) }))) return;
+      message: t(`${nf.format(nodes.length)} makale OpenAlex kaydı olarak (OpenAlex'te olmayanlar OpenCitations kaydı olarak) veritabanına eklenecek ve “Atıf ağı #${netId}” aramasında toplanacak. Aynı DOI'li kayıtlar mevcut eserlere bağlanır.`)
+        + (bare ? " " + t(`Bilgisi bulunamayan ${nf.format(bare)} makale (yalnızca DOI'si biliniyor) eklenmez.`) : "") }))) return;
     try { follow(await api(`/api/citations/networks/${netId}/import`, { nodes })); checked.clear(); }
     catch (err) { toast("err", err.message); }
   }
@@ -311,14 +322,16 @@
         el("li", { text: t(`Zaten veritabanında olan: ${nf.format(inDb)}`) }),
         el("li", { text: t(`Tarama kararları: ${nf.format(dec("include"))} dahil, ${nf.format(dec("maybe"))} belki, ${nf.format(dec("exclude"))} hariç`) })),
       el("div", { class: "table-scroll" }, el("table", { class: "about-table steps-table" },
-        el("thead", {}, el("tr", {}, ...["Tarih", "Makale", "Yön", "Derinlik", "Bulunan", "Yeni", "Veritabanında", "Durum"].map((h) => el("th", { text: t(h) })))),
+        el("thead", {}, el("tr", {}, ...["Tarih", "Makale", "Yön", "Derinlik", "Bulunan", "Yeni", "Veritabanında", "OpenCitations'ta", "Yalnızca OpenCitations'ta", "Durum"].map((h) => el("th", { text: t(h) })))),
         el("tbody", {}, ...data.steps.map((st) => el("tr", {},
           el("td", { text: fmtDate(st.at) }), el("td", { translate: "no", text: titleOf(st.node).slice(0, 70) }),
           el("td", { text: st.direction === "backward" ? t("geriye (kaynakça)") : t("ileriye (atıf alanlar)") }),
           el("td", { class: "num", text: st.depth }), el("td", { class: "num", text: nf.format(st.found ?? 0) }),
           el("td", { class: "num", text: nf.format(st.new_nodes ?? 0) }), el("td", { class: "num", text: nf.format(st.in_db ?? 0) }),
+          el("td", { class: "num", text: st.oc_found != null ? nf.format(st.oc_found) : "–", title: st.oc_error || null }),
+          el("td", { class: "num", text: st.oc_only != null ? nf.format(st.oc_only) : "–" }),
           el("td", { text: t({ done: "tamamlandı", cancelled: "durduruldu", error: "hata" }[st.status] || st.status) })))))),
-      el("p", { class: "hint", text: t("PRISMA 2020 akış şemasında 'Diğer yöntemlerle belirlenen kayıtlar → atıf taraması' kutusuna, PRISMA-S'te 'Citation searching' maddesine karşılık gelir: hangi makalelerin kaynakçası/atıf alanları tarandı, ne zaman, hangi araçla (OpenAlex) ve kaç kayıt bulundu.") }));
+      el("p", { class: "hint", text: t("PRISMA 2020 akış şemasında 'Diğer yöntemlerle belirlenen kayıtlar → atıf taraması' kutusuna, PRISMA-S'te 'Citation searching' maddesine karşılık gelir: hangi makalelerin kaynakçası/atıf alanları tarandı, ne zaman, hangi araçla (OpenAlex ve DOI'si olan makalelerde OpenCitations Index) ve kaç kayıt bulundu. '–': OpenCitations sorulmadı (DOI yok, eski adım ya da ulaşılamadı).") }));
   }
 
   async function follow(job) {

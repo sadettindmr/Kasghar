@@ -215,7 +215,11 @@
     kind: "duplicates", url: "/api/duplicates/scan", button: "⟳ Mükerrer kayıtları tara",
     describe: (c) => !c.last_scan ? t("Henüz tarama yapılmadı: benzer başlıklı öneriler için tarayın.")
       : t(`Son tarama: ${new Date(c.last_scan.at).toLocaleString(LOCALE)} · ${nf.format(c.last_scan.pairs)} benzer çift`)
-        + (c.new_since_scan ? " · " + t(`sonrasında ${nf.format(c.new_since_scan)} yeni kayıt eklendi`) : ""),
+        + (c.new_since_scan ? " · " + t(`sonrasında ${nf.format(c.new_since_scan)} yeni kayıt eklendi`) : "")
+        + (c.changed_since_scan ? " · " + t(`${nf.format(c.changed_since_scan)} kaydın başlığı / yazarı / yılı değişti`) : ""),
+    // 4.5.4 artımlı tarama: yalnızca yeni ve bilgisi değişen kayıtlar (bütün kütüphaneyle karşılaştırılır)
+    alt: { button: "Yalnızca yeni ve değişenleri tara", body: { scope: "new" },
+           show: (c) => !!c.last_scan && !!(c.new_since_scan || c.changed_since_scan) },
     onDone: () => { loadCounts(); load(); },
   });
   $("scanSlot").append(scan.node);
@@ -238,6 +242,11 @@
       const c = await api("/api/duplicates/summary");
       if (researchScope) Object.assign(c, (({ groups, certain }) => ({ suggested: groups, certain }))(await api(`/api/research/${researchScope}/duplicates`)));
       for (const k of ["suggested", "merged", "dismissed"]) $(`n-${k}`).textContent = nf.format(c[k]);
+      // 4.4.15 büyük veritabanında birleşmiş eser sayısı arka planda yenilenir: eski sayı işaretlenir, bitince yeniden sorulur
+      $("n-merged").title = c.merged_pending ? t("Sayı güncelleniyor…") : "";
+      $("n-merged").classList.toggle("pending", !!c.merged_pending);
+      clearTimeout(loadCounts.timer);
+      if (c.merged_pending) loadCounts.timer = setTimeout(loadCounts, 5000);
       scan.setLast(c);
       // kesin eşleşenler ve önerilmeyen çiftler (kimliği çelişen, yaygın başlıklı)
       const btn = $("dupLinkCertain");

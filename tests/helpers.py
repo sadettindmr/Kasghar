@@ -6,8 +6,9 @@ import time
 
 
 def wait_for(cond, timeout=60, step=0.2):
-    end = time.time() + timeout
-    while time.time() < end:
+    # monotonic: bilgisayar uykudan uyanınca duvar saati sıçrar ve süren iş "bitmedi" sayılırdı (4.5.5)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         value = cond()
         if value:
             return value
@@ -100,7 +101,7 @@ def complete_topic(client, pid, query="sepsis", skip_sim=True, skip_rest=True, *
     d = r.json()
     if not skip_rest:   # k–m çalıştırılacak (sıradaki adım k. Mükerrer kayıtlar)
         return d
-    skips = {"dedup": ["enrich_full", "duplicates", "preprints"], "relations": ["relations"], "language": ["lang"]}
+    skips = {"dedup": ["enrich_full", "duplicates", "preprints", "citations"], "relations": ["relations"], "language": ["lang"]}
     while d.get("current") in skips:
         r = client.put(f"/api/research/{pid}/steps/{d['current']}",
                        json={"data": {"skipped": skips[d["current"]]}, "complete": True})

@@ -50,6 +50,7 @@ const Records = (() => {
     tags: new Set(),       // kullanıcı etiketleri
     exclude: new Set(["lang_excluded"]),    // hariç tutulan ilişki kümeleri (preprint, retracted); desteklenmeyen dil varsayılan gizli
     hasAbstract: false, minCited: "",  // özeti olanlar, en az atıf
+    missing: "",         // 4.4.14 eksik bilgi (db.MISSING_FILTERS; veri kalitesi raporundan)
     langCheck: "",       // dil doğrulaması durumu (db.LANG_CHECKS: agree | disagree | filled | corrected | unknown | unchecked)
     checked: new Set(),  // dışa aktarma vb. için işaretlenen kayıtlar
     scope: "all",        // "all": tüm kayıtlar, "fulltext": yalnızca tam metni olan eserler
@@ -130,7 +131,7 @@ const Records = (() => {
   const hasFilter = () => !!(state.q || state.searchId || state.researchId || state.collectionId || state.yearFrom || state.yearTo ||
                              state.types.size || state.designs.size || state.langs.size || state.sources.size || state.relations.size || state.tags.size ||
                              [...state.exclude].some((x) => x !== "lang_excluded") || !state.exclude.has("lang_excluded")
-                             || state.hasAbstract || state.minCited || state.langCheck);
+                             || state.hasAbstract || state.minCited || state.langCheck || state.missing);
 
   // yalnızca dışlananlar istendiyse (İlişki süzgeci) varsayılan gizleme uygulanmaz
   const excludeList = () => [...state.exclude].filter((x) => !(x === "lang_excluded" && state.relations.has("lang_excluded")));
@@ -153,6 +154,7 @@ const Records = (() => {
     if (state.hasAbstract) p.set("has_abstract", "true");
     if (state.minCited) p.set("min_cited", state.minCited);
     if (state.langCheck) p.set("lang_check", state.langCheck);
+    if (state.missing) p.set("missing", state.missing);
     if (state.scope === "fulltext") p.set("fulltext", "true");
     return p;
   }
@@ -416,11 +418,14 @@ const Records = (() => {
     if (qs.get("search_id")) state.searchId = qs.get("search_id");
     if (qs.get("collection_id")) state.collectionId = qs.get("collection_id");
     if (qs.get("tag")) state.tags = new Set([qs.get("tag")]);
+    if (qs.get("missing")) showMissing(qs.get("missing"), false);   // 4.4.14 veri kalitesi raporundan
+    if (qs.get("rel")) state.relations = new Set(qs.getAll("rel"));
     if ([...qs.keys()].length) history.replaceState(null, "", "/library");
     // Liste, filtre sayımlarını beklemeden yüklenir (sayımlar arkadan gelir)
     await Promise.all([loadSearches(), loadCollections(), loadPools(), loadSources(), loadFacets(), loadList()]);
     if (state.searchId) $("recSearch").value = state.searchId;
     if (qs.get("tag")) tagMs.setSelected?.([qs.get("tag")]);
+    if (qs.get("rel")) relMs.setSelected?.(qs.getAll("rel"));
     attachActiveFetch();
     if (deep) select(deep);
   }
@@ -614,6 +619,21 @@ const Records = (() => {
     try { const r = await api(`/api/research/${id}`); name.textContent = r.name; title.textContent = r.name; } catch {}
   }
 
+  // 4.4.14 eksik bilgi süzgeci (veri kalitesi raporundan; db.MISSING_FILTERS): kaldırılabilir not olarak gösterilir
+  const MISSING_LABELS = { no_abstract: "Özeti yok", no_authors: "Yazarı yok", no_year: "Yayın yılı yok", no_container: "Dergi / yayın yeri yok",
+                           no_doi: "DOI'si yok", no_language: "Dili belirlenmemiş", no_type: "Yayın türü belirsiz" };
+  function showMissing(key, load = true) {
+    state.missing = MISSING_LABELS[key] ? key : "";
+    const box = $("recMissing");
+    if (state.missing) {
+      const rm = el("button", { type: "button", class: "link", text: "✕", "aria-label": t("Eksik bilgi süzgecini kaldır") });
+      rm.addEventListener("click", () => showMissing(""));
+      box.replaceChildren(el("span", { text: t("Eksik bilgi:") + " " }), el("b", { text: t(MISSING_LABELS[key]) }), " ", rm);
+    }
+    box.hidden = !state.missing;
+    if (load) reload();
+  }
+
   function clearFilters() {
     state.q = state.searchId = state.researchId = state.collectionId = state.yearFrom = state.yearTo = "";
     $("recCollection").value = ""; $("recPool").value = "";
@@ -627,6 +647,7 @@ const Records = (() => {
     $("fNoUnsupported").checked = true;
     $("fMinCited").value = "";
     state.langCheck = ""; $("fLangCheck").value = ""; langCheckHint();
+    showMissing("", false);
     reload();
   }
 
@@ -1136,7 +1157,7 @@ const Records = (() => {
         types: [...state.types], designs: [...state.designs], languages: [...state.langs], sources: [...state.sources],
         relations: [...state.relations], tags: [...state.tags], fulltext: state.scope === "fulltext",
         exclude: excludeList(), has_abstract: state.hasAbstract, min_cited: state.minCited ? Number(state.minCited) : null,
-        lang_check: state.langCheck || null,
+        lang_check: state.langCheck || null, missing: state.missing || null,
         label: state.searchId ? `arama_${state.searchId}` : (hasFilter() ? "filtre" : "tumu"),
       });
     }
@@ -1498,7 +1519,13 @@ const Records = (() => {
     row("ISBN", m.isbn);
     row("Konular", m.subjects);
     row("Etiketler", tagEditor(rec, m.tags || []));
-    row("Atıf sayısı", m.cited_by != null ? nf.format(m.cited_by) : null);
+    // 4.4.13 eserin atıf sayısı: kaynakların sayısı ile OpenCitations Index sayısının en büyüğü; OpenCitations ayrıca
+    const oc = (rec.oc_citations || []).filter((x) => x.count != null);
+    const ocMax = oc.length ? Math.max(...oc.map((x) => x.count)) : null;
+    const cited = [m.cited_by, ocMax].filter((x) => x != null);
+    row("Atıf sayısı", cited.length ? el("span", {}, el("span", { text: nf.format(Math.max(...cited)) }),
+      oc.length ? el("span", { class: "hint", text: ` · ${t("OpenCitations")}: ${nf.format(ocMax)} (${fmtDate(oc[0].fetched_at)})`
+        + (m.cited_by != null ? ` · ${t("kaynaklar")}: ${nf.format(m.cited_by)}` : "") }) : null) : null);
     row("Atıf anahtarı", rec.citation_key);
     row("Eklenme", fmtDate(rec.created_at) +
         (rec.updated_at && rec.updated_at !== rec.created_at ? ` (güncelleme: ${fmtDate(rec.updated_at)})` : ""));
@@ -1520,7 +1547,8 @@ const Records = (() => {
     const info = [dl];
     const edits = Object.entries(rec.edits || {}).filter(([f]) => f !== "tags");
     if (edits.length) info.push(editsSection(rec, edits));
-    if (m.abstract) info.push(el("p", { class: "section-title", text: "Özet" }), el("p", { class: "abstract", text: m.abstract }));
+    if (m.abstract) info.push(...(typeof LibraryAI !== "undefined" ? [LibraryAI.abstractSection(rec, m.abstract)]
+      : [el("p", { class: "section-title", text: "Özet" }), el("p", { class: "abstract", text: m.abstract })]));
 
     const rel = [];
     if (rec.relations?.length) rel.push(relationsSection(rec));
@@ -1558,11 +1586,15 @@ const Records = (() => {
     const nRel = (rec.relations?.length || 0) + (members.length > 1 ? members.length : 0);
     const TABS = [["info", t("Bilgiler"), info], ["fulltext", t("Tam metin") + (rec.fulltexts?.length ? ` (${rec.fulltexts.length})` : ""), [fulltextSection(rec)]],
                   ["rel", t("İlişkiler") + (nRel ? ` (${nRel})` : ""), rel], ["searches", t("Aramalar") + (rec.searches?.length ? ` (${rec.searches.length})` : ""), srch]];
+    // 4.5.1 tam metinden özet (4.5.2: benzer eserler de): sekme açılınca kurulur (her kayıt seçiminde istek gitmesin)
+    const aiBox = el("div", { class: "lai-tab" });
+    if (typeof LibraryAI !== "undefined") TABS.push(["ai", t("Yapay zekâ"), [aiBox]]);
     const bar = el("div", { class: "detail-tabs", role: "tablist", "aria-label": t("Kayıt ayrıntısı") });
     const panel = el("div", { class: "detail-panel", role: "tabpanel" });
     const draw = () => {
       if (!TABS.some(([k]) => k === detailTab)) detailTab = "info";
       for (const b of bar.children) b.setAttribute("aria-selected", String(b.dataset.tab === detailTab));
+      if (detailTab === "ai" && !aiBox.firstChild) aiBox.append(LibraryAI.summarySection(rec), LibraryAI.similarSection(rec, select));
       panel.replaceChildren(...TABS.find(([k]) => k === detailTab)[2]);
     };
     for (const [key, label] of TABS) {
@@ -1739,16 +1771,23 @@ const Records = (() => {
       tools: () => [
         el("p", { class: "io-sub", text: "Düzenleme" }),
         item(t(`Seçilenleri toplu düzelt… (${nf.format(n)})`), t("Alan değiştir, bul–değiştir, listeye ekle, etiket ekle, kaynaktakine dön"), bulkEditDialog, !n),
-        item(t("Kimlik ve kurum bilgilerini tamamla…"), t("PMC ID Converter ile eksik DOI / PMID / PMCID (aynı kimlikli eserler birleşir), ORCID ile yazar kimlikleri, ROR ile kurumlar (işaretliler ya da listedekiler)"), idsDialog),
+        item(t("Kimlik ve kurum bilgilerini tamamla…"), t("PMC ID Converter ile eksik DOI / PMID / PMCID (aynı kimlikli eserler birleşir), ORCID ile yazar kimlikleri, ROR ile kurumlar, isteğe bağlı OpenCitations ile güncel atıf sayıları (işaretliler ya da listedekiler)"), idsDialog),
         item(t("Dil tespiti ve doğrulaması…"), t("Başlık ve özetten dili yerleşik modelle (fastText, çevrimdışı) tespit eder, kaynağın diliyle karşılaştırır; eksik dili tamamlar, uyuşmazlıkları işaretler (işaretliler ya da listedekiler)"), langDialog),
         item(t("Eksik metadata ve özetleri tamamla…"), t("Özeti, yazarı, yılı, dergisi veya DOI'si eksik kayıtları PubMed, Crossref, Europe PMC, DOAJ, DataCite ve diğer kaynaklarda arar (işaretliler ya da listedekiler)"), enrichDialog),
+        el("p", { class: "io-sub", text: "Yapay zekâ" }),
+        item(t(`Seçilenlerden veri çıkar… (${nf.format(n)})`), t("İşaretli eserlerin tam metinlerinden tanımladığınız alanlar, birebir alıntıyla; tablo ve CSV"), () => LibraryAI.extractDialog([...state.checked]), !n),
+        item(t(`Seçilenlerden rapor yaz… (${nf.format(n)})`), t("İşaretli eserlerin özetlerinden numaralı kaynaklı rapor metni; Markdown"), () => LibraryAI.reportDialog([...state.checked]), !n),
+        item(t(`Seçilenleri Türkçeye çevir… (${nf.format(n)})`), t("İşaretli eserlerin başlık ve özetini Türkçeye çevirir; özgün metin korunur, ayrıntıda Özgün / Türkçe arasında geçilir"), () => LibraryAI.translateDialog([...state.checked]), !n),
+        item(t("Anlamsal arama…"), t("Anlam benzerliğiyle arama: aradığınızı kendi cümlelerinizle yazın; dizine işaretli ya da listedeki eserleri ekleyin"), () => LibraryAI.semanticDialog({ ids: [...state.checked], filter: exportBody("json", "filter"), total: state.total, onOpen: select })),
+        item(t("Yapay zekâ çıktıları…"), t("Hazırlanan özetler, veri çıkarımları ve raporlar: göster, indir, sil"), () => LibraryAI.resultsDialog()),
         el("p", { class: "io-sub", text: "Aramalar" }),
         item(t("Kayıtlı aramaları güncelle…"), t("Tamamlanmış aramaları yalnızca yeni kayıtlar için yeniden çalıştırır"), refreshSearchesDialog),
-        el("a", { class: "io-item wide", href: "/admin#searches" }, el("b", { text: t("Aramaları yönet") }), el("span", { text: t("Arama geçmişi ve silme (Admin > Aramalar)") })),
+        el("a", { class: "io-item wide", href: "/admin#data/history" }, el("b", { text: t("Aramaları yönet") }), el("span", { text: t("Arama geçmişi ve silme (Admin > Veri > Arama geçmişi)") })),
         el("p", { class: "io-sub", text: "Taramalar" }),
         el("a", { class: "io-item wide", href: "/duplicates" }, el("b", { text: t("Mükerrer kayıtları tara") }), el("span", { text: t("Benzer başlıklı kayıtları bul (Mükerrer kayıtlar sayfası)") })),
         el("a", { class: "io-item wide", href: "/relations" }, el("b", { text: t("İlişkileri tara") }), el("span", { text: t("Ön baskı, düzeltme, geri çekme bağları (İlişkiler sayfası)") })),
         el("a", { class: "io-item wide", href: "/relations#retraction" }, el("b", { text: t("Retraction Watch'u güncelle") }), el("span", { text: t("Geri çekilmiş yayınların dökümünü indirip kayıtlarla eşleştirir (İlişkiler sayfası)") })),
+        item(t("Veri kalitesi raporu…"), t("Eksik bilgiler (özet, yazar, yıl, dergi, DOI, dil, yayın türü), şüpheli mükerrerler, geri çekilmiş ve düzeltilmiş eserler; sayılar, listede süzme ve CSV (işaretliler ya da listedekiler)"), qualityDialog),
         el("a", { class: "io-item wide", href: "/language" }, el("b", { text: t("Dil tespiti raporu") }), el("span", { text: t("Kaynağın diliyle uyuşmayan, tespit edilemeyen kayıtlar; elle düzeltme ve yapay zekâ dil önerileri (Dil tespiti sayfası)") })),
         el("a", { class: "io-item wide", href: "/citations" }, el("b", { text: t("Atıf ağları") }), el("span", { text: t("Bir makalenin kaynakçasından ve atıf alanlardan ağ kur (Atıf ağı)") }))],
     };
@@ -1832,9 +1871,11 @@ const Records = (() => {
     const what = n ? t(`işaretli ${nf.format(n)} eser`) : (hasFilter() || state.scope === "fulltext" ? t(`filtreye uyan ${nf.format(state.total)} eser`) : t(`tüm ${nf.format(state.total)} eser`));
     const steps = [["idconv", "Eksik DOI / PMID / PMCID (NCBI PMC ID Converter)", "Yalnızca PMC'deki makaleleri tanır. Eklenen kimlik aynı kimliği taşıyan eserlerle otomatik birleştirilir (mükerrer tespiti)."],
                    ["orcid", "Yazar ORCID'leri (ORCID)", "Yayını ORCID kaydına eklemiş yazarlar; DOI'si olan eserler, eser başına bir istek."],
-                   ["ror", "Kurumlar (ROR)", "Kayıtlardaki kurum adresleri ROR kimliklerine bağlanır; OpenAlex kayıtlarındaki ROR kimlikleri doğrudan alınır."]];
+                   ["ror", "Kurumlar (ROR)", "Kayıtlardaki kurum adresleri ROR kimliklerine bağlanır; OpenAlex kayıtlarındaki ROR kimlikleri doğrudan alınır."],
+                   // 4.4.13 varsayılan kapalı: DOI başına bir istek (dakikada en çok 180), iş başına en çok 20.000 eser
+                   ["occount", "Atıf sayıları (OpenCitations Index)", "DOI'si olan eserlerin güncel atıf sayısı; eser başına bir istek, dakikada en çok 180 (1.000 eser ≈ 6 dk), bir işte en çok 20.000 eser, 30 gün içinde sorulanlar atlanır. Eserin atıf sayısı kaynakların sayısı ile bunun en büyüğü olur."]];
     const boxes = steps.map(([k, label, hint]) => {
-      const cb = el("input", { type: "checkbox", value: k, checked: true });
+      const cb = el("input", { type: "checkbox", value: k, checked: k !== "occount" });
       return [cb, el("label", { class: "chk ids-step" }, cb, el("span", {}, el("b", { text: t(label) }), el("br"), el("span", { class: "hint", text: t(hint) })))];
     });
     if (!(await formDialog(t("Kimlik ve kurum bilgilerini tamamla"), [
@@ -1851,6 +1892,70 @@ const Records = (() => {
       if (state.selected) select(state.selected);
       loadList();
     } catch (err) { toastMsg("err", err.message); }
+  }
+
+  // 4.4.14 Veri kalitesi raporu (kalıcı görev, veri yazmaz): son rapor gösterilir; satırdan listede süzülür, CSV indirilir
+  const QUALITY_GROUPS = { missing: "Eksik bilgi", dup: "Şüpheli mükerrer", retraction: "Geri çekilme ve düzeltme" };
+  async function qualityDialog() {
+    const n = state.checked.size;
+    const what = n ? t(`işaretli ${nf.format(n)} eser`) : (hasFilter() || state.scope === "fulltext" ? t(`filtreye uyan ${nf.format(state.total)} eser`) : t("bütün kütüphane"));
+    const dlg = el("dialog", { class: "confirm-dialog form-dialog quality-dialog", "aria-labelledby": "qdTitle" });
+    const body = el("div", { class: "quality-body" });
+    const status = el("p", { class: "msg", hidden: true, "aria-live": "polite" });
+    const run = el("button", { type: "button", text: t("Raporu hazırla") });
+    const close = el("button", { type: "button", class: "secondary", text: t("Kapat") });
+    const done = () => { dlg.close(); dlg.remove(); };
+    close.addEventListener("click", done);
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); done(); });
+    const draw = (d) => {
+      const r = d?.report;
+      if (!r) { body.replaceChildren(el("p", { class: "hint", text: t("Henüz rapor hazırlanmadı.") })); return; }
+      const pct = (x) => (!r.works ? "" : (100 * x) / r.works < 0.1 ? "<%0,1" : `%${((100 * x) / r.works).toFixed(1).replace(".", ",")}`);
+      const rows = [];
+      let group = null;
+      for (const q of d.rows) {
+        if (q.group !== group) { group = q.group; rows.push(el("tr", { class: "group" }, el("th", { colspan: 4, text: t(QUALITY_GROUPS[group]) }))); }
+        const c = r.counts[q.key] || 0;
+        let act = null;
+        if (c && q.key === "dup") act = el("a", { href: "/duplicates", text: t("Mükerrer kayıtlar →") });
+        else if (c) {
+          act = el("button", { type: "button", class: "link", text: t("Listede göster") });
+          act.addEventListener("click", () => {
+            done();
+            if (q.group === "missing") showMissing(q.key);
+            else { state.relations = new Set([q.key]); relMs.setSelected?.([q.key]); reload(); }
+          });
+        }
+        rows.push(el("tr", {}, el("td", { text: t(q.label) }), el("td", { class: "num", text: nf.format(c) }), el("td", { class: "num", text: c ? pct(c) : "" }), el("td", {}, act)));
+      }
+      const when = r.at ? new Date(r.at).toLocaleString() : "";
+      body.replaceChildren(
+        el("p", { class: "hint", text: t(`Son rapor: ${when} · kapsam: ${r.scope || "—"} · ${nf.format(r.works)} eser, ${nf.format(r.problem_works)} eserde en az bir sorun.`) }),
+        el("div", { class: "rs-scroll" }, el("table", { class: "quality-table" },
+          el("thead", {}, el("tr", {}, el("th", { text: t("Sorun") }), el("th", { class: "num", text: t("Eser") }), el("th", { class: "num", text: "%" }), el("th", {}))),
+          el("tbody", {}, ...rows))),
+        el("p", { class: "hint", text: t("Listede göster, raporun kapsamını değil Kütüphane'deki güncel süzgeçleri kullanır; seçilen sorun süzgeçlere eklenir.") }),
+        r.csv ? el("p", {}, el("a", { href: "/api/quality/report.csv", download: "", text: t("Sorunlu eserler (CSV)") })) : null);
+    };
+    dlg.append(el("h3", { id: "qdTitle", text: t("Veri kalitesi raporu") }),
+      el("p", { class: "hint", text: t(`Eser düzeyinde: eserin hiçbir kaydında (elle düzeltmeler dahil) bulunmayan bilgiler, karar bekleyen mükerrer önerileri (son mükerrer taramasına göre), geri çekilmiş ve düzeltilmiş eserler. Veri değiştirilmez. Yeni raporun kapsamı: ${what}. Bütün kütüphanede birkaç dakika sürebilir; arka planda çalışır.`) }),
+      body, status, el("div", { class: "actions" }, close, run));
+    document.body.append(dlg);
+    dlg.showModal();
+    body.replaceChildren(bookLoader(t("Son rapor yükleniyor…")));
+    try { draw(await api("/api/quality")); } catch (err) { body.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+    run.addEventListener("click", async () => {
+      const req = exportBody("bibtex", n ? "selected" : "filter");
+      delete req.format; delete req.sort; delete req.desc; delete req.label;
+      req.scope_label = what;
+      run.disabled = true;
+      try {
+        const job = await api("/api/quality", req);
+        const fin = await followTaskBox(job, status);
+        if (fin?.state === "done") { status.hidden = true; draw(await api("/api/quality")); }
+      } catch (err) { status.hidden = false; status.className = "msg err"; status.textContent = err.message; }
+      run.disabled = false;
+    });
   }
 
   // Dil tespiti ve doğrulaması (kalıcı görev; yerleşik fastText modeli, ağ isteği yok)

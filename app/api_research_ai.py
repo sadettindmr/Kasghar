@@ -304,7 +304,7 @@ def ai_screen_status(pid: int, stage: str):
         t = max((j for j in scan_jobs.values() if j.kind == "ai_screen" and _task_pid(j) == pid),
                 key=lambda j: j.started, default=None)
     out["task"] = t.snapshot() if t else None
-    out["interrupted"] = None if t else api_ai.interrupted("ai_screen", lambda pr: pr.get("research_id") == pid and pr.get("stage") == stage)
+    out["interrupted"] = None if t and t.state == "running" else api_ai.interrupted("ai_screen", lambda pr: pr.get("research_id") == pid and pr.get("stage") == stage)
     return out
 
 

@@ -58,6 +58,8 @@ STEPS = [
     ("ft_screen", "s", "Tam metin taraması", 4, REVIEW, True),
     ("prisma", "t", "Analizler ve PRISMA akış şeması", 4, REVIEW, True),
     ("charms", "u", "Veri çıkarımı (CHARMS)", 5, REVIEW, True),
+    # 4.4.5 dahil edilen çalışmaların yanlılık riski ve uygulanabilirliği (PROBAST+AI / PROBAST); Türk alfabesinde u'dan sonra ü
+    ("rob", "ü", "Yanlılık riski (PROBAST)", 5, REVIEW, True),
     ("refpool", "v", "Referans havuzu", 5, BOTH, True),
     # 4.4.3 makale yazımından önce: havuzun eksik tam metinleri, base makaleler (derleme), kaynak puanları
     ("ref_fulltext", "w", "Eksik tam metinler", 5, BOTH, True),
@@ -426,6 +428,8 @@ PREP_SUBS = [
     ("duplicates", "Mükerrer kayıt taraması", True),
     ("preprints", "Ön baskı ↔ yayımlanmış sürüm eşleşmesi", True),
     ("relations", "Yayın ilişkileri taraması (düzeltme, geri çekme, endişe bildirimleri)", True),
+    # 4.4.13 k.: havuz küçüldükten sonra (DOI başına bir istek, dakikada en çok 180)
+    ("citations", "Atıf sayıları (OpenCitations Index)", True),
 ]
 PREP_KEYS = [x[0] for x in PREP_SUBS]
 # hangi araştırma adımının alt adımları. h. ön elemede Retraction Watch filtreden önce (geri çekilme işareti güncel
@@ -433,13 +437,56 @@ PREP_KEYS = [x[0] for x in PREP_SUBS]
 # 4.3.1 k. (B5 + B6): kalan küçük havuzda tam zenginleştirme (ardından kimlikle tekilleştirme ve h. ölçütleri yeniden),
 # mükerrer taraması ve ön baskı ↔ yayımlanmış sürüm (l.'den taşındı); l. (B7) yalnızca bildirim ilişkileri
 STEP_SUBS = {"filter": ["retraction"], "enrich_light": ["abstracts", "ids", "dedup_ids"], "language": ["lang"],
-             "dedup": ["enrich_full", "duplicates", "preprints"], "relations": ["relations"]}
+             "dedup": ["enrich_full", "duplicates", "preprints", "citations"], "relations": ["relations"]}
 SUB_STEP = {sub: step for step, subs in STEP_SUBS.items() for sub in subs}
 # İlişkiler nedeniyle havuzdan otomatik çıkarılanlar (aşama rel; 4.3.1'den yayımlanmış sürümü olan ön baskı k.'da,
 # geri çekilmiş l.'de bulunur, ikisini de api_research._auto_relations yazar)
 # 4.3.1: ilişki türlerinin adımları: ön baskı ↔ yayımlanmış sürüm k.'da (B6), bildirimler l.'de (B7)
 REL_GROUPS = {"preprint": ("preprint", "version"), "notice": ("correction", "retraction", "concern")}
-REL_REASONS = {"retracted": "Geri çekilmiş yayın", "preprint_published": "Yayımlanmış sürümü olan ön baskı"}
+REL_REASONS = {"retracted": "Geri çekilmiş yayın", "preprint_published": "Yayımlanmış sürümü olan ön baskı",
+               "retracted_related": "Geri çekilmiş yayınla ilişkili (geri çekilmeden önce yayımlanmış)"}
+
+# 4.4.11 geri çekilen yayınla ilişkili yayınlar (l.): geri çekilmiş esere onaylı bir ilişkiyle bağlı (ön baskı, sürüm,
+# düzeltme…) eser, geri çekilmeden önce yayımlandıysa onunla birlikte çıkarılır; sonra yayımlandıysa kalır. Tarihler
+# kesinliklerine göre aralıktır (yalnızca yıl: bütün yıl); aralıklar örtüşürse karar verilmez (eser kalır, listelenir).
+_DATE_RE = re.compile(r"^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
+
+
+def date_range(published, year=None):
+    """Yayın tarihinin (en erken, en geç) aralığı: "2019-03-05" → tek gün, "2019-03" → ay, "2019" ya da yalnızca yıl →
+    bütün yıl; geçersizse yıla düşer, o da yoksa None."""
+    import calendar
+    from datetime import date
+    m = _DATE_RE.match(str(published or "").strip())
+    if m:
+        y, mo, d = int(m.group(1)), m.group(2), m.group(3)
+        try:
+            if mo and d:
+                x = date(y, int(mo), int(d))
+                return x, x
+            if mo:
+                return date(y, int(mo), 1), date(y, int(mo), calendar.monthrange(y, int(mo))[1])
+            return date(y, 1, 1), date(y, 12, 31)
+        except ValueError:
+            pass
+    if year:
+        try:
+            return date(int(year), 1, 1), date(int(year), 12, 31)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def retraction_related_verdict(related, retraction) -> str:
+    """İlişkili eserin yayın aralığı ile geri çekme aralığına göre: before (geri çekilmeden önce yayımlanmış, birlikte
+    çıkarılır), after (sonra yayımlanmış, kalır), unknown (tarih yok ya da aralıklar örtüşüyor; kalır)."""
+    if not related or not retraction:
+        return "unknown"
+    if related[1] < retraction[0]:
+        return "before"
+    if related[0] > retraction[1]:
+        return "after"
+    return "unknown"
 
 
 def _prep_state(d: dict, complete: bool, ctx: dict, step: str) -> dict:
@@ -1072,7 +1119,8 @@ PRISMA_LINES = {
 }
 # (aşama, neden) → (kutu, satır); "*" aşamanın diğer nedenleri. ta / ft satırları neden başına (TA_REASONS / FT_REASONS).
 PRISMA_MAP = {
-    ("rel", "retracted"): ("removed", "retracted"), ("rel", "preprint_published"): ("removed", "duplicate"),
+    ("rel", "retracted"): ("removed", "retracted"), ("rel", "retracted_related"): ("removed", "retracted"),
+    ("rel", "preprint_published"): ("removed", "duplicate"),
     ("auto", "year"): ("removed", "date"), ("auto", "language"): ("removed", "language"),
     ("auto", "format"): ("removed", "pubtype"), ("auto", "preprint"): ("removed", "preprint"),
     ("auto", "retracted"): ("removed", "retracted"), ("auto", "notice"): ("removed", "retracted"),
@@ -1177,6 +1225,22 @@ def _clean_charms(d: dict, complete: bool, ctx=None) -> dict:
             "note": _text(d.get("note"), 1000)}
 
 
+def _clean_rob(d: dict, complete: bool, ctx=None) -> dict:
+    """ü. Yanlılık riski (PROBAST, 4.4.5): araç (PROBAST+AI / PROBAST); ctx = api_probast.step_ctx (sayılar).
+    Değerlendirmeler adımın verisinde değil research_rob'da. Tamamlamak için dahil edilen her eserin değerlendirmesi
+    tamamlanmış olmalı (tür ve bütün alan / uygulanabilirlik yargıları)."""
+    import probast
+    ctx = ctx or {}
+    tool = d.get("tool") if d.get("tool") in probast.TOOLS else probast.DEFAULT_TOOL
+    if complete:
+        if not ctx.get("works"):
+            raise StepError("s. Tam metin taramasında dahil edilen eser yok.")
+        if ctx.get("incomplete"):
+            raise StepError(f"{ctx['incomplete']} eserin değerlendirmesi eksik: çalışma türünü seçin, bütün alanları ve "
+                            "uygulanabilirliği değerlendirin.")
+    return {"tool": tool, "counts": {k: v for k, v in ctx.items() if k != "tool"}, "note": _text(d.get("note"), 1000)}
+
+
 def _clean_refpool(d: dict, complete: bool, ctx=None) -> dict:
     """v. Referans havuzu (4.4.2): ctx = {included, refs, total, roles}. Tamamlamak için havuzda en az bir kaynak
     olmalı. Kaynaklar adımın verisinde değil research_refs'te; burada yalnızca sayılar ve not saklanır."""
@@ -1223,11 +1287,12 @@ def _clean_writing(d: dict, complete: bool, ctx=None) -> dict:
         raise StepError(f"Onaylanmamış bölüm var ({ctx.get('approved', 0)} / {ctx.get('sections')} onaylı).")
     s = ctx.get("settings") or {}
     return {"refs": s.get("refs"), "style": s.get("style"), "ref_ids": s.get("ref_ids") or [], "study": s.get("study") or {},
+            "checklist": s.get("checklist") or {},
             "counts": {k: v for k, v in ctx.items() if k != "settings"}, "note": _text(d.get("note"), 1000)}
 
 
 CLEANERS = {"ref_fulltext": _clean_ref_fulltext, "base_articles": _clean_base, "ref_scores": _clean_ref_scores,
-            "writing": _clean_writing, "writing_original": _clean_writing, "refpool": _clean_refpool, "charms": _clean_charms, "topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
+            "writing": _clean_writing, "writing_original": _clean_writing, "refpool": _clean_refpool, "charms": _clean_charms, "rob": _clean_rob, "topic_ai": _clean_topic_ai, "topic_screen": _clean_topic_screen, "sources": _clean_sources, "dedup": _clean_prep, "relations": _clean_prep, "language": _clean_prep, "ta_screen": _clean_stage, "ft_screen": _clean_stage,
             "fulltext": _clean_fulltext, "prisma": _clean_prisma, "enrich_light": _clean_prep, "edit": _clean_edit, "filter": _clean_filter,
             "type": _clean_type, "topic": _clean_topic, "question": _clean_question, "keywords": _clean_keywords,
             "search": _clean_search, "merge": _clean_merge}

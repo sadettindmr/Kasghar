@@ -19,7 +19,7 @@ def test_orphaned_running_job_is_resumable(client, db, fake, monkeypatch):
     monkeypatch.setattr(api_multi, "MULTI_RETRY_WAITS", (0, 0, 0))
     fake.reset([article(i) for i in range(60)], delay=0.05)
     mid = start_multi(client)
-    jid = wait_for(lambda: ((r := client.get(f"/api/multi/runs/{mid}").json())["live"].get("fake", {}).get("done") or 0) >= 10
+    jid = wait_for(lambda: ((client.get(f"/api/multi/runs/{mid}").json())["live"].get("fake", {}).get("done") or 0) >= 10
                    and db.multi_get(mid)["job_ids"]["fake"])
     # uygulama kapanırken iş "running" kaydedilir; açılışta sürdürülemediğini varsay (bellekten çıkar)
     core.SHUTTING_DOWN.set()

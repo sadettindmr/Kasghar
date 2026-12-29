@@ -45,6 +45,14 @@ ALIASES = {"başlık": "title", "baslik": "title", "ti": "title",
            "etiket": "tag", "tags": "tag",
            "yıl": "year", "yil": "year", "py": "year"}
 DEFAULT_FIELDS = ["title", "author", "journal", "doi", "pmid"]
+# 4.5.4 alan öneksiz terim PMID'de yalnızca rakamsa aranır: meta->>'pmid' her satırda JSONB meta'yı açtırıyordu (2,6
+# milyon kayıtta "sepsis" aramasının ilk sayfası 106 sn; PMID rakamdır, kelime eşleşemez)
+_PMID_TEXT = re.compile(r"^[\d*]+$")
+# 4.5.4 Kütüphane arama dizini (work_search; textsearch.py) hazırsa özet ve anahtar kelime terimleri dizinden aranır
+# (kelime esaslı, İngilizce kök; JSONB meta içinde düz metin araması 1 milyon eserde terim başına 30–120 sn). Dizinden
+# sonra eklenen kayıtlar dizin güncellenene kadar düz metinle aranır (FTS.since).
+FTS_WEIGHT = {"abstract": "C", "keyword": "B"}
+FTS_CONFIG = "english"
 OPS = {"AND": "AND", "VE": "AND", "OR": "OR", "VEYA": "OR", "NOT": "NOT", "DEĞİL": "NOT", "DEGIL": "NOT"}
 
 _TOKEN = re.compile(r'\s*(?:(\()|(\))|(-)(?=\S)|([^\s:()"]+):(?=\S)|"([^"]*)"?|([^\s()"]+))')
@@ -185,31 +193,62 @@ def _year_sql(text: str, params: list) -> str:
     return "r.year = %s"
 
 
-def to_sql(node, params: list, default_fields: list[str]) -> str:
+@dataclass
+class FTS:
+    """Kütüphane arama dizininin durumu: since = son dizin güncellemesi (sonra eklenen kayıtlar düz metinle)."""
+    since: object
+
+
+def _fts_text(text: str, weight: str) -> str | None:
+    """Terim → to_tsquery metni (kelimeler <-> ile, sondaki * önek); kelime içi * ya da kelimesiz terimde None
+    (düz metin araması)."""
+    if "*" in text.rstrip("*").replace("* ", " "):
+        return None
+    words = re.findall(r"[^\W_][\w'’\-]*\*?|\d[\w\-]*\*?", text, re.UNICODE)
+    parts = []
+    for w in words:
+        prefix = w.endswith("*")
+        core = w.rstrip("*").replace("'", "").replace("’", "").strip("-")
+        if core:
+            parts.append(f"'{core}':{'*' if prefix else ''}{weight}")
+    return " <-> ".join(parts) if parts else None
+
+
+def to_sql(node, params: list, default_fields: list[str], fts: FTS | None = None) -> str:
     if isinstance(node, Term):
         if node.field == "year":
             return _year_sql(node.text, params)
-        exprs = [e for f in ([node.field] if node.field else default_fields) for e in FIELDS[f]]
+        if fts is not None and node.field in FTS_WEIGHT:
+            tsq = _fts_text(node.text, FTS_WEIGHT[node.field])
+            if tsq:
+                # eser düzeyinde (eserin herhangi bir kaydında; liste eser başına); dizinden sonra eklenenler düz metinle
+                params += [tsq, fts.since, _like(node.text)]
+                return (f"r.work_id IN (SELECT s.work_id FROM work_search s WHERE s.tsv @@ to_tsquery('{FTS_CONFIG}', %s) "
+                        f"UNION SELECT n.work_id FROM records n WHERE n.created_at > %s AND {FIELDS[node.field][0].replace('r.', 'n.')} ILIKE %s)")
+        fields = [node.field] if node.field else [f for f in default_fields if f != "pmid" or _PMID_TEXT.match(node.text)]
+        exprs = [e for f in fields for e in FIELDS[f]]
         parts = []
         for e in exprs:
             params.append(_like(node.text))
             # Sütun doğrudan karşılaştırılır (trigram dizinleri kullanılabilsin); boş alanların NULL'u
             # NOT tarafında COALESCE ile ele alınır
             parts.append(e.format(p="%s") if "{p}" in e else f"{e} ILIKE %s")
+        if not parts:   # aranacak alan kalmadı
+            return "false"
         return "(" + " OR ".join(parts) + ")"
     if node[0] == "NOT":
-        return f"NOT COALESCE({to_sql(node[1], params, default_fields)}, false)"
-    return f"({to_sql(node[1], params, default_fields)} {node[0]} {to_sql(node[2], params, default_fields)})"
+        return f"NOT COALESCE({to_sql(node[1], params, default_fields, fts)}, false)"
+    return f"({to_sql(node[1], params, default_fields, fts)} {node[0]} {to_sql(node[2], params, default_fields, fts)})"
 
 
-def where(q: str, include_fulltext: bool = False) -> tuple[str | None, list]:
-    """Sorgudan SQL koşulu. Boş sorgu için (None, [])."""
+def where(q: str, include_fulltext: bool = False, fts: FTS | None = None) -> tuple[str | None, list]:
+    """Sorgudan SQL koşulu. Boş sorgu için (None, []). fts: Kütüphane arama dizini hazırsa (özet / anahtar kelime)."""
     node = parse(q)
     if node is None:
         return None, []
     params: list = []
     fields = DEFAULT_FIELDS + (["fulltext"] if include_fulltext else [])
-    return to_sql(node, params, fields), params
+    return to_sql(node, params, fields, fts), params
 
 
 def positive_terms(q: str, any_field: bool = False) -> list[str]:

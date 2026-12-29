@@ -157,9 +157,9 @@ def duplicates_unlink(req: RecordRef):
 @task("duplicates")
 def _task_duplicates(params, progress, cancelled, state):
     # kaldığı yerden sürdürülebilir: uygulama yeniden başlarsa tarama tamamlanan parçalardan devam eder
-    if params.get("scope") == "new":  # artımlı: son taramadan sonra eklenenler, tüm veritabanıyla karşılaştırılır
+    if params.get("scope") == "new":  # artımlı: son taramadan sonra eklenen ve bilgisi değişen kayıtlar, tüm veritabanıyla
         r = run_exclusive(GRAPH_TASKS["duplicates"], progress, cancelled,
-                          lambda: db.scan_duplicates_new(progress, cancelled))
+                          lambda: db.scan_duplicates_new(progress, cancelled, state))
     else:
         r = run_exclusive(GRAPH_TASKS["duplicates"], progress, cancelled,
                           lambda: db.scan_duplicates_resumable(progress, cancelled, state))
@@ -236,7 +236,7 @@ def retraction_update(req: ForceRequest | None = None):
 
 
 class DupScanRequest(BaseModel):
-    scope: Literal["full", "new"] = "full"   # new: yalnızca son taramadan sonra eklenen kayıtlar (tüm veritabanıyla)
+    scope: Literal["full", "new"] = "full"   # new: son taramadan sonra eklenen ve bilgisi değişen kayıtlar (tüm veritabanıyla)
 
 
 @router.post("/api/duplicates/scan")

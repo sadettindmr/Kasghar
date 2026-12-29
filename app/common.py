@@ -24,8 +24,12 @@ try:
 except ImportError:  # Windows
     fcntl = None
 
-STATE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or
-                         os.path.expanduser("~/.cache"), "crossref_to_bibtex")  # hız sınırı durum dosyaları
+# Hız sınırı / bütçe bekleme dosyaları kalıcı veri klasöründe (core.DATA_DIR ile aynı varsayılan; imajda /data/app,
+# hacimde): uygulama yeniden kurulunca kaynağın bildirdiği bekleme (ör. Semantic Scholar günlük bütçesi) unutulmaz.
+# 4.4.7'den önce ~/.cache/crossref_to_bibtex'teydi (kapsayıcının yazılabilir katmanı, her kurulumda siliniyordu).
+STATE_DIR = os.path.join(os.environ.get("DATA_DIR") or
+                         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"),
+                         "ratelimit")
 
 
 class SourceError(Exception):

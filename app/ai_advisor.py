@@ -25,15 +25,22 @@ PROFILES = {
     "ta_screen": ("medium", 8192),
     "ft_screen": ("large", 32768),
     "charms": ("large", 32768),
+    "probast": ("large", 32768),
     "ref_match": ("medium", 8192),
     "writing": ("large", 32768),
+    "cite_check": ("medium", 8192),
     "lang": ("small", 4096),
     "lang_filter": ("medium", 4096),
     "relations": ("small", 4096),
     "duplicates": ("medium", 4096),
+    "pubtype": ("small", 4096),
     "prisma_report": ("large", 8192),
     "translate": ("medium", 8192),
-    "summary": ("medium", 8192),
+    "search_chat": ("medium", 4096),
+    "summary": ("medium", 16384),
+    "lib_extract": ("large", 32768),
+    "lib_report": ("large", 32768),
+    "semantic": ("embed", 8192),
 }
 # Boy başına parametre üst sınırı (milyar; hız) ve modele ayrılan belleğin kullanılabilecek payı (toplu görevlerde
 # bilgisayar başka işlere de yetsin diye pay)

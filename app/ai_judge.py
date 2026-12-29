@@ -13,21 +13,48 @@ from __future__ import annotations
 import re
 
 import ai_layer
+import pubtypes
 
 PROMPT_VERSION = "2.6.3"
 LANG_PROMPT_VERSION = "2.6.6"   # dil: başlık ve özet dili ayrı (daha eski dil önerileri yeniden sorulur)
+PUBTYPE_PROMPT_VERSION = "4.4.12"
 
 
 def prompt_version(kind: str) -> str:
-    return LANG_PROMPT_VERSION if kind == "lang" else PROMPT_VERSION
-KINDS = ("lang", "relation", "dup")
+    return {"lang": LANG_PROMPT_VERSION, "pubtype": PUBTYPE_PROMPT_VERSION}.get(kind, PROMPT_VERSION)
+
+
+# 4.4.12 yayın türü (biçim) önerisi: türü güvenilir bilinmeyen eserlere (kaynak yalnızca "dergi makalesi / diğer"
+# demiş) eser başına; karar pubtypes.FORMATS anahtarı ya da unsure. Uygulanınca eserin türü elle düzeltme olur.
+PUBTYPE_FORMATS = tuple(k for k in pubtypes.FORMATS if k not in ("preprint", "trial_registration"))
+KINDS = ("lang", "relation", "dup", "pubtype")
 DECISIONS = {"lang": None,                                   # karar = dil kodu (ISO 639-1) ya da "und"
              "relation": ("confirm", "dismiss"),
-             "dup": ("same", "different")}
-BATCH = {"lang": (20, 20), "relation": (1, 5), "dup": (1, 5)}   # (yerel, bulut) bir istekte öğe
-BATCH_MAX = {"lang": 25, "relation": 10, "dup": 10}
-ITEM_TOKENS = {"lang": 75, "relation": 150, "dup": 150}      # öğe başına yanıt payı (girintili JSON da sığsın)
-ABSTRACT = {"lang": 300, "relation": 900, "dup": 700}        # öğe başına özet (karakter)
+             "dup": ("same", "different"),
+             "pubtype": PUBTYPE_FORMATS}
+BATCH = {"lang": (20, 20), "relation": (1, 5), "dup": (1, 5), "pubtype": (5, 10)}   # (yerel, bulut) bir istekte öğe
+BATCH_MAX = {"lang": 25, "relation": 10, "dup": 10, "pubtype": 20}
+ITEM_TOKENS = {"lang": 75, "relation": 150, "dup": 150, "pubtype": 90}   # öğe başına yanıt payı (girintili JSON da sığsın)
+ABSTRACT = {"lang": 300, "relation": 900, "dup": 700, "pubtype": 500}     # öğe başına özet (karakter)
+# istemde biçimlerin İngilizce tanımı (anahtar → tanım)
+PUBTYPE_DEFS = {
+    "journal_article": "research article or review article with its own study / synthesis (structured content, results)",
+    "editorial": "editorial, editor's note, foreword, introduction to an issue",
+    "letter": "letter to the editor, correspondence, reply to a letter, research letter without full structure",
+    "comment": "commentary / viewpoint / perspective / opinion about other work, news, interview",
+    "erratum": "correction / erratum / corrigendum notice",
+    "retraction_notice": "retraction or withdrawal notice, expression of concern",
+    "conference_paper": "full conference paper in proceedings",
+    "conference_abstract": "conference / meeting abstract, poster or oral presentation abstract",
+    "proceedings": "a whole proceedings volume",
+    "book": "a whole book", "book_chapter": "a chapter of a book",
+    "reference_entry": "encyclopedia / reference work entry",
+    "thesis": "thesis or dissertation", "report": "report, working paper, technical / government report",
+    "guideline": "clinical practice guideline, consensus or position statement",
+    "standard": "standard document", "dataset": "dataset or software",
+    "supplementary": "supplementary material, figure, table or appendix as a separate item",
+    "peer_review": "peer review report", "other": "anything else (issue table of contents, cover, index, announcement)",
+}
 REL_KINDS = {"preprint": "the LATER record is the peer-reviewed published version of the EARLIER preprint "
                          "(same study: same research question, methods and largely the same authors; title may change)",
              "version": "the LATER record is a new version of the same work as the EARLIER one",
@@ -89,6 +116,15 @@ SYSTEM = {
                 "title is normal. For each pair apply the 'Check' line given for that relation type; for correction, "
                 "retraction and concern notices the notice itself is short and has no study design: judge whether it "
                 "refers to exactly this EARLIER article. Confirm only with clear evidence.",
+    "pubtype": "You classify the publication FORMAT of bibliographic records whose databases only say 'journal "
+               "article' or 'other'. Choose one format key for each record from this list:\n"
+               + "\n".join(f"- {k}: {PUBTYPE_DEFS[k]}" for k in PUBTYPE_FORMATS)
+               + "\nJudge by the title, journal, pages and the abstract. A record with a structured or substantive "
+                 "abstract reporting a study or a review is journal_article. Titles like 'Editorial', 'Letter', "
+                 "'Reply', 'In response to', 'Comment on', 'Correction', 'Erratum', 'Retraction', 'Abstracts of the "
+                 "... meeting' are strong evidence. Very short items (1–2 pages) without an abstract are often "
+                 "editorial, letter or comment. Use unsure when the evidence is not enough; do not guess "
+                 "journal_article just because it is the most common.",
     "dup": "You judge whether two bibliographic records describe the SAME publication (duplicate records of one article "
            "from different databases) or DIFFERENT publications. Different: a preprint vs its published version, a "
            "conference abstract vs the full article, an erratum vs the article, a translation, parts of a series, "
@@ -110,29 +146,40 @@ ITEMS = {
     "dup": {"type": "object", "properties": {"decision": {"type": "string", "enum": ["same", "different"]},
                                              "confidence": ai_layer.CONFIDENCE, "rationale": _RATIONALE},
             "required": ["decision"]},
+    "pubtype": {"type": "object", "properties": {"decision": {"type": "string", "enum": [*PUBTYPE_FORMATS, "unsure"]},
+                                                 "confidence": ai_layer.CONFIDENCE, "rationale": _RATIONALE},
+                "required": ["decision"]},
 }
 LEAD = {"lang": "Judge these {n} record(s):", "relation": "Judge these {n} suggested relation(s):",
-        "dup": "Judge these {n} record pair(s):"}
+        "dup": "Judge these {n} record pair(s):", "pubtype": "Classify these {n} record(s):"}
 
 
 def spec(kind: str) -> ai_layer.Spec:
     return ai_layer.Spec(task=ROUTE_TASK[kind], version=prompt_version(kind), system=SYSTEM[kind], item=ITEMS[kind],
                          item_tokens=ITEM_TOKENS[kind], lead=LEAD[kind], decision="title" if kind == "lang" else "decision",
-                         unsure=("und",) if kind == "lang" else (), agree=("title", "abstract") if kind == "lang" else ())
+                         unsure=("und",) if kind == "lang" else ("unsure",) if kind == "pubtype" else (), agree=("title", "abstract") if kind == "lang" else ())
 
 
-ROUTE_TASK = {"lang": "lang", "relation": "relations", "dup": "duplicates"}   # görev yönlendirme anahtarı (ai.TASKS)
+ROUTE_TASK = {"lang": "lang", "relation": "relations", "dup": "duplicates", "pubtype": "pubtype"}   # görev yönlendirme anahtarı (ai.TASKS)
 
 
 def per_item(kind: str, budget: int, batch: int) -> int:
     """Öğe başına özet uzunluğu: bütçe görevin parti büyüklüğüne bölünür (son parti kısa olsa da aynı metin: önbellek)."""
-    return max(150, min(ABSTRACT[kind], budget // max(1, batch) // (1 if kind == "lang" else 2) - 250))
+    return max(150, min(ABSTRACT[kind], budget // max(1, batch) // (1 if kind in ("lang", "pubtype") else 2) - 250))
 
 
 def item_text(kind: str, x: dict, per: int) -> str:
     """İstemde bir öğe: lang {title, abstract}; relation {kind, score, earlier, later}; dup {a, b}."""
     if kind == "lang":   # ipucu (kaynak / fastText) verilmez: karar bağımsız olsun, sonra karşılaştırılır
         return f"Title: {_clip(x.get('title'), 300)}" + (f"\nAbstract: {_clip(x.get('abstract'), per)}" if x.get("abstract") else "")
+    if kind == "pubtype":   # kaynakların bildirdiği türler ipucu olarak verilir (hepsi "dergi makalesi / diğer")
+        loc = " · ".join(f"{k} {x[f]}" for k, f in (("vol.", "volume"), ("no.", "issue"), ("pp.", "pages")) if x.get(f))
+        return (f"Title: {_clip(x.get('title'), 400)}\n"
+                + (f"Journal: {_clip(x.get('container'), 150)}\n" if x.get("container") else "")
+                + (f"Year: {x['year']}\n" if x.get("year") else "")
+                + (f"Issue: {loc}\n" if loc else "")
+                + (f"Database types: {_clip(x.get('source_types'), 200)}\n" if x.get("source_types") else "")
+                + (f"Abstract: {_clip(x.get('abstract'), per)}" if x.get("abstract") else "Abstract: (none)"))
     if kind == "relation":
         sim = f"Title similarity: {x['score']:.2f}\n" if isinstance(x.get("score"), (int, float)) else ""
         return (f"Suggested relation: {REL_KINDS.get(x['kind'], x['kind'])}.\n"
@@ -151,6 +198,10 @@ def normalize(kind: str, g: dict | None) -> dict | None:
     lang: geçerli dil kodu yoksa None; karar = özetin dili (yoksa başlığın)."""
     if not g:
         return None
+    if kind == "pubtype":   # value: eserin türü olarak yazılacak ad (FORMATS)
+        fmt = pubtypes.FORMATS.get(g["decision"])
+        return {"decision": g["decision"] if fmt else "unsure", "value": fmt[0] if fmt else None,
+                "confidence": g.get("confidence"), "rationale": g.get("rationale") or ""}
     if kind != "lang":
         return {"decision": g["decision"], "value": None, "confidence": g.get("confidence"), "rationale": g.get("rationale") or ""}
     norm = lambda v: (lambda c: c if LANG_RE.match(c) else None)(str(v or "").strip().lower()) if v else None
@@ -199,7 +250,7 @@ def has_abstract(x: dict | None) -> bool:
 
 def basis(kind: str, item: dict) -> str:
     """Karar dayanağı: dilde kaydın özeti; ilişki / mükerrerde iki kaydın da özeti varsa başlık ve özet."""
-    if kind == "lang":
+    if kind in ("lang", "pubtype"):
         ok = has_abstract(item)
     elif kind == "relation":
         ok = has_abstract(item.get("earlier")) and has_abstract(item.get("later"))

@@ -22,7 +22,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import api_admin
@@ -38,16 +38,27 @@ import api_records
 import api_search
 import api_research
 import api_active
+import api_dual
 import api_catchup
+import api_research_refresh
+import api_merge_history
 import api_charms
+import api_probast
 import api_refpool
 import api_reffiles
 import api_refscores
 import api_writing
+import api_cite_check
+import api_checklist
+import api_probast_ai
 import api_research_ai
 import api_topic_sim
 import api_ai_judge
 import api_languages
+import api_library_ai
+import api_search_index
+import api_security
+import security
 import catalog
 from api_fulltext import _start_enrich_job, _start_fetch_job
 from core import (
@@ -142,13 +153,14 @@ def resume_interrupted_jobs():
 def _wait_for_database(limit: float = 900) -> bool:
     """Veritabanı hazır olana kadar bekler. Docker yeniden başlatınca (Mac uykusu, Docker Desktop güncellemesi)
     uygulama veritabanını beklemeden açılır; PostgreSQL düzgün kapatılmadıysa kurtarma dakikalar sürebilir."""
-    end, said = time.time() + limit, False
+    # monotonic: bilgisayar uykudan uyanınca duvar saati ileri sıçrar, süre beklenmeden dolardı
+    end, said = time.monotonic() + limit, False
     while True:
         try:
             db.jobs_in_state(("running",), "none")
             return True
         except DatabaseUnavailable as e:
-            if time.time() > end:
+            if time.monotonic() > end:
                 print(f"Yarım kalan işler sürdürülemedi: veritabanı {int(limit)} sn içinde açılmadı ({e}).", flush=True)
                 return False
             if not said:
@@ -176,7 +188,7 @@ def _dedupe_tasks(rows: list[dict]) -> list[dict]:
     return keep
 
 
-NO_AUTO_RESUME = {"ai_judge", "ai_screen", "charms", "ref_match", "writing"}   # yapay zekâ görevleri (yerel model) açılışta sürdürülmez
+NO_AUTO_RESUME = {"ai_judge", "ai_screen", "charms", "ref_match", "writing", "cite_check", "rob_ai", "library_ai"}   # yapay zekâ görevleri (yerel model) açılışta sürdürülmez
 
 
 def _resume_interrupted_jobs():
@@ -273,10 +285,15 @@ async def lifespan(_app):
         threading.Thread(target=_warm_facets, daemon=True).start()
         threading.Thread(target=_lang_indexes, daemon=True).start()
         threading.Thread(target=_preprint_relabel, daemon=True).start()
+        api_search_index.start_refresher(SHUTTING_DOWN)
     try:
         fulltext_store.ensure_layout()
     except OSError as e:
         print(f"Tam metin deposu hazırlanamadı: {e}", flush=True)
+    try:
+        api_security.reset_from_env()
+    except Exception as e:
+        print(f"Erişim parolası sıfırlanamadı: {e}", flush=True)
     yield
     SHUTTING_DOWN.set()  # kesilen işler açılışta kaldığı yerden sürsün (durduruldu sayılmasın)
     for job in jobs.values():
@@ -286,8 +303,8 @@ async def lifespan(_app):
 
 app = FastAPI(title="Kasghar", version=__version__, lifespan=lifespan)
 # Sıra önemlidir: sabit yollar (ör. /api/jobs/active) değişkenli yollardan (/api/jobs/{job_id}) önce
-for _module in (api_search, api_records, api_admin, api_import, api_fulltext, api_duplicates, api_citations, api_multi,
-                api_analysis, api_research, api_active, api_catchup, api_charms, api_refpool, api_reffiles, api_refscores, api_writing, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_ai):
+for _module in (api_security, api_search, api_records, api_admin, api_import, api_fulltext, api_duplicates, api_citations, api_multi,
+                api_analysis, api_dual, api_research, api_research_refresh, api_merge_history, api_active, api_catchup, api_charms, api_probast_ai, api_probast, api_refpool, api_reffiles, api_refscores, api_cite_check, api_checklist, api_writing, api_research_ai, api_topic_sim, api_ai_judge, api_languages, api_library_ai, api_search_index, api_ai):
     app.include_router(_module.router)
 
 
@@ -301,9 +318,50 @@ async def no_stale_pages(request, call_next):
     return response
 
 
+def _deny(request, status: int, text: str):
+    if request.url.path.startswith("/api/") or "text/html" not in (request.headers.get("accept") or ""):
+        return JSONResponse({"detail": text}, status, headers=security.HEADERS)
+    page = (f'<!doctype html><html lang="tr"><meta charset="utf-8"><title>Erişim yok · Kasghar</title>'
+            f'<body style="font-family:system-ui,sans-serif;max-width:640px;margin:10vh auto;padding:0 20px;'
+            f'line-height:1.55"><h1>Erişim yok</h1><p>{text}</p></body></html>')
+    return HTMLResponse(page, status, headers={**security.HEADERS, "Content-Security-Policy": security.CSP})
+
+
+@app.middleware("http")
+async def security_guard(request, call_next):
+    """4.5.3 erişim güvenliği (security.py): Host denetimi, siteler arası yazan istek, isteğe bağlı parola; yanıtlara
+    güvenlik başlıkları. En dıştaki ara katman (en son tanımlanan) olduğu için her istek önce buradan geçer."""
+    h = request.headers
+    internal = h.get(security.INTERNAL_HEADER) == security.INTERNAL_TOKEN
+    if not internal and not security.host_ok(h.get("host")):
+        return _deny(request, 403, "Kasghar yalnızca kurulduğu bilgisayardan açılır: tarayıcıda http://localhost:8787 "
+                                   "adresini kullanın. Başka bir adla (ör. yerel ağdan) açmak için kapsayıcıyı "
+                                   "KASGHAR_ALLOWED_HOSTS ortam değişkeniyle başlatın ve bir erişim parolası ayarlayın.")
+    if security.cross_site(request.method, h, h.get("host")):
+        return _deny(request, 403, "Başka bir siteden gelen istek reddedildi (siteler arası istek sahteciliği koruması).")
+    path = request.url.path
+    if (not internal and security.needs_login(path) and api_security.guard.enabled()
+            and not api_security.guard.session_ok(request.cookies.get(security.COOKIE))):
+        if path.startswith("/api/") or request.method != "GET":
+            return JSONResponse({"detail": "Oturum açın: Kasghar parolayla korunuyor."}, 401, headers=security.HEADERS)
+        return RedirectResponse(security.login_redirect(path, request.url.query), 303, headers=security.HEADERS)
+    response = await call_next(request)
+    for k, v in security.HEADERS.items():
+        response.headers.setdefault(k, v)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers.setdefault("Content-Security-Policy", security.CSP)
+    return response
+
+
 # --------------------------------------------------------------------------- #
 # Sayfalar
 # --------------------------------------------------------------------------- #
+@app.get("/login", include_in_schema=False)
+def login_page():
+    """4.5.3 giriş (yalnızca erişim parolası ayarlıysa gerekir)."""
+    return FileResponse(STATIC_DIR / "login.html")
+
+
 @app.get("/", include_in_schema=False)
 def multi_page():
     """Açılış ekranı: Literatür taraması."""

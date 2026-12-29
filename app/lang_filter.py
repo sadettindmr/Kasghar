@@ -224,3 +224,114 @@ def from_parsed(g: dict | None, detectors: list[str]) -> dict:
             x["value"] = c["flag"]
         conds.append(x)
     return clean({"conditions": conds}, detectors)
+
+
+# --- 4.4.9 uzlaşı (consensus) süzgeci -----------------------------------------------------------------------------
+# Eser başına araçların (kaynak hariç) güven eşiğini geçen oylarından öneri dili (c_lang) ve kanıt sayıları; SQL'i
+# api_languages._detail kurar (z.c_*). Düzeyler (birbirini dışlar, hepsini kapsar):
+#   strong    güçlü uzlaşı: en az 3 araç aynı dili diyor, hiçbir araç (ne bütünde ne başlıkta / özette) güvenle başka dil demiyor
+#   majority  çoğunluk: en az 2 araç aynı dili diyor ve başka dil diyenlerden çok (güçlü değil)
+#   single    tek araç: yalnızca 1 araç güvenle bir dil diyor, karşı çıkan yok
+#   conflict  çelişkili: güvenle başka dil diyen araç var ve çoğunluk yok
+#   none      güvenli sonuç yok: eşiği geçen oy yok
+LEVELS = ("strong", "majority", "single", "conflict", "none")
+THRESHOLD = 0.8   # varsayılan güven eşiği
+CONS_TEXT = ("same", "split", "title_only")
+CONS_SOURCE = ("none", "same", "diff")
+CONS_SORT = ("id", "strong", "weak")
+
+
+def threshold(v) -> float:
+    if v in (None, ""):
+        return THRESHOLD
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise FilterError("Güven eşiği bir sayı olmalı (ör. 0,8 ya da 80).") from None
+    x = x / 100 if x > 1 else x
+    if not 0.3 <= x <= 0.99:
+        raise FilterError("Güven eşiği %30 ile %99 arasında olmalı.")
+    return round(x, 4)
+
+
+def cons_clean(c: dict | None, tools: int = 12) -> dict:
+    """Uzlaşı süzgecini doğrular: {level: [..], lang: kod | "!kod" (bu dil dışında) | None, min_agree, text, source,
+    decided (True / False / None)}. Boş alanlar süzmez."""
+    c = c or {}
+    if not isinstance(c, dict):
+        raise FilterError("Süzgeç biçimi geçersiz.")
+    out: dict = {}
+    lv = c.get("level") or []
+    if isinstance(lv, str):
+        lv = [lv]
+    if any(x not in LEVELS for x in lv):
+        raise FilterError("Bilinmeyen uzlaşı düzeyi.")
+    if lv:
+        out["level"] = [x for x in LEVELS if x in lv]
+    lg = str(c.get("lang") or "").strip()
+    if lg:
+        neg = lg.startswith("!")
+        out["lang"] = ("!" if neg else "") + _lang(lg[1:] if neg else lg)
+    if c.get("min_agree") not in (None, "", 0):
+        try:
+            n = int(c["min_agree"])
+        except (TypeError, ValueError):
+            raise FilterError("Araç sayısı bir tam sayı olmalı.") from None
+        if not 1 <= n <= max(1, tools):
+            raise FilterError(f"Araç sayısı 1 ile {max(1, tools)} arasında olmalı.")
+        out["min_agree"] = n
+    for k, allowed in (("text", CONS_TEXT), ("source", CONS_SOURCE)):
+        v = c.get(k)
+        if v in (None, ""):
+            continue
+        if v not in allowed:
+            raise FilterError("Süzgeç değeri geçersiz.")
+        out[k] = v
+    if c.get("decided") is not None:
+        if not isinstance(c["decided"], bool):
+            raise FilterError("Evet / hayır değeri verin.")
+        out["decided"] = c["decided"]
+    return out
+
+
+def level_sql(z: str = "z") -> str:
+    """Uzlaşı düzeyi (LEVELS) için SQL ifadesi; z.c_agree, c_conf, c_tbad, c_abad üzerinde."""
+    maj = f"({z}.c_agree >= 2 AND {z}.c_agree > {z}.c_conf)"
+    return (f"(CASE WHEN {z}.c_agree >= 3 AND {z}.c_conf = 0 AND {z}.c_tbad = 0 AND {z}.c_abad = 0 THEN 'strong' "
+            f"WHEN {maj} THEN 'majority' WHEN {z}.c_agree = 1 AND {z}.c_conf = 0 THEN 'single' "
+            f"WHEN {z}.c_conf >= 1 THEN 'conflict' ELSE 'none' END)")
+
+
+def cons_compile(c: dict, z: str = "z", skip: tuple = ()) -> tuple[str, list]:
+    """Uzlaşı süzgeci → (SQL koşulu, parametreler). skip: yok sayılacak alanlar (ör. özet sayımında level, lang)."""
+    parts, params = [], []
+    if c.get("level") and "level" not in skip:
+        parts.append(f"{level_sql(z)} = ANY(%s)")
+        params.append(list(c["level"]))
+    if c.get("lang") and "lang" not in skip:
+        if c["lang"].startswith("!"):
+            parts.append(f"({z}.c_lang IS NOT NULL AND {z}.c_lang <> %s)")
+            params.append(c["lang"][1:])
+        else:
+            parts.append(f"{z}.c_lang = %s")
+            params.append(c["lang"])
+    if c.get("min_agree") and "min_agree" not in skip:
+        parts.append(f"{z}.c_agree >= %s")
+        params.append(c["min_agree"])
+    t = c.get("text")
+    if t == "same":      # başlık ve özet öneri dilini destekliyor, karşı çıkan parça yok
+        parts.append(f"({z}.c_tok >= 1 AND {z}.c_aok >= 1 AND {z}.c_tbad = 0 AND {z}.c_abad = 0)")
+    elif t == "split":   # en az bir araç başlığa ve özete güvenle farklı dil diyor
+        parts.append(f"{z}.c_split >= 1")
+    elif t == "title_only":
+        parts.append(f"NOT {z}.has_abstract")
+    s = c.get("source")
+    if s == "none":
+        parts.append(f"{z}.src_v IS NULL")
+    elif s == "same":
+        parts.append(f"({z}.c_lang IS NOT NULL AND {z}.c_lang = ANY({z}.src))")
+    elif s == "diff":
+        parts.append(f"({z}.src_v IS NOT NULL AND NOT COALESCE({z}.c_lang = ANY({z}.src), FALSE))")
+    if c.get("decided") is not None:
+        parts.append(f"{z}.status = 'manual'" if c["decided"] else f"{z}.status IS DISTINCT FROM 'manual'")
+    return (" AND ".join(parts) or "TRUE"), params

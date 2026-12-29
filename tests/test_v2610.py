@@ -95,7 +95,7 @@ def test_dup_candidates_scoped_to_research_pool(client, db, fake):
         # yıl ölçütüyle elenen ilk çiftin eserleri havuzda değil; yalnızca ikinci çift aday
         keys = api_ai_judge.candidates(conn, "dup", pid)
     assert keys == [f"{ids[2]}-{ids[3]}"]
-    st = client.get(f"/api/ai/judge/dup/status", params={"research_id": pid}).json()
+    st = client.get("/api/ai/judge/dup/status", params={"research_id": pid}).json()
     # 4.3.1: araştırmada yapay zekâya yalnızca orta bant sorulur
     assert st["candidates"] == 1 and st["bands"]["mid"]["total"] == 1 and st["bands"]["high"]["total"] == 0
 

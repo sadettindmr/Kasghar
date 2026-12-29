@@ -28,25 +28,27 @@ from version import __version__
 # Bağımlılık sırası (önce başvurulan tablolar); listede olmayan yeni tablolar sona eklenir
 TABLE_ORDER = ["searches", "works", "records", "search_records", "record_identifiers", "not_duplicates",
                "fulltexts", "jobs", "activity_log", "app_state", "relations", "dup_pairs", "record_edits",
-               "reviews", "review_searches", "review_records", "assessments",
+               "reviews", "review_searches", "review_records",
                "citation_networks", "citation_nodes", "citation_edges", "citation_steps",
                "trash", "trash_rows", "type_overrides", "multi_searches", "multi_exclusions",
                "retraction_watch", "dup_scan_rows", "record_annotations", "prep_checks",
-               "research_projects", "research_steps", "research_events", "research_records", "research_removed", "research_pool_versions", "research_decisions", "research_collections",
+               "research_projects", "research_steps", "research_events", "research_records", "research_removed", "research_pool_versions", "research_merge_versions", "research_decisions", "research_collections",
                "research_collection_records", "work_search", "research_files",
                "research_ai_suggestions", "ai_judgments", "research_pool",
                "work_embeddings", "research_similarity", "research_kw_scores", "ai_cache", "lang_votes",
                "charms_values", "charms_ai", "research_refs",
-               "research_ref_scores", "research_writing", "research_study_files"]
+               "research_ref_scores", "research_writing", "research_study_files", "research_rob", "research_rob_ai", "research_reviewer2", "oc_citations", "library_ai", "record_translations", "work_semantic", "dup_dirty", "table_writes"]
 # Türetilmiş tablolar yedeğe girmez (geri yüklemede boşaltılır, gerektiğinde yeniden üretilir)
 # dup_scope: mükerrer taramanın geçici tablosu (3.1.6); work_search (eser başına arama dizini) ve research_pool
 # (araştırma havuzu; 4.1.0: kararlar ve kayıtlar yüklenirken tetikleyicilerle yeniden oluşur); ai_cache (4.1.1 yapay
 # zekâ önbelleği); research_kw_scores (4.1.5 j. Bilgisiz eserlerin benzerliği)
-DERIVED = {"work_search", "dup_scope", "research_pool", "work_embeddings", "research_similarity", "research_kw_scores",
-           "ai_cache"}
+DERIVED = {"work_search", "dup_scope", "research_pool", "work_embeddings", "work_semantic", "research_similarity", "research_kw_scores",
+           "ai_cache", "dup_dirty", "table_writes"}   # table_writes: 4.4.29 yazma izi (önbellek imzaları)
+# geri yüklemede boşaltılmayan türetilmiş tablolar (table_writes: numaraları sıfırlanırsa imza eski değere dönebilir)
+KEEP_ON_RESTORE = {"table_writes"}
 FORMAT = "kasghar-backup-1"
-# v3'te kaldırılan tablolar: eski yedekte varsa geri yüklemede atlanır
-RETIRED = {"studies", "study_records", "search_plans"}
+# kaldırılan tablolar (v3, 4.4.5): eski yedekte varsa geri yüklemede atlanır
+RETIRED = {"studies", "study_records", "search_plans", "assessments"}   # assessments: 4.4.5
 
 
 class BackupError(Exception):
@@ -152,7 +154,8 @@ def restore(db, zip_path: Path, fulltext_root: Path | None, settings_path: Path 
             unknown = [t for t in tables if t not in current]
             if unknown:
                 raise BackupError(f"Yedekteki tablolar bu sürümde yok: {', '.join(unknown)}")
-            conn.execute("TRUNCATE " + ", ".join(f'"{t}"' for t in current) + " RESTART IDENTITY CASCADE")
+            conn.execute("TRUNCATE " + ", ".join(f'"{t}"' for t in current if t not in KEEP_ON_RESTORE)
+                         + " RESTART IDENTITY CASCADE")
             counts = manifest.get("counts") or {}
             total, before = sum(int(counts.get(t) or 0) for t in tables), 0
             for t in tables:
@@ -174,7 +177,7 @@ def restore(db, zip_path: Path, fulltext_root: Path | None, settings_path: Path 
             progress("Kimlik sayaçları güncelleniyor ve kaydediliyor", total, total)
             with_id = {r["table_name"] for r in conn.execute(
                 "SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id'")}
-            for t in (x for x in current if x in with_id):  # kimlik sayaçları
+            for t in (x for x in current if x in with_id and x not in KEEP_ON_RESTORE):  # kimlik sayaçları
                 seq = conn.execute("SELECT pg_get_serial_sequence(%s, 'id') AS s", (t,)).fetchone()
                 if seq and seq["s"]:
                     conn.execute(f"SELECT setval(%s, COALESCE((SELECT max(id) FROM \"{t}\"), 0) + 1, false)", (seq["s"],))

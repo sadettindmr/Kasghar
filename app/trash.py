@@ -23,7 +23,6 @@ RECORD_TABLES = [
     ("relations", ("earlier_id", "later_id")),
     ("not_duplicates", ("record_a", "record_b")),
     ("review_records", ("record_id",)),
-    ("assessments", ("record_id",)),
     ("multi_exclusions", ("record_id",)),
     ("research_records", ("record_id",)),
     ("research_decisions", ("record_id",)),
@@ -36,6 +35,10 @@ RECORD_TABLES = [
     ("charms_ai", ("record_id",)),
     ("research_refs", ("record_id",)),
     ("research_ref_scores", ("record_id",)),
+    ("research_rob", ("record_id",)),
+    ("research_rob_ai", ("record_id",)),
+    ("research_reviewer2", ("record_id",)),
+    ("record_translations", ("record_id",)),
 ]
 # Geri yükleme sırası ve her tablonun yabancı anahtar koşulları (alias d = geri yüklenen satır)
 RESTORE_ORDER = [
@@ -54,8 +57,6 @@ RESTORE_ORDER = [
                        "AND EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_b)"),
     ("review_records", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                        "AND EXISTS (SELECT 1 FROM reviews v WHERE v.id = d.review_id)"),
-    ("assessments", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
-                    "AND EXISTS (SELECT 1 FROM reviews v WHERE v.id = d.review_id)"),
     ("multi_exclusions", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                          "AND EXISTS (SELECT 1 FROM multi_searches m WHERE m.id = d.multi_id)"),
     ("research_records", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
@@ -77,6 +78,13 @@ RESTORE_ORDER = [
                       "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
     ("research_ref_scores", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
                             "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("research_rob", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                     "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("research_rob_ai", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                        "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("research_reviewer2", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id) "
+                           "AND EXISTS (SELECT 1 FROM research_projects p WHERE p.id = d.project_id)"),
+    ("record_translations", "EXISTS (SELECT 1 FROM records x WHERE x.id = d.record_id)"),
     ("citation_nodes", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),
     ("citation_edges", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),
     ("citation_steps", "EXISTS (SELECT 1 FROM citation_networks n WHERE n.id = d.network_id)"),

@@ -24,15 +24,15 @@
     merge: "Bağlı kümelerin nasıl birleştirileceğini seçin: birleşim (dahil), kesişim (yalnızca bu kümede de olanlar kalır) ya da fark (bu kümedekiler çıkarılır). Aynı yayının kayıtları tek eser sayılır. Tamamlayınca sonuç araştırmanın eserleri olur ve sayılar PRISMA için saklanır.",
   };
   Object.assign(STEP_HELP, {
-    relations: "Yayın ilişkileri (B7): kaynakların bildirdiği ilişkiler okunur, düzeltme / geri çekme / endişe bildirimleri başlık kalıbı ve benzerliğiyle makalesine bağlanır. Kesin ilişkiler (çok yüksek benzerlik) otomatik onaylanır; protokole göre geri çekilmiş yayınlar havuzdan otomatik çıkarılır (PRISMA'da ayrı sayılır). Kesin bağlanamayan bildirimler (çözülemeyen kalıntı) listede; yapay zekâ isterseniz yalnızca bunlara sorulur. Ön baskı ↔ yayımlanmış sürüm eşleşmesi k. adımında.",
+    relations: "Yayın ilişkileri (B7): kaynakların bildirdiği ilişkiler okunur, düzeltme / geri çekme / endişe bildirimleri başlık kalıbı ve benzerliğiyle makalesine bağlanır. Kesin ilişkiler (çok yüksek benzerlik) otomatik onaylanır; protokole göre geri çekilmiş yayınlar havuzdan otomatik çıkarılır (PRISMA'da ayrı sayılır). Geri çekilmiş yayına bağlı yayınlar (ön baskı, başka sürüm, düzeltme) geri çekilmeden önce yayımlandıysa onunla birlikte çıkarılır; sonra yayımlananlar ve tarihi karşılaştırılamayanlar havuzda kalır, listelenir. Kesin bağlanamayan bildirimler (çözülemeyen kalıntı) listede; yapay zekâ isterseniz yalnızca bunlara sorulur. Ön baskı ↔ yayımlanmış sürüm eşleşmesi k. adımında.",
     ta_screen: "III. aşama: ön eleme ve anahtar kelime taramasından geçen eserleri başlık ve özetlerine göre tarayın. Her eser için Dahil, Belirsiz (tam metinde karar verilecek) ya da Hariç (nedenle) seçin; aramadaki terimler vurgulanır. Kararlar karar geçmişine yazılır ve PRISMA'da kullanılır.",
     fulltext: "Başlık-özet taramasında dahil ya da belirsiz kalan eserlerin tam metinleri: açık erişim kaynaklarından indirin, bulduğunuz PDF'leri klasörden ya da dosya seçerek eserlerle eşleştirip bağlayın (kesin eşleşmeler kendiliğinden), erişilemeyenlerin listesini CSV olarak alın; hiçbir yoldan bulunamayanları “Erişilemedi” işaretleyin (PRISMA: erişilemeyen raporlar). Bağlanan tam metinler tam metin taramasında ve sonraki analiz adımlarında kullanılır.",
     ft_screen: "IV. aşama: tam metni okunarak son karar. Hariç tutulanların nedeni PRISMA akış şemasında listelenir; konuyla ilgili derlemeleri “Konuyla ilgili derleme” nedeniyle ayrı sınıflandırın.",
     prisma: "PRISMA 2020 akış şeması araştırmanın adımlarındaki sayılardan dört aşamada çizilir: Tanımlama (veritabanları, mükerrerler), Tarama (ön eleme, anahtar kelime taraması, başlık-özet), Uygunluk (tam metin) ve Dahil etme. Hangi adımın hangi aşamaya yazıldığı ⓘ simgesinde. SVG ve CSV olarak indirilebilir.",
     sources: "Araştırmanın eserlerinin nereden geleceğini seçin: yeni bir literatür taraması, daha önce yapılmış aramalar ya da Kütüphane'deki araştırma kümeleri. Yeni tarama seçilmezse anahtar kelime adımı atlanır.",
-    dedup: "Tam zenginleştirme ve mükerrer kayıtlar (B5 + B6; anahtar kelime taramasından sonra kalan küçük havuzda). 1) Tam zenginleştirme: eksik bilgili eserlere (özet, yazar, yıl, dergi, DOI) bütün kaynaklar sorulur, aynı kimliği taşıyan eserler birleşir ve h. ön elemenin ölçütleri yeni bilgilerle yeniden uygulanır (uymayanlar havuzdan çıkar; altın set korunur). 2) Mükerrer taraması: kesin eşleşenler (aynı başlık, yıl ve ilk yazar; dergi ve kimlik çelişmiyor) otomatik aynı esere bağlanır; kalan öneriler “aynı çalışma” olasılığıyla (Kütüphane'deki kararlarınızdan öğrenilen model) yüksek / orta / düşük bantlara ayrılır. Yüksek bandı topluca bağlayabilir, orta bandı yapay zekâya sorabilirsiniz; her bant için kararı siz onaylarsınız. 3) Ön baskı ↔ yayımlanmış sürüm: kesin eşleşmeler (çok yüksek benzerlik, aynı ilk yazar) otomatik onaylanır ve ön baskı havuzdan çıkar (PRISMA: mükerrer kayıt); diğer öneriler listede, isterseniz yapay zekâya sorulur.",
+    dedup: "Tam zenginleştirme ve mükerrer kayıtlar (B5 + B6; anahtar kelime taramasından sonra kalan küçük havuzda). 1) Tam zenginleştirme: eksik bilgili eserlere (özet, yazar, yıl, dergi, DOI) bütün kaynaklar sorulur, aynı kimliği taşıyan eserler birleşir ve h. ön elemenin ölçütleri yeni bilgilerle yeniden uygulanır (uymayanlar havuzdan çıkar; altın set korunur). 2) Mükerrer taraması: kesin eşleşenler (aynı başlık, yıl ve ilk yazar; dergi ve kimlik çelişmiyor) otomatik aynı esere bağlanır; kalan öneriler “aynı çalışma” olasılığıyla (Kütüphane'deki kararlarınızdan öğrenilen model) yüksek / orta / düşük bantlara ayrılır. Yüksek bandı topluca bağlayabilir, orta bandı yapay zekâya sorabilirsiniz; her bant için kararı siz onaylarsınız. 3) Ön baskı ↔ yayımlanmış sürüm: kesin eşleşmeler (çok yüksek benzerlik, aynı ilk yazar) otomatik onaylanır ve ön baskı havuzdan çıkar (PRISMA: mükerrer kayıt); diğer öneriler listede, isterseniz yapay zekâya sorulur. 4) Atıf sayıları: havuzdaki eserlerin güncel atıf sayısı OpenCitations Index'ten alınır (eser başına bir istek, dakikada en çok 180; 30 gün içinde sorulanlar atlanır; eserin atıf sayısı kaynakların sayısı ile bunun en büyüğü olur). Uzun sürerse “Atla” ile geçebilir, y. Kaynak puanlarında yalnızca puanlanan eserler için çalıştırabilirsiniz.",
     enrich_light: "Hafif tamamlama: yalnızca özeti olmayan eserlere, DOI / PMID ile toplu sorgularla (istek başına çok eser) özet aranır; ardından PMC ID Converter ile kimlikler tamamlanır ve aynı kimliği taşıyan eserler kendiliğinden birleşir. Anahtar kelime taraması özetsiz ilgili eserleri kaçırmasın diye bu adım taramadan önce gelir. Tekrar kuralları geçerlidir: metadata 24 saat (hiçbir kaynakta bulunamayan eserler 30 gün), kimlik 7 gün içinde denenen eserleri yeniden sormaz.",
-    language: "Dil tespiti: yalnızca İngilizce yayınlar kullanılır. Kaynağın bildirdiği dili İngilizce olmayan eserler h. Ön elemede elenmiştir; bu adıma yalnızca kaynakta dili olmayan eserler girer. Önce fastText bu eserlerin kayıtlarının dilini başlık ve özetten tespit eder (Taramayı başlat), ardından isterseniz yapay zekâya sorulur. Yapay zekâ başlığın ve özetin dilini ayrı söyler: başlık İngilizce değilse dışlama, başlık İngilizce ama özet İngilizce değilse yine dışlama, ikisi de İngilizceyse tutma önerir. Öneriler fastText'in sonucuyla birlikte sınıflanır ve her sınıfı siz onaylarsınız (Dışla ya da Tut). Dışlananlar adım tamamlanınca PRISMA'da Dil kalemine yazılır; karar verilmeyen eserler havuzda kalır.",
+    language: "Dil tespiti: yalnızca İngilizce yayınlar kullanılır. Kaynağın bildirdiği dili İngilizce olmayan eserler h. Ön elemede elenmiştir; bu adıma yalnızca kaynakta dili olmayan eserler girer. Önce fastText bu eserlerin dilini başlık ve özetten tespit eder (Taramayı başlat); isterseniz yapay zekâ modeliyle ya da yerleşik modellerle (MillID, Lingua) de taratırsınız. Her aracın sonucu bir oydur: Geçerli dil kararı bölümünde araçların güvenle uzlaştığı dile (öneri dili) ve uzlaşı düzeyine göre süzüp geçerli dili tek tek ya da toplu kaydedersiniz. Geçerli dili İngilizce dışında kaydedilen eserler adım tamamlanınca PRISMA'da Dil kalemine yazılır; karar verilmeyen eserler havuzda kalır.",
     edit: "Taramadan önceki son adım: eksik bilgileri satır içinde düzeltin ve ön elemede yılı / türü kesin olmayan eserler için isterseniz elle karar verin (kaynaktaki veri değişmez, düzeltmeler geri alınabilir). Tamamlayınca havuzun son hâli tarihli bir sürüm olarak dondurulur; başlık-özet taraması bu sürümle başlar.",
     topic_ai: "Konu benzerliği (yapay zekâ): anahtar kelime taramasından geçen her eserin başlığı ve özeti gömme modeliyle (Ollama'da bge-m3) vektöre çevrilir ve araştırma sorusundan kurulan konu metnine benzerliği hesaplanır. Dağılıma, örneklere ve doğrulama örneklemindeki işaretlerinize bakıp her aşama için bir eşik seçersiniz; eşiğe yakın eserleri isterseniz dil modeline PICOS öğeleri ve çalışma tipi için ayrı ayrı sorarsınız. Eşiğin altındakiler adımı tamamlarken onayınızla dışlanır (PRISMA, Tarama: Konu uygun değil); adımı tamamlamak kontrol noktası B'dir. Yapay zekâ karar vermez; adım atlanabilir.",
     topic_screen: "Anahtar kelime taraması (kontrol noktası A): d. adımdaki kavram gruplarının terimleri her eserin başlığında ve anahtar kelime / özetinde aranır. Zorunlu grupların hepsi eşleşen eser kalır; özeti olup bir zorunlu grubu hiç geçmeyen ve özeti olmayıp başlığında hiçbir grup geçmeyen eserler eleme adayıdır. Özeti olmayan kısmi eşleşmeleri ve (isterseniz başlığın konuya benzerliğiyle sıralanan) Bilgisiz eserlerin en benzer dilimini yapay zekâya sorabilirsiniz (öneriyi siz uygularsınız). Eleme adaylarından çekilen örneklemle kaçak denetimi yapılır (örneklem büyük modele de sorulabilir; ilgili eser çıkarsa yapay zekâ o eserlerden terim önerir); onaylayınca dışlananlar çalışma tablosundan çıkarılır ve PRISMA'da otomatik araçla dışlanan olarak sayılır.",
@@ -42,6 +42,7 @@
     writing_original: "Makale yazımı (araştırma makalesi): önce raporlama kılavuzunu (STROBE, TRIPOD+AI ya da CONSORT) seçip çalışma verisini kılavuzun maddelerine göre girin; istatistik çıktılarını ve tabloları CSV ya da metin dosyası olarak ekleyip ilgili bölüme atayın. Yöntem ve bulgular yalnızca bu verilerden yazılır, giriş ve tartışma kaynaklardan. Sonra kaynak sayısını ve kaynakça biçimini seçin; her bölüm taslaktır, düzenleyip onaylarsınız. Word (.docx) ya da Markdown olarak indirilir.",
     writing: "Makale yazımı (derleme): yazımdan önce kaynak sayısını ve kaynakça biçimini seçin. Makale belirlenen bölümlerle (Abstract, Introduction, Materials and Methods 2a–2i, Results 3a–3h, Discussion, Conclusions, References) yapay zekâyla bölüm bölüm yazılır; her bölüm taslaktır, düzenleyip onaylarsınız. Word (.docx) ya da Markdown olarak indirilir.",
     refpool: "Referans havuzu: makalede atıf yapılacak kaynaklar. Derlemede s. Tam metin taramasında dahil edilen çalışmalar kendiliğinden havuzdadır. Bunlara araştırmanın eserlerinden (tam metinde ayrılan konuyla ilgili derlemeler, konu benzerliğine göre sıralı eserler) ya da Kütüphane'den kaynak ekleyin ve her kaynağın makaledeki yerini (giriş, yöntem, tartışma) seçin. Havuz BibTeX, RIS gibi biçimlerde ya da APA, Vancouver gibi biçimlendirilmiş kaynakça olarak indirilir; makale yazımında atıflar bu havuzdan yapılır. Kütüphane'de olmayan bir kaynağı önce Kütüphane > İşlemler > İçe aktar ile ekleyin.",
+    rob: "Yanlılık riski (PROBAST): dahil edilen her çalışmanın yanlılık riski ve uygulanabilirliği değerlendirilir. Varsayılan araç PROBAST+AI'dır (2025; regresyon ve yapay zekâ ile geliştirilen tahmin modelleri); PROBAST (2019) da seçilebilir. Her çalışma için türü (model geliştirme, değerlendirme ya da ikisi) seçin, dört alanın (katılımcılar ve veri kaynakları, yordayıcılar, sonuç, analiz) sinyal sorularını yanıtlayın, her alanı düşük / yüksek / belirsiz olarak değerlendirin; ilk üç alanda uygulanabilirliği de. Genel yargı kuralla hesaplanır. Sonuçlar tabloda (trafik ışığı) ve CSV'de; makale yazımında yanlılık riski bölümlerine ve Table 3'e girer.",
     charms: "Veri çıkarımı: s. Tam metin taramasında dahil edilen her eserden veri çıkarım formundaki bilgiler toplanır. Varsayılan form CHARMS'tır (tahmin modeli çalışmaları için 11 bölüm); genel forma geçebilir, alan ekleyip çıkarabilirsiniz. Değerleri tabloya elle girersiniz ya da yapay zekâya çıkartırsınız: Görev yönlendirme'deki CHARMS satırının üç modelinden biri seçilip çalıştırılır, her alan için değer ve tam metinden alıntı ister. Modellerin yanıtları ayrı saklanır ve yan yana karşılaştırılır; geçerli değer yalnızca sizin girdiğiniz ya da onayladığınız değerdir.",
     filter: "Ön eleme (aramalar birleştirildikten hemen sonra, en ucuz adım): önce Retraction Watch verisi güncellenir, sonra protokoldeki ölçütler tek kuralla sırayla uygulanır: geri çekilmiş yayınlar ve bildirimler → eserin yılı → kaynağın bildirdiği dil → güvenilir yayın türü → yalnızca ön baskı. Her basamakta kalan eser sayısı PRISMA için tutulur. Bilgisi kesin olmayan eser dışlanmaz. Adımı tamamlamak kontrol noktasıdır: onay penceresinde nedene göre sayılar, örnekler ve altın set gösterilir; onaylayınca dışlananlar çalışma tablosundan çıkarılır (karar geçmişinde kalır, “Dahil et” ile geri getirilebilir). Havuz erken küçülür: sonraki bütün adımlar kalan eserlerle çalışır.",
   });
@@ -266,6 +267,114 @@
     return box;
   }
 
+  // 4.4.17 g. birleştirmenin geri alma geçmişi: her tamamlanış bir sürüm; eski sürüme dönmek f. kümelerini, g. rollerini
+  // ve araştırmanın eserlerini o hâline getirir (sunucu: api_merge_history)
+  function mergeHistoryBox(s) {
+    const box = el("details", { class: "rs-refresh rs-merge-hist" });
+    const body = el("div", {});
+    box.append(el("summary", { text: t("Birleştirme geçmişi (geri al)") }), body);
+    const ACTION = { merge: "birleştirildi", initial: "önceki birleştirme", restore: "geri alındı" };
+    const label = (k) => {
+      const x = (project.steps.find((y) => y.key === "search")?.linked || []).find((y) => `${y.kind}:${y.id}` === k);
+      return x ? t(x.label) : k;
+    };
+    const restoreTo = async (v, btn) => {
+      btn.disabled = true;
+      let pv;
+      try { pv = await api(`/api/research/${pid}/merge/versions/${v.version}`); }
+      catch (err) { btn.disabled = false; toast("err", err.message); return; }
+      const title = (k) => t(project.steps.find((x) => x.key === k)?.title || k);
+      const msg = [t(`Araştırmanın eserleri ${v.version}. sürümdeki hâline döner: ${nf.format(pv.added)} eser eklenir, ${nf.format(pv.removed)} eser çıkar. Aramalar adımının bağlı kümeleri ve bu adımın rolleri de o sürümdeki gibi olur.`),
+        pv.missing ? t(`Kütüphane'de artık olmayan ${nf.format(pv.missing)} kayıt atlanır.`) : "",
+        pv.stale.length ? t(`Güncellenmeli olacak adımlar: ${pv.stale.map(title).join(", ")}.`)
+          : pv.added ? t("Sonraki adımlar geçerli kalır; eklenen eserler “Yeni eserleri işle” ile geride kaldıkları adımlardan geçer.") : "",
+        t("Kararlar silinmez; geri dönen eserlerin önceki kararları yeniden geçerli olur.")].filter(Boolean).join(" ");
+      if (!(await confirmDialog({ title: t("Birleştirmeyi geri al"), confirmText: t(`${v.version}. sürüme dön`), message: msg }))) { btn.disabled = false; return; }
+      try {
+        const res = await api(`/api/research/${pid}/merge/versions/${v.version}/restore`, { confirm: pv.removed });
+        toast("ok", t(`${v.version}. sürüme dönüldü: +${nf.format(res.restore.added)} / −${nf.format(res.restore.removed)} eser.`));
+        if (res.stale?.length) toast("warn", t(`${res.stale.length} sonraki adım güncellenmeli olarak işaretlendi.`));
+        render(res);
+      } catch (err) { btn.disabled = false; toast("err", err.message); }
+    };
+    const draw = (st) => {
+      if (!st.items.length) { body.replaceChildren(el("p", { class: "hint", text: t("Henüz kayıtlı birleştirme sürümü yok; adım bir sonraki tamamlanışta kaydedilir.") })); return; }
+      body.replaceChildren(
+        el("p", { class: "field-help", text: t("Adım her tamamlandığında birleştirmenin sonucu bir sürüm olarak saklanır (en çok 10). Eski bir sürüme dönmek bağlı kümeleri, rolleri ve araştırmanın eserlerini o hâline getirir.") }),
+        el("div", { class: "rs-pick-list" }, ...st.items.map((v) => {
+          const roles = Object.entries(v.roles || {}).map(([k, r]) => `${label(k)} (${t(ROLE_LABEL[r] || r)})`).join(", ");
+          const btn = el("button", { type: "button", class: "secondary small", text: t("Bu sürüme dön") });
+          btn.addEventListener("click", () => restoreTo(v, btn));
+          return el("div", { class: "rs-item" },
+            el("div", { class: "rs-item-main" },
+              el("b", { text: t(`${v.version}. sürüm`) }),
+              el("span", { class: "hint", text: `${fmtDate(v.at)} · ${t(ACTION[v.action] || v.action)}`
+                + (v.restored_from ? " " + t(`(${v.restored_from}. sürümden)`) : "") + " · " + t(`${nf.format(v.works)} eser`) }),
+              el("span", { class: "hint", text: roles }),
+              v.current ? el("span", { class: "mini-tag ok", text: t("güncel") }) : null),
+            el("div", { class: "rs-item-act" }, v.current || !s.accessible ? null : btn));
+        })));
+    };
+    box.addEventListener("toggle", async () => {
+      if (!box.open || body.dataset.loaded) return;
+      body.dataset.loaded = "1";
+      body.replaceChildren(bookLoader(t("Hazırlanıyor…")));
+      try { draw(await api(`/api/research/${pid}/merge/versions`)); }
+      catch (err) { delete body.dataset.loaded; body.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+    });
+    return box;
+  }
+
+  // 4.4.16 bağlı aramaları araştırmadan güncelleme: kaydedilmiş bağlı literatür taramaları ve tek kaynak aramaları aynı
+  // arama kaydına yeniden indirilir (kayıt silinmez); yalnızca g. Birleştirme güncellenmeli olur (sunucu: api_research_refresh)
+  function refreshBox() {
+    const box = el("details", { class: "rs-refresh" });
+    const body = el("div", {});
+    box.append(el("summary", { text: t("Bağlı aramaları güncelle (yeniden indir)") }), body);
+    const chosen = new Set();
+    const draw = (st) => {
+      const go = el("button", { type: "button", class: "small", text: t(`Seçilenleri yeniden indir (${chosen.size})`), disabled: !chosen.size });
+      const upd = () => { go.disabled = !chosen.size; go.textContent = t(`Seçilenleri yeniden indir (${chosen.size})`); };
+      const rows = st.items.map((x) => {
+        const cb = el("input", { type: "checkbox", checked: chosen.has(x.key), disabled: !x.refreshable || x.running, "aria-label": t(x.label) });
+        cb.addEventListener("change", () => { cb.checked ? chosen.add(x.key) : chosen.delete(x.key); upd(); });
+        const srcs = x.sources.map((y) => y.ready ? y.name : `${y.name} (${t(y.why || "ayar eksik")})`).join(", ");
+        const when = x.refreshed_at ? t(`son güncelleme ${fmtDate(x.refreshed_at)}`) : x.created_at ? t(`ilk indirme ${fmtDate(x.created_at)}`) : "";
+        return el("label", { class: "rs-item rs-pick-row" + (x.refreshable ? "" : " missing") }, cb,
+          el("div", { class: "rs-item-main" }, el("b", { text: t(x.label) }),
+            x.query ? el("code", { class: "rs-q", text: x.query }) : null,
+            el("span", { class: "hint", text: [srcs, when].filter(Boolean).join(" · ") || t(x.why || "") }),
+            x.queued ? el("span", { class: "mini-tag warn", text: t("sırada") })
+              : x.running ? el("span", { class: "mini-tag warn", text: t("sürüyor") }) : null,
+            !x.refreshable && x.why && srcs ? el("span", { class: "hint", text: t(x.why) }) : null));
+      });
+      go.addEventListener("click", async () => {
+        if (!(await confirmDialog({ title: t("Bağlı aramaları güncelle"), confirmText: t("Yeniden indir"),
+          message: t(`${nf.format(chosen.size)} bağlı küme kaynaklarından baştan yeniden indirilecek (kaynak kotası harcanır). Var olan kayıtlar korunur, yeni kayıtlar aynı aramaya eklenir. İndirme bitince g. Birleştirme adımını yeniden tamamlayın; yeni eserler geride kaldıkları adımlardan “Yeni eserleri işle” ile geçer, sonraki adımların kararları korunur.`) }))) return;
+        go.disabled = true;
+        try {
+          const res = await api(`/api/research/${pid}/refresh`, { keys: [...chosen] });
+          const it = res.refresh.items, bad = it.filter((x) => !["started", "queued"].includes(x.status));
+          toast(bad.length ? "warn" : "ok", t(`${nf.format(res.refresh.started)} küme yeniden indiriliyor.`)
+            + (bad.length ? " " + bad.map((x) => `${t(x.label)}: ${t(x.message || "")}`).join("; ") : ""));
+          render(res);
+        } catch (err) { go.disabled = false; toast("err", err.message); }
+      });
+      body.replaceChildren(
+        el("p", { class: "field-help", text: t("Bağlı literatür taramaları ve aramalar kaynaklarından yeniden indirilir; araştırma baştan çalışmaz. Dosyadan içe aktarma, araştırma kümesi ve etiket yeniden indirilemez.") }),
+        el("div", { class: "rs-pick-list" }, ...rows),
+        el("p", {}, go));
+    };
+    box.addEventListener("toggle", async () => {
+      if (!box.open || body.dataset.loaded) return;
+      body.dataset.loaded = "1";
+      body.replaceChildren(bookLoader(t("Hazırlanıyor…")));
+      try { draw(await api(`/api/research/${pid}/refresh`)); }
+      catch (err) { delete body.dataset.loaded; body.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+    });
+    return box;
+  }
+
   // güncellenmeli adımlar adlarıyla, tıklayınca o adıma gider
   function staleNote(steps) {
     const list = steps.filter((s) => s.state === "stale");
@@ -408,17 +517,53 @@
         el("div", { class: "field" }, el("label", { for: "goldText", text: t("DOI / PMID listesi") }), ta), el("div", { class: "actions" }, save), msg, list) });
   }
 
-  // Veri durumu (eksik özet / DOI / yıl / dil, kimlik, geri çekilmiş…): önbellekli ayrı uç (2.4.11'de h adımından taşındı)
+  // Veri durumu: 4.4.14 veri kalitesi raporu (havuz; eksik bilgiler, şüpheli mükerrerler, geri çekilme / düzeltme; satırdan
+  // Kütüphane'de süzülür, CSV indirilir) ve ön işlem sayıları (dil tespiti, kimlik, ilişki önerileri, düzeltmeler).
+  // Önbellekli ayrı uçlar (2.4.11'de h adımından taşındı)
+  const QUALITY_GROUPS = { missing: "Eksik bilgi", dup: "Şüpheli mükerrer", retraction: "Geri çekilme ve düzeltme" };
   async function loadDataStatus(my) {
-    let m;
-    try { m = await api(`/api/research/${pid}/prep/metrics`); } catch { m = null; }
+    const [m, q] = await Promise.all([api(`/api/research/${pid}/prep/metrics`).catch(() => null),
+                                      api(`/api/research/${pid}/quality`).catch(() => null)]);
     const sect = $("rsDataSect");
     if (!sect || my !== statsSeq) return;
-    const rows = METRIC_LABELS.filter(([k]) => k !== "works").map(([k, label]) => el("div", { class: "rs-st-row" + (k === "lang_unchecked" && m?.[k] ? " warn" : "") },
-      el("span", { class: "rs-st-label", text: t(label) }), el("b", { text: m?.[k] == null ? "—" : nf.format(m[k]) })));
-    // 3.1.4: sayılar araştırmanın havuzundaki (hiçbir adımda dışlanmamış) eserlere göre
-    sect.replaceChildren(el("h3", { class: "section-title", text: t("Veri durumu") }),
-      ...(m ? [el("p", { class: "hint", text: t(`Havuzdaki (dışlanmamış) ${nf.format(m.works || 0)} esere göre`) }), ...rows] : [el("p", { class: "hint", text: t("Sayılar alınamadı.") })]));
+    const n = (x) => (x == null ? "—" : nf.format(x));
+    const out = [el("h3", { class: "section-title", text: t("Veri durumu") })];
+    if (q) {
+      const pct = (x) => (!q.works ? "" : (100 * x) / q.works < 1 ? " · <%1" : ` · %${Math.round((100 * x) / q.works)}`);
+      const href = (k) => (k === "dup" ? `/duplicates?research_id=${pid}`
+        : `/library?research_id=${pid}&research_included=1&${k.startsWith("no_") ? "missing" : "rel"}=${k}`);
+      // 3.1.4: sayılar araştırmanın havuzundaki (hiçbir adımda dışlanmamış) eserlere göre
+      out.push(el("p", { class: "hint", text: t(`Havuzdaki (dışlanmamış) ${nf.format(q.works)} esere göre; ${nf.format(q.problem_works)} eserde en az bir sorun`) }));
+      let group = null;
+      for (const r of q.rows) {
+        if (r.group !== group) { group = r.group; out.push(el("h4", { class: "rs-st-group", text: t(QUALITY_GROUPS[group]) })); }
+        const c = q.counts[r.key] || 0;
+        out.push(el("div", { class: "rs-st-row" + (c && r.group !== "missing" ? " warn" : "") },
+          c ? el("a", { class: "rs-st-label", href: href(r.key), title: t("Eserleri göster"), text: t(r.label) }) : el("span", { class: "rs-st-label", text: t(r.label) }),
+          el("b", { text: n(c) + (c ? pct(c) : "") })));
+      }
+      const sum = el("button", { type: "button", class: "link", text: t("Özet (CSV)") });
+      sum.addEventListener("click", () => downloadCsv(`veri_kalitesi_ozet_arastirma_${pid}.csv`,
+        [["group", "problem", "works", "percent"], ...q.rows.map((r) => [QUALITY_GROUPS[r.group], r.label, q.counts[r.key] || 0,
+          q.works ? ((100 * (q.counts[r.key] || 0)) / q.works).toFixed(1) : ""]), ["", "Havuzdaki eserler", q.works, ""]]));
+      out.push(el("p", { class: "rs-st-csv" }, sum, " · ",
+        el("a", { href: `/api/research/${pid}/quality.csv`, download: "", text: t("Sorunlu eserler (CSV)") })));
+    }
+    if (m) {
+      out.push(el("h4", { class: "rs-st-group", text: t("Ön işlem") }));
+      for (const [k, label] of METRIC_LABELS)
+        out.push(el("div", { class: "rs-st-row" + (k === "lang_unchecked" && m[k] ? " warn" : "") },
+          el("span", { class: "rs-st-label", text: t(label) }), el("b", { text: n(m[k]) })));
+    }
+    if (!m && !q) out.push(el("p", { class: "hint", text: t("Sayılar alınamadı.") }));
+    sect.replaceChildren(...out);
+  }
+
+  function downloadCsv(name, rows) {
+    const cell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" })), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // --- PRISMA 2020 akış şeması (canlı): adımlar ilerledikçe sayılar dolar, bilinmeyen kutular kesik çizgili ---
@@ -860,6 +1005,7 @@
       };
       const kwDone = project.steps.find((x) => x.key === "keywords")?.state === "done";
       node.append(el("h4", { class: "wiz-sub", text: t("Bağlı kümeler") }), linkedBox);
+      if (s.accessible && (d.sources || []).length) node.append(refreshBox());
       if (types.includes("new")) node.append(el("h4", { class: "wiz-sub", text: t("Yeni literatür taraması") }),
         kwDone ? el("div", { class: "rs-new open" }, covBox)
           : el("p", { class: "msg warn", text: t("Yeni literatür taraması için önce “Anahtar kelimeler ve arama sorgusu” adımını tamamlayın.") }));
@@ -911,6 +1057,7 @@
       const saved = d.counts?.final_works != null && ["done", "stale"].includes(s.state);
       if (saved || (!s.accessible && d.counts?.final_works != null)) out.replaceChildren(mergeTable(d.counts));
       if (s.accessible && rows.length) preview(saved);
+      if (["done", "stale"].includes(s.state)) node.append(mergeHistoryBox(s));
       return { node, value: () => ({ roles }) };
     },
   });
@@ -1098,12 +1245,9 @@
   };
 
   // --- h. ön eleme, i. hafif tamamlama, k–m. ön işlem, o. son düzeltmeler ---
-  const METRIC_LABELS = [
-    ["works", "Havuzdaki eserler"], ["no_abstract", "Özeti olmayan eserler"], ["no_doi", "DOI'si olmayan eserler"],
-    ["no_year", "Yılı olmayan eserler"], ["no_language", "Dili belirlenmemiş eserler"],
+  const METRIC_LABELS = [   // Veri durumu > Ön işlem (eksik bilgi ve geri çekilme satırları 4.4.14'ten veri kalitesi raporunda)
     ["lang_unchecked", "Dil tespiti yapılmamış kayıtlar"], ["with_ids", "Kimlik / kurum bilgisi eklenen eserler"],
-    ["retracted", "Geri çekilmiş eserler"], ["relations_suggested", "Onay bekleyen ilişki önerileri"],
-    ["edited", "Elle düzeltilmiş eserler"],
+    ["relations_suggested", "Onay bekleyen ilişki önerileri"], ["edited", "Elle düzeltilmiş eserler"],
   ];
   Object.assign(FORMS, {
     enrich_light: (s) => prepForm(s, "enrich_light"),
@@ -1123,10 +1267,18 @@
       }).catch((err) => pv.replaceChildren(el("p", { class: "msg err", text: err.message })));
       loadPv();
       if (s.accessible) {
-        const ex = langExclusions({ researchId: pid, rules: false });
-        const jd = aiJudge("lang", { researchId: pid, onApplied: () => { ex.load(); loadPv(); } });
-        f.node.append(ex.node, jd.node, el("p", {}, el("a", { href: `/language?research_id=${pid}`, target: "_blank", rel: "noopener",
-          text: t("Kayıtları tek tek incelemek için Dil tespiti sayfası ↗") })));
+        // 4.4.10 geçerli dil kararı Dil tespiti sayfasındaki uzlaşı görünümüyle (lang-decide.js): kaynakta dili olmayan
+        // eserler, araçların (fastText, MillID, Lingua, yapay zekâ) güvenle uzlaştığı dile göre süzülüp toplu kaydedilir
+        const dec = langDecide({ researchId: pid, kind: "nosrc", decided: false, size: 25, compact: true,
+          scope: () => ({ label: t("m. Dil tespiti") }), onDecided: () => { loadPv(); ex.load(); } });
+        const ex = langExclusions({ researchId: pid, rules: false, onApplied: () => { loadPv(); dec.load(); } });
+        const jd = aiJudge("lang", { researchId: pid, resultsHint: "Sonuçlar aşağıda, Geçerli dil kararı bölümünde: araçların uzlaşısına göre süzüp geçerli dili tek tek ya da toplu kaydedersiniz.",
+          onApplied: () => dec.load() });
+        const box = el("div", { class: "rs-lang-decide" });
+        f.node.append(ex.node, jd.node, el("h4", { class: "wiz-sub", text: t("Geçerli dil kararı") }), box);
+        dec.mount(box, [el("p", { class: "hint", text: t("Kaynakta dili olmayan eserler. Geçerli dili İngilizce dışında kaydedilen eser havuzdan çıkar (PRISMA'da “Dil uygun değil”); İngilizce kaydedilen havuzda kalır; karar verilmeyen eser havuzda kalır.") }),
+          el("p", { class: "hint" }, t("Yapılan kararların listesi ve geri alma:") + " ",
+            el("a", { href: `/language?research_id=${pid}#history`, target: "_blank", rel: "noopener", text: t("Dil tespiti sayfası, Karar geçmişi ↗") }))]);
       }
       return f;
     },
@@ -1300,7 +1452,7 @@
         el("h4", { class: "wiz-sub", text: t("Geri çekilme verisi") }), prep.node,
         el("h4", { class: "wiz-sub", text: t("Eleme ölçütleri") }),
         el("p", { class: "field-help", text: t("Ölçütler protokolden (c) gelir ve burada değiştirilebilir (protokol değişmez; farklı olanlar işaretlenir ve yöntem bölümü için saklanır). Kutusu işaretli olmayan ölçüt uygulanmaz. Bilgisi kesin olmayan eser dışlanmaz. Çalışma türü burada uygulanmaz.") }),
-        crits, el("h4", { class: "wiz-sub", text: t("Sonuç") }), out);
+        crits, s.accessible ? pubtypeBox() : null, el("h4", { class: "wiz-sub", text: t("Sonuç") }), out);
       if (s.state === "done" || s.state === "stale") {
         const open = el("button", { type: "button", class: "secondary small", text: t("Eser kararlarını aç") });
         open.addEventListener("click", () => decisionDialog(t("Ön eleme: eser kararları"), "exclude", "auto"));
@@ -1308,6 +1460,14 @@
         node.append(cp, el("div", { class: "actions rs-decision-open" }, open,
           el("a", { href: `/library?research_id=${pid}&research_included=1`, text: t("Havuzdaki eserleri Kütüphane'de göster →") })),
           el("p", { class: "hint", text: t("Dışlanan bir eseri geri getirmek için kararını “Dahil et” yapın: eser havuza döner, sonraki tamamlanmış adımlar güncellenmeli olur.") }));
+      }
+      // 4.4.12 türü güvenilir bilinmeyen havuz eserleri için yapay zekâ tür önerisi; uygulanan tür eserin türü olarak
+      // (elle düzeltme) yazılır ve yayın türü ölçütüne girer (önizleme yeniden hesaplanır)
+      function pubtypeBox() {
+        const jd = aiJudge("pubtype", { researchId: pid, onApplied: () => preview() });
+        return el("div", {}, el("h4", { class: "wiz-sub", text: t("Türü güvenilir bilinmeyen eserler") }),
+          el("p", { class: "field-help", text: t("Kaynak yalnızca “dergi makalesi / diğer” dediği için yayın türü ölçütü uygulanamayan havuz eserleri. Yapay zekâya türlerini sorup önerileri onaylarsanız tür eserin türü olarak yazılır ve bu adımın yayın türü ölçütüne girer. Adım tamamlandıysa “Değişiklikleri onayla” ile yeniden onaylayın. Kütüphane genelindeki sayılar: Admin > Ayarlar > Yayın türleri.") }),
+          jd.node);
       }
       api(`/api/research/${pid}/screen/protocol`).then((b) => { base = b; drawCrits(); })
         .catch((err) => crits.replaceChildren(el("p", { class: "msg err", text: err.message })));
@@ -2103,7 +2263,7 @@
         stop.addEventListener("click", async () => { stop.disabled = true; try { await api(`/api/scans/${task.id}/cancel`, {}); } catch (err) { toast("err", err.message); } });
         items.push(el("div", { class: "msg info" }, jobProgress(task, { label: task.stage }), stop));
       } else {
-        if (st.interrupted) items.push(el("p", { class: "msg warn", text: t(`Görev yarıda kaldı (${nf.format(st.interrupted.done || 0)} / ${nf.format(st.interrupted.total || 0)}): uygulama ya da bilgisayar yeniden başladı. Yerel model kendiliğinden yüklenmesin diye görev sürdürülmedi; hazır olduğunuzda “Kaldığı yerden devam et” deyin.`) }));
+        if (st.interrupted) items.push(el("p", { class: "msg warn", text: t(st.interrupted.stopped ? `Görev durduruldu (${nf.format(st.interrupted.done || 0)} / ${nf.format(st.interrupted.total || 0)}). Kalanları aynı modelle sürdürmek için “Kaldığı yerden devam et” deyin.` : `Görev yarıda kaldı (${nf.format(st.interrupted.done || 0)} / ${nf.format(st.interrupted.total || 0)}): uygulama ya da bilgisayar yeniden başladı. Yerel model kendiliğinden yüklenmesin diye görev sürdürülmedi; hazır olduğunuzda “Kaldığı yerden devam et” deyin.`) }));
         // yarım kalan görev — aynı görev kaldığı yerden (işlenen sayısı korunur)
         if (st.interrupted) {
           const rb = el("button", { type: "button", class: "small", text: t("Kaldığı yerden devam et"), disabled: st.task_other || !s.accessible });
@@ -2117,7 +2277,7 @@
           });
           items.push(el("div", { class: "actions" }, rb));
         }
-        if (task?.result?.summary) items.push(el("p", { class: task.result.stopped ? "msg warn" : "msg ok", text: t(task.result.summary) }));
+        if (task?.result?.summary) items.push(el("p", { class: task.result.stopped || task.result.cancelled ? "msg warn" : "msg ok", text: t(task.result.summary) }));
         else if (task?.error) items.push(el("p", { class: "msg err", text: task.error }));
         const lim = el("select", { "aria-label": t("Kaç eser") }, ...[[10, "10 eser (deneme)"], [50, "50 eser"], [200, "200 eser"], [1000, "1.000 eser"], ["", "Karar bekleyenlerin hepsi"]]
           .map(([v, l]) => el("option", { value: v, text: t(l) })));
@@ -2214,7 +2374,8 @@
     const bulk = el("details", { class: "rs-new" });
     const aiBox = el("details", { class: "rs-new rs-ai-panel" });   // 4.2.3 s. adımında da (tam metin)
     const alBox = el("div", { class: "rs-al" });   // 4.3.3 aktif öğrenme (p.)
-    const node = el("div", { class: "wiz-form" }, stage === "ta" && s.accessible ? poolVersionBox(false) : null, head, stage === "ta" ? alBox : null, aiBox, tabs, body, pager, bulk,
+    const r2Box = el("details", { class: "rs-new rs-r2" });   // 4.4.25 ikinci (bağımsız) değerlendirici
+    const node = el("div", { class: "wiz-form" }, stage === "ta" && s.accessible ? poolVersionBox(false) : null, head, r2Box, stage === "ta" ? alBox : null, aiBox, tabs, body, pager, bulk,
       field("Not (isteğe bağlı)", note, "Yöntem bölümü için: tarama yöntemiyle ilgili açıklama (ör. kaç kişi, anlaşmazlıkların çözümü)."));
     const FILTERS = stage === "ta" ? [["undecided", "Karar bekleyen"], ["include", "Dahil"], ["maybe", "Belirsiz"], ["exclude", "Hariç"]]
       : [["undecided", "Karar bekleyen"], ["include", "Dahil"], ["exclude", "Hariç"]];
@@ -2439,8 +2600,121 @@
       bulk.replaceChildren(el("summary", { text: t("Toplu karar (karar bekleyen tüm eserler)") }),
         el("div", { class: "rs-gap-edit" }, decSel, rs, apply));
     };
+    // 4.4.25 ikinci değerlendirici: kipte birincinin kararları, sayıları ve yapay zekâ önerileri gizlenir (kör tarama);
+    // kararlar ayrı saklanır, havuzu değiştirmez. Kip dışında uyum ve uyuşmazlıkların çözümü.
+    let r2On = false, r2 = null, r2Filter = "undecided", r2Items = [], r2Pos = 0, r2Page = 1, r2Total = 0;
+    const r2Work = el("div", { class: "rs-r2-work" });
+    const R2_KEY = "kasghar.reviewer2";
+    const r2Name = el("input", { id: `rsR2Name_${stage}`, maxlength: 80, value: localStorage.getItem(R2_KEY) || "", placeholder: t("ör. A.Y."),
+      "aria-label": t("İkinci değerlendiricinin adı") });
+    r2Name.addEventListener("change", () => localStorage.setItem(R2_KEY, r2Name.value.trim()));
+    const r1Parts = () => [head, stage === "ta" ? alBox : null, aiBox, tabs, body, pager, bulk].filter(Boolean);
+    const pctTxt = (x) => x == null ? "–" : `%${(x * 100).toFixed(1)}`;
+    const r2Line = () => !r2 ? null : el("p", { class: "hint", role: "status", text: [
+      t(`İkinci değerlendirici ${nf.format(r2.reviewed)} / ${nf.format(r2.candidates)} esere karar verdi`),
+      r2.compared ? t(`iki kararlı ${nf.format(r2.compared)} eserde uyum ${pctTxt(r2.agree)}`) + (r2.kappa != null ? `, kappa ${r2.kappa.toFixed(2)}` : "") : null,
+      r2.conflicts ? t(`${nf.format(r2.conflicts)} uyuşmazlık (${nf.format(r2.open)} açık)`) : null].filter(Boolean).join(" · ") });
+    const r2Load = async () => {
+      try { r2 = await api(`/api/research/${pid}/screen/${stage}/second`); } catch (err) { r2Work.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      drawR2();
+    };
+    const r2Decide = async (x, decision, reason, noteText) => {
+      if (decision === "exclude" && !reason) { toast("warn", t("Dışlama nedenini seçin.")); return false; }
+      if (decision !== "reset" && !r2Name.value.trim()) { toast("warn", t("İkinci değerlendiricinin adını (ya da kısaltmasını) yazın.")); r2Name.focus(); return false; }
+      try { r2 = { ...r2, ...(await api(`/api/research/${pid}/screen/${stage}/second/decide`, { record_ids: [x.record_id], decision, reason: reason || null, note: noteText || null, reviewer: r2Name.value.trim() })) }; return true; }
+      catch (err) { toast("err", err.message); return false; }
+    };
+    const r2Fetch = async () => {
+      r2Work.replaceChildren(bookLoader(t("Eserler yükleniyor…")));
+      try {
+        const r = await api(`/api/research/${pid}/screen/${stage}/second/items?filter=${r2Filter}&page=${r2Page}&page_size=20`);
+        r2Items = r.items; r2Total = r.total; r2Pos = 0;
+      } catch (err) { r2Work.replaceChildren(el("p", { class: "msg err", text: err.message })); return; }
+      drawR2Work();
+    };
+    const drawR2Work = () => {
+      const tabsR2 = el("div", { class: "rs-gap-tabs", role: "tablist" }, ...(r2On ? [["undecided", "Karar bekleyen"], ["decided", "Karar verilen"]] : [["conflict", "Açık uyuşmazlıklar"]]).map(([k, l]) => {
+        const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === r2Filter), class: k === r2Filter ? "small" : "secondary small", text: t(l) });
+        b.addEventListener("click", () => { r2Filter = k; r2Page = 1; r2Fetch(); });
+        return b;
+      }));
+      const pages = Math.max(1, Math.ceil(r2Total / 20));
+      const pg = pages > 1 && r2Filter !== "undecided" ? el("div", { class: "rs-pager" }, ...[["‹", r2Page - 1], ["›", r2Page + 1]].map(([l, p]) => {
+        const b = el("button", { type: "button", class: "secondary small", text: l, disabled: p < 1 || p > pages });
+        b.addEventListener("click", () => { r2Page = p; r2Fetch(); });
+        return b;
+      }), el("span", { class: "hint", text: `${r2Page} / ${pages}` })) : null;
+      let main;
+      if (r2Filter === "undecided") {
+        const x = r2Items[r2Pos];
+        if (!x) main = el("p", { class: "empty-note", text: r2Total ? t("Yükleniyor…") : t("İkinci değerlendiricinin karar vereceği eser kalmadı.") });
+        else {
+          const rs = reasonSel(), nt = el("input", { placeholder: t("Not (isteğe bağlı)"), "aria-label": t("Not") });
+          const go = async (dec) => { if (await r2Decide(x, dec, dec === "exclude" ? rs.value : null, nt.value)) { r2Items.splice(r2Pos, 1); r2Total -= 1; if (!r2Items.length) { r2Fetch(); return; } r2Pos = Math.min(r2Pos, r2Items.length - 1); drawR2(); drawR2Work(); } };
+          const btn = (dec, label, cls) => { const b = el("button", { type: "button", class: cls, text: t(label) }); b.addEventListener("click", () => go(dec)); return b; };
+          const prev = el("button", { type: "button", class: "link", text: t("← Önceki"), disabled: r2Pos === 0 });
+          const next = el("button", { type: "button", class: "link", text: t("Sonraki →"), disabled: r2Pos >= r2Items.length - 1 });
+          prev.addEventListener("click", () => { r2Pos--; drawR2Work(); });
+          next.addEventListener("click", () => { r2Pos++; drawR2Work(); });
+          main = el("article", { class: "rs-scr-card" },
+            el("div", { class: "rs-scr-nav" }, prev, el("span", { class: "hint", text: t(`${nf.format(r2Total)} eser ikinci değerlendiricinin kararını bekliyor`) }), next),
+            el("h4", { class: "rs-scr-title" }, highlighted(x.title || `#${x.record_id}`, terms)), meta(x), stage === "ft" ? ftLinks(x) : null,
+            x.abstract ? el("div", { class: "rs-scr-abs" }, highlighted(x.abstract, terms)) : el("p", { class: "hint", text: t("Özet yok.") }),
+            el("div", { class: "rs-scr-act" }, btn("include", "Dahil", "small"), stage === "ta" ? btn("maybe", "Belirsiz", "secondary small") : null,
+              el("span", { class: "rs-scr-exc" }, rs, btn("exclude", "Hariç", "small danger")), nt));
+        }
+      } else if (!r2Items.length) main = el("p", { class: "empty-note", text: r2Filter === "conflict" ? t("Açık uyuşmazlık yok.") : t("Kayıt yok.") });
+      else main = el("div", { class: "rs-linked" }, ...r2Items.map((x) => {
+        const s2 = x.second || {}, d1 = x.decision || {};
+        const lab = (d) => d?.decision ? t(DEC_TXT[d.decision]) + (d.reason ? ` · ${t(reasons[d.reason] || d.reason)}` : "") : "—";
+        const acts = [];
+        if (r2Filter === "conflict") {
+          for (const [use, label] of [["r1", "Birincinin kararı kalsın"], ["r2", "İkincinin kararını uygula"]]) {
+            const b = el("button", { type: "button", class: "secondary small", text: t(label), disabled: !s.accessible });
+            b.addEventListener("click", async () => {
+              try { r2 = { ...r2, ...(await api(`/api/research/${pid}/screen/${stage}/second/resolve`, { record_id: x.record_id, use })) }; drawR2(); r2Fetch(); if (use === "r2") load(); }
+              catch (err) { toast("err", err.message); }
+            });
+            acts.push(b);
+          }
+        } else {
+          const b = el("button", { type: "button", class: "link small", text: t("Kararı geri al") });
+          b.addEventListener("click", async () => { if (await r2Decide(x, "reset")) { drawR2(); r2Fetch(); } });
+          acts.push(b);
+        }
+        return el("div", { class: "rs-linked-row" },
+          el("div", {}, el("b", { translate: "no", text: x.title || `#${x.record_id}` }), meta(x),
+            r2Filter === "conflict" ? el("p", { class: "hint", text: `${t("Birinci")}: ${lab(d1)} · ${t("İkinci")} (${s2.reviewer || "?"}): ${lab(s2)}` })
+              : el("p", { class: "hint", text: `${t("İkinci")} (${s2.reviewer || "?"}): ${lab(s2)}` })),
+          el("div", { class: "rs-gap-edit" }, ...acts));
+      }));
+      r2Work.replaceChildren(tabsR2, main, pg);
+    };
+    const setR2 = (on) => {
+      r2On = on; node._keys = on ? null : node._keys;
+      for (const x of r1Parts()) x.hidden = on;
+      r2Filter = on ? "undecided" : "conflict"; r2Page = 1;
+      drawR2(); r2Fetch();
+      if (!on) load();
+    };
+    const drawR2 = () => {
+      const start = el("button", { type: "button", class: r2On ? "secondary small" : "small", disabled: !s.accessible,
+        text: r2On ? t("Birinci değerlendiriciye dön") : t("İkinci değerlendirici olarak tara") });
+      start.addEventListener("click", () => setR2(!r2On));
+      r2Box.replaceChildren(
+        el("summary", { text: t("İkinci değerlendirici (bağımsız tarama)") + (r2?.reviewed ? ` · ${nf.format(r2.reviewed)} ${t("eser")}${r2.open ? ` · ${nf.format(r2.open)} ${t("açık uyuşmazlık")}` : ""}` : "") }),
+        el("p", { class: "field-help", text: t("Bir başka kişi aynı eserleri bağımsız tarayabilir: adını yazıp “İkinci değerlendirici olarak tara”ya basın. Bu kipte birincinin kararları, sayıları ve yapay zekâ önerileri gizlenir; kararlar ayrı saklanır ve havuzu değiştirmez. Taramadan sonra iki kararın uyumu (yüzde, Cohen kappa) hesaplanır; uyuşmazlıklarda birincinin kararını koruyabilir ya da ikincinin kararını uygulayabilirsiniz. Uyum çözüm öncesi kararlarla hesaplanır ve makalenin yöntem bölümüne yazılır.") }),
+        el("div", { class: "rs-gap-edit" }, el("label", { for: `rsR2Name_${stage}`, text: t("İkinci değerlendirici") }), r2Name, start,
+          r2?.reviewed ? el("a", { href: `/api/research/${pid}/screen/${stage}/second.csv`, class: "button-link ghost-link small", text: t("İki değerlendirici (CSV)") }) : null),
+        r2On ? el("p", { class: "msg info", text: t("Kör tarama: birincinin kararları ve yapay zekâ önerileri gösterilmiyor. Uyuşmazlıkları tarama bitince, bu kipten çıkıp çözün.") }) : null,
+        r2Line(), r2On || r2?.open ? r2Work : null);
+    };
+    // sayılar açılınca yüklenir (büyük havuzda aşama sorgusu pahalı)
+    r2Box.addEventListener("toggle", async () => { if (!r2Box.open) return; if (!r2) await r2Load(); if (!r2On && r2?.open) r2Fetch(); });
+
     const onKey = (e) => {
       if (!node.isConnected) { document.removeEventListener("keydown", onKey); return; }
+      if (r2On) return;   // ikinci değerlendirici kipinde birincinin kısayolları çalışmaz
       if (!node._keys || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
       const k = e.key.toLocaleLowerCase("tr");
       if (k === "d") node._keys.include();
@@ -2452,6 +2726,7 @@
       else return;
       e.preventDefault();
     };
+    drawR2();
     if (s.accessible) { document.addEventListener("keydown", onKey); load(); aiP?.start(); }
     else head.replaceChildren(el("p", { class: "hint", text: t("Önceki adımlar tamamlanınca açılır.") }));
     return { node, value: () => ({ note: note.value }) };
@@ -2593,7 +2868,7 @@
         signalsBox.replaceChildren(c.method === "fused" ? t("Birleşik puanın sinyalleri: ") + sg.map((x) => t(x.label) + (x.kind === "lexical" ? ` (${t("kavram grubu, kelime puanı")})` : x.kind === "element" ? ` (${t("PICOS")})` : "")).join(" · ")
           : t("Puan: konu metninin kosinüs benzerliği."));
         drawCal();
-        if (c.method === "classifier" && !st.calib?.classifier?.valid) { out.replaceChildren(el("p", { class: "msg warn", text: t("Sınıflandırıcı eğitilmemiş ya da puanlar değiştiği için geçersiz: aşağıdaki doğrulama örnekleminden eğitin ya da başka bir puanlama seçin.") })); return; }
+        if (c.method === "classifier" && !st.calib?.classifier?.valid) { out.replaceChildren(el("p", { class: "msg warn", text: t("Sınıflandırıcı eğitilmemiş ya da puanlar değiştiği için geçersiz: yukarıdaki doğrulama örnekleminden eğitin ya da başka bir puanlama seçin.") })); return; }
         if (!cn.scored) { out.replaceChildren(el("p", { class: "hint", text: t("Puanlar henüz hesaplanmadı. “Benzerliği hesapla” her eserin başlığını ve özetini gömme modeliyle vektöre çevirir ve konu metnine benzerliğini hesaplar; büyük kümede önce 200 eserle deneyin.") })); return; }
         const any = c.threshold != null || c.threshold_title != null;
         out.replaceChildren(el("div", {}, ...STAGES.map(stageView),
@@ -2607,12 +2882,40 @@
             (cn.overridden_include || cn.overridden_exclude) ? el("span", { class: "hint", text: t(`Elle karar: ${n(cn.overridden_include)} dahil, ${n(cn.overridden_exclude)} dışla`) }) : null)
             : el("p", { class: "msg info", text: t("En az bir aşamanın eşiğini seçin: altındaki eserler dışlanmak üzere önerilir. Adımı tamamlarken dışlamayı ayrıca onaylarsınız.") })));
       };
+      // 4.4.18 çalıştırma sırası (adımın başında), ⓘ açıklamaları ve eşik bölümünün uyarısı
+      const flowBox = el("div", { class: "rs-sim-flow msg info" },
+        el("b", { text: t("Çalıştırma sırası") }),
+        el("ol", {}, ...[
+          "“Benzerliği hesapla”",
+          "“Örneklem çek” → eserleri ilgili / ilgisiz işaretle",
+          "AUC satırına bak: birleşik puan mı, sınıflandırıcı mı?",
+          "Gerekirse “Sınıflandırıcıyı eğit” → Puanlama'da “Sınıflandırıcı”yı seç",
+          "Her aşama için hedef duyarlılığı seç, “Önerilen eşiği uygula”",
+          "“Taslak olarak kaydet” → eşik bandında yapay zekâ → “Tamamla ve devam et”",
+        ].map((x) => el("li", { text: t(x) }))));
+      const targetInfo = () => infoTip(t("Hedef duyarlılık nedir?"),
+        el("b", { text: t("Hedef duyarlılık") }),
+        el("p", { text: t("Gerçekten ilgili eserlerin eşiğin üstünde (havuzda) kalan payı. Hedef yükseldikçe daha az ilgili eser kaybedilir, ama eşik düşer ve p. Başlık ve özet taramasında elle bakılacak eser artar.") }),
+        el("ul", {},
+          el("li", {}, el("b", { text: "%90: " }), t("ilgili eserlerin ~%10'unun kaybını göze alır; eşik en yüksek, havuz en küçük. Hızlı kapsam taraması ya da ön çalışma için; sistematik derlemede genellikle düşük kabul edilir.")),
+          el("li", {}, el("b", { text: "%95: " }), t("~%5 kayıp; otomatik eleme araçlarında yaygın kabul gören değer (varsayılan).")),
+          el("li", {}, el("b", { text: "%98: " }), t("~%2 kayıp; hiçbir çalışmanın kaçırılmaması önemliyse. Eşik en düşük, elle taranacak eser en çok."))),
+        el("p", { class: "hint", text: t("Örneklemde ilgili işaret azsa güven aralığı geniştir; %98 ya hiç sağlanamaz ya da “en düşük puanlı ilgili eseri de tut” anlamına gelir.") }));
+      const suggestInfo = () => infoTip(t("Önerilen eşik nedir?"),
+        el("b", { text: t("Önerilen eşik ve hedef duyarlılık") }),
+        el("p", { text: t("Hedef girdidir, önerilen eşik çıktıdır: ilgili işaretli eserlerin puanları sırayla denenir, hedefi hâlâ sağlayan en yüksek eşik önerilir. Hedef yükselince önerilen eşik düşer (ya da aynı kalır), hedef düşünce yükselir.") }),
+        el("p", { text: t("Öneri her aşama için ayrıdır: “Önerilen eşiği uygula” yalnızca o satırdaki aşamanın eşiğini doldurur, diğerine dokunmaz ve kaydetmez.") }),
+        el("p", { text: t("Ters yönde: eşiği elle seçince satırda o eşiğin tahmini duyarlılığı gösterilir; hedefin altındaysa satır uyarı rengine döner. Dışlamayı her zaman eşik alanındaki değer belirler; hedef yalnızca öneriyi ve uyarıyı etkiler.") }));
+      const thWarn = el("div", { class: "rs-sim-warn", role: "note" },
+        el("span", { class: "rs-sim-warn-icon", "aria-hidden": "true", text: "⚠" }),
+        el("div", {}, el("b", { text: t("Eşikleri en son seçin") }), " ",
+          t("Önce doğrulama örneklemini işaretleyin ve (gerekirse) sınıflandırıcıyı eğitip Puanlama'da seçin; sonra her aşamanın eşiğini “Önerilen eşiği uygula” ile belirleyin. Puanlama değişince eşikler sıfırlanır; eşik bandındaki yapay zekâ da kaydedilen eşiklerle çalışır.")));
       // --- 4.3.2 doğrulama örneklemi (kullanıcı etiketi) ve sınıflandırıcı
       const calBox = el("div", { class: "rs-leak" });
       const calList = el("div", {});
       let calItems = null;
       const pc = (x) => (x == null ? "—" : `%${Math.round(x * 1000) / 10}`);
-      const target = el("select", { "aria-label": t("Hedef duyarlılık") }, ...[[0.9, "%90"], [0.95, "%95"], [0.98, "%98"]].map(([v, l]) => el("option", { value: v, text: l })));
+      const target = el("select", { id: "rsSimTarget" }, ...[[0.9, "%90"], [0.95, "%95"], [0.98, "%98"]].map(([v, l]) => el("option", { value: v, text: l })));
       target.value = String(c.target_recall ?? 0.95);
       target.addEventListener("change", () => { c.target_recall = +target.value; refresh(); });
       const size = el("select", { "aria-label": t("Örneklem büyüklüğü") }, ...[100, 150, 200].map((v) => el("option", { value: v, text: t(`${v} eser`) })));
@@ -2656,7 +2959,8 @@
           try { calItems = await api(`/api/research/${pid}/sim/sample`, { criteria: c, size: +size.value }); calList.dataset.open = "1"; drawCalList(); refresh(); }
           catch (err) { toast("err", err.message); draw.disabled = false; }
         });
-        parts.push(el("div", { class: "rs-gap-edit" }, size, draw, el("label", { class: "hint" }, t("Hedef duyarlılık"), " ", target)));
+        parts.push(el("div", { class: "rs-sim-calrow" }, size, draw,
+          el("span", { class: "rs-sim-target" }, el("label", { for: target.id, text: t("Hedef duyarlılık") }), target, targetInfo())));
         if (cal.size) {
           parts.push(el("p", { class: "hint", text: t(`Örneklem: ${n(cal.size)} eser, ${n(cal.labeled)} tanesi işaretlendi.`) }));
           for (const g of STAGES) {
@@ -2672,10 +2976,17 @@
             const ok = e.recall == null || e.recall >= cal.target;
             const use = e.suggested != null ? el("button", { type: "button", class: "link small", text: t("Önerilen eşiği uygula") }) : null;
             use?.addEventListener("click", () => ctl[g.key].set(e.suggested));
-            parts.push(el("p", { class: "msg " + (e.threshold != null && !ok ? "warn" : "info") }, line.join(" · "), use ? " " : null, use));
+            parts.push(el("p", { class: "msg " + (e.threshold != null && !ok ? "warn" : "info") }, line.join(" · "), use ? " " : null, use, suggestInfo()));
           }
-          if (cal.auc) parts.push(el("p", { class: "hint", text: t(`Ayırma gücü (AUC, işaretli eserlerde; 1 kusursuz, 0,5 rastgele): birleşik puan ${cal.auc.fused ?? "—"} · kosinüs ${cal.auc.cosine ?? "—"}`)
-            + (cal.classifier?.auc_cv != null ? " · " + t(`sınıflandırıcı ${cal.classifier.auc_cv} (çapraz doğrulama)`) : "") }));
+          if (cal.cv_scores) parts.push(el("p", { class: "hint", text: t("Sınıflandırıcı seçili: duyarlılık ve önerilen eşik, her eserin kendi işaretini görmemiş modelden alınan çapraz doğrulama tahminleriyle ölçülür.") }));
+          const cl0 = cal.classifier;
+          // 4.4.18 sınıflandırıcının AUC'si yalnızca örneklem işaretleriyle; birleşik puan aynı eserlerde (eski eğitimde: bütün işaretlerde)
+          const fusedAuc = cl0?.cv && cl0.auc_fused != null ? cl0.auc_fused : cal.auc?.fused;
+          if (cal.auc) parts.push(el("p", { class: "hint", text: t(`Ayırma gücü (AUC, işaretli eserlerde; 1 kusursuz, 0,5 rastgele): birleşik puan ${fusedAuc ?? "—"} · kosinüs ${cal.auc.cosine ?? "—"}`)
+            + (cl0?.auc_cv != null ? " · " + t(`sınıflandırıcı ${cl0.auc_cv} (çapraz doğrulama)`) : "") }));
+          parts.push(el("div", { class: "rs-sim-clf-help field-help" },
+            el("b", { text: t("Sınıflandırıcı ne zaman?") }), " ",
+            t("Eşikleri seçmeden önce eğitin: Puanlama'da “Sınıflandırıcı”ya geçince eşikler sıfırlanır (puan olasılığa dönüşür) ve eşik bandı da kaydedilen eşiklerle hesaplanır. Birleşik puanın AUC'si zaten yüksekse (yaklaşık 0,9 ve üstü) kazanç küçüktür, birleşik puanla devam edin. Sınıflandırıcıyı yalnızca çapraz doğrulamalı AUC'si birleşik puanınkinden belirgin şekilde yüksekse seçin. Altın set eserleri eğitime ilgili örnek olarak girer ama AUC'ye ve duyarlılık ölçümüne girmez; sonradan işaret ekler ya da değiştirirseniz yeniden eğitin.")));
           const train = el("button", { type: "button", class: "secondary small", text: cal.classifier ? t("Sınıflandırıcıyı yeniden eğit") : t("Sınıflandırıcıyı eğit"), disabled: !s.accessible || (cal.labeled || 0) < 16 });
           train.addEventListener("click", async () => {
             train.disabled = true;
@@ -2718,13 +3029,13 @@
         field("Puanlama", method, "Birleşik puan: konu metninin, c. adımındaki PICOS öğelerinin (popülasyon, müdahale, karşılaştırma, sonuç; ayrı ayrı) gömme benzerlikleri ve j. adımının zorunlu kavram gruplarının kelime puanı (başlık, anahtar kelime ve özette terimlerin geçişi). Ölçekleri farklı olduğu için her sinyal aşamanın içinde sıraya çevrilir (0 en düşük, 1 en yüksek) ve ortalaması alınır: gömme sinyalleri yarı, kelime puanı yarı ağırlıkta. Yalnızca konu metniyle benzer görünen ama bir PICOS öğesini ya da kavramı taşımayan eserler daha aşağı iner. Yöntem değişince eşikler sıfırlanır."),
         signalsBox,
         field("Gömme modeli", model, "Ollama'da bge-m3 (çok dilli, 8.192 belirteç; “ollama pull bge-m3” ile kurulur); daha hızlısı nomic-embed-text. Sağlayıcı Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de “Konu benzerliği” için seçilir. Konu metni ya da model değişirse puanlar yeniden hesaplanmalıdır (önceden vektöre çevrilen eserler yeniden çevrilmez)."),
-        el("h4", { class: "wiz-sub", text: t("Sonuç ve eşikler (iki aşama)") }), out, keepGold,
         el("h4", { class: "wiz-sub", text: t("Doğrulama örneklemi ve sınıflandırıcı") }), calBox,
+        el("h4", { class: "wiz-sub", text: t("Sonuç ve eşikler (iki aşama)") }), thWarn, out, keepGold,
         el("h4", { class: "wiz-sub", text: t("Eşik bandında yapay zekâ (PICOS ve çalışma tipi)") }),
         field("Eşik bandı", bandIn, "Eşiğin iki yanında bu kadar puan farkındaki eserler yapay zekâya sorulur (birleşik puanda 0,05 ≈ aşamanın %10'u). Bant, kaydedilen eşiklere göre hesaplanır."),
         aiBox,
         el("p", { class: "field-help", text: t("Puan yüksekse eser araştırma sorusuna yakındır. Eşiğin altındakiler, adımı tamamlarken onayınızla dışlanır ve PRISMA'da Tarama kutusunda “Konu uygun değil” satırında sayılır; eşik bandında yapay zekânın önerisiyle çalışma tipi uymadığı için dışladıklarınız “Çalışma tipi uygun değil” satırındadır. Adımı tamamlamak kontrol noktası B'dir: o ana kadar dışlanan eserler çalışma tablosundan çıkarılır. Kararlar sonra tek tek değiştirilebilir. Benzerlik puanı olmayan ya da değerlendirilemeyen eserler (başlığı ve özeti yok, vektöre çevrilemedi) dışlanmaz, havuzda kalır.") }));
-      const node = el("div", { class: "wiz-form" }, skip, body,
+      const node = el("div", { class: "wiz-form" }, flowBox, skip, body,
         field("Not (isteğe bağlı)", note, "Yöntem bölümü için: kullanılan model, konu metni ve iki aşamanın eşikleri."));
       if (s.state === "done" || s.state === "stale") {
         if (d.checkpoint) node.append(el("p", { class: "msg ok", text: t(`Kontrol noktası B onaylandı: ${nf.format(d.checkpoint.removed || 0)} eser çalışma tablosundan çıkarıldı (karar geçmişinde ve PRISMA'da kalır).`) }));
@@ -2856,9 +3167,9 @@
               try { await api(`/api/research/${pid}/charms/ai/resume`, {}); load(); }
               catch (err) { toast("err", err.message); rb.disabled = false; }
             });
-            items.push(el("p", { class: "msg warn", text: t(`Görev yarıda kaldı (${nf.format(view.interrupted.done || 0)} / ${nf.format(view.interrupted.total || 0)} eser): uygulama ya da bilgisayar yeniden başladı. Yerel model kendiliğinden yüklenmesin diye görev sürdürülmedi.`) }), el("div", { class: "actions" }, rb));
+            items.push(el("p", { class: "msg warn", text: t(view.interrupted.stopped ? `Görev durduruldu (${nf.format(view.interrupted.done || 0)} / ${nf.format(view.interrupted.total || 0)} eser). Kalanları aynı modelle sürdürmek için “Kaldığı yerden devam et” deyin.` : `Görev yarıda kaldı (${nf.format(view.interrupted.done || 0)} / ${nf.format(view.interrupted.total || 0)} eser): uygulama ya da bilgisayar yeniden başladı. Yerel model kendiliğinden yüklenmesin diye görev sürdürülmedi.`) }), el("div", { class: "actions" }, rb));
           }
-          if (task?.result?.summary) items.push(el("p", { class: task.result.stopped ? "msg warn" : "msg ok", text: t(task.result.summary) }));
+          if (task?.result?.summary) items.push(el("p", { class: task.result.stopped || task.result.cancelled ? "msg warn" : "msg ok", text: t(task.result.summary) }));
           else if (task?.error) items.push(el("p", { class: "msg err", text: task.error }));
           const pick = el("select", { "aria-label": t("Model") }, ...ms.map((m) => el("option", { value: m.slot,
             text: m.last_at ? t(`Model ${m.slot}: ${m.name} · ${m.model} — son çıkarım ${fmtDate(m.last_at)}, ${nf.format(m.works)} eser`) : t(`Model ${m.slot}: ${m.name} · ${m.model} — Önceden taranmadı`) })));
@@ -3016,6 +3327,327 @@
             message: empty
               ? t(`${n} eserin ${f} / ${c} hücresi dolu; ${nf.format(empty)} eserde hiç değer yok. Boş hücreler “bildirilmemiş” sayılır. Değerleri sonra da değiştirebilirsiniz.`)
               : t(`${n} eserin ${f} / ${c} hücresi dolu. Boş hücreler “bildirilmemiş” sayılır. Değerleri sonra da değiştirebilirsiniz.`) });
+        },
+      };
+    },
+  });
+  // 4.4.5 ü. Yanlılık riski (PROBAST+AI / PROBAST): araç seçimi, özet tablo (trafik ışığı), eser başına değerlendirme.
+  // Soru metinleri aracın resmî İngilizce metnidir (sunucudan); alan önerisi yalnızca yanıtlardan, karar kullanıcının.
+  const ROB_LEVEL = { low: ["Düşük", "rob-low"], high: ["Yüksek", "rob-high"], unclear: ["Belirsiz", "rob-unclear"] };
+  const ROB_ANSWER = [["Y", "Evet"], ["PY", "Muhtemelen evet"], ["PN", "Muhtemelen hayır"], ["N", "Hayır"], ["NI", "Bilgi yok"], ["NA", "Uygulanmaz"]];
+  const ROB_DOMAIN = { d1: "Katılımcılar ve veri kaynakları", d2: "Yordayıcılar", d3: "Sonuç", d4: "Analiz" };
+  const ROB_TYPE = { probast_ai: { dev: "Yalnızca model geliştirme", eval: "Yalnızca model değerlendirme", both: "Geliştirme ve değerlendirme" },
+    probast: { dev: "Model geliştirme", val: "Model doğrulama", both: "Geliştirme ve doğrulama" } };
+  const ROB_PART = { dev: "Model geliştirme: kalite kaygısı", eval: "Model değerlendirme: yanlılık riski", rob: "Yanlılık riski ve uygulanabilirlik" };
+  const ROB_EVAL = [["apparent", "Görünür performans (aynı veri)"], ["internal", "İç doğrulama"], ["external", "Dış doğrulama"]];
+  const robChip = (lv, short = false) => lv ? el("span", { class: `rob-chip ${ROB_LEVEL[lv][1]}`, title: t(ROB_LEVEL[lv][0]), text: short ? t(ROB_LEVEL[lv][0]).slice(0, 1) : t(ROB_LEVEL[lv][0]) })
+    : el("span", { class: "rob-chip rob-none", title: t("Değerlendirilmedi"), text: "—" });
+  Object.assign(FORMS, {
+    rob(s) {
+      const d = s.data || {};
+      let tool = d.tool || "probast_ai", view = null, workIdx = 0, cur = null, timer = null;
+      const note = textArea("rsRobNote", d.note, 2, { maxlength: 1000 });
+      const toolBox = el("div", { class: "rs-gap-edit" });
+      const sumBox = el("div", { class: "rs-rob-sum" }, bookLoader(t("Değerlendirmeler yükleniyor…")));
+      const editBox = el("div", { class: "rs-rob-edit" });
+      const aiBox = el("div", { class: "rs-rob-ai" });
+      let aiView = null, aiPoll = null;
+      const node = el("div", { class: "wiz-form" }, toolBox, aiBox, sumBox, editBox,
+        field("Not (isteğe bağlı)", note, "Değerlendirmeyle ilgili açıklama (ör. kaç değerlendirici, anlaşmazlıkların nasıl çözüldüğü)."));
+      const alive = () => node.isConnected;
+      // değerlendirme düzenlemeleri adım formunu "kaydedilmemiş" saymasın (her eser ayrı kaydedilir)
+      for (const b of [sumBox, editBox, toolBox, aiBox]) { b.addEventListener("input", (e) => e.stopPropagation()); b.addEventListener("change", (e) => e.stopPropagation()); }
+
+      const drawTool = () => {
+        const sel = el("select", { id: "rsRobTool", "aria-label": t("Değerlendirme aracı"), disabled: !s.accessible },
+          ...view.tools.map((x) => el("option", { value: x.key, text: x.label, selected: x.key === tool })));
+        sel.addEventListener("change", async () => {
+          if (!(await confirmDialog({ title: t("Değerlendirme aracını değiştir"), confirmText: t("Değiştir"),
+            message: t("Her aracın değerlendirmeleri ayrı saklanır: bu araçla yaptığınız değerlendirmeler silinmez, araca geri dönünce yeniden görünür. Tabloda ve makale yazımında yalnızca seçili aracın değerlendirmeleri kullanılır.") }))) { sel.value = tool; return; }
+          try { const r = await api(`/api/research/${pid}/steps/rob`, { data: { tool: sel.value, note: note.value }, complete: false }, "PUT"); render(r); }
+          catch (err) { toast("err", err.message); sel.value = tool; }
+        });
+        toolBox.replaceChildren(el("label", { for: "rsRobTool", text: t("Değerlendirme aracı") }), sel,
+          el("span", { class: "hint", text: tool === "probast_ai" ? t("PROBAST+AI (2025) PROBAST'ın (2019) yerine geçer; regresyon ve yapay zekâ modelleri için.") : t("PROBAST (2019): yalnızca karşılaştırma ya da önceki derlemelerle uyum için.") }));
+      };
+
+      // 4.4.21 sinyal sorularına yapay zekâ önerisi: öneri ayrı saklanır, kullanıcı uygular
+      const ansLabel = (v) => t((ROB_ANSWER.find(([k]) => k === v) || [v, v])[1]);
+      const suggOf = (w) => aiView?.suggestions?.[String(w.work_id)] || null;
+      const aiStart = async (body) => {
+        try { const r = await api(`/api/research/${pid}/rob/ai`, body); toast("ok", t(`Öneri başladı (${nf.format(r.works || 0)} eser).`)); loadAi(); }
+        catch (err) { toast("err", err.message); }
+      };
+      const aiApply = async (work_ids, ask) => {
+        if (ask && !(await confirmDialog({ title: t("Önerileri uygula"), confirmText: t("Uygula"),
+          message: t("Yapay zekânın önerileri, önerisi olan bütün eserlerin (birden çok model değerlendirilen eserde her modelin) boş yanıtlarına ve boş çalışma türüne yazılacak; verdiğiniz yanıtlara dokunulmaz. Alan yargılarını yine siz verirsiniz.") }))) return;
+        try { const r = await api(`/api/research/${pid}/rob/ai/apply`, { work_ids }); toast("ok", t(`${nf.format(r.changed)} yanıt ${nf.format(r.works)} eserde öneriyle dolduruldu; kontrol edin.`)); load(); }
+        catch (err) { toast("err", err.message); }
+      };
+      const drawAi = () => {
+        if (!aiView || !view) return;
+        const p = aiView.provider, tk = aiView.task, running = tk?.state === "running";
+        const studies = [...new Map(view.works.map((w) => [w.work_id, w])).values()];   // öneri çalışma başına
+        const have = studies.filter((w) => suggOf(w)).length, missing = studies.length - have;
+        const go = el("button", { type: "button", class: "secondary", text: t(`Önerisi olmayan eserler için öneri al (${nf.format(missing)})`), disabled: !s.accessible || running || !missing || !p?.model });
+        go.addEventListener("click", () => aiStart({}));
+        const ap = el("button", { type: "button", class: "secondary", text: t("Önerileri bütün eserlerin boş yanıtlarına uygula"), disabled: !s.accessible || running || !have });
+        ap.addEventListener("click", () => aiApply(null, true));
+        const est = p?.model && missing ? Math.ceil(missing * (p.per_s || 120) / 60) : 0;
+        fill(aiBox, el("details", { class: "rs-wr-sec", open: running || !!have },
+          el("summary", { text: t(`Yapay zekâ önerisi · ${nf.format(have)} / ${nf.format(studies.length)} eser`) }),
+          el("p", { class: "field-help", text: t("Yapay zekâ her eserin başlığını, özetini ve tam metnin sorulara en yakın parçalarını okuyup sinyal sorularını yanıtlar ve çalışma türünü önerir; her yanıt çalışmadan birebir alıntı ve gerekçeyle gelir. Alıntısı tam metinde bulunamayan yanıt “Bilgi yok”a düşer. Öneriler değerlendirmeye kendiliğinden yazılmaz: soru başına “Uygula” ile ya da boş yanıtlara toplu uygularsınız. Alan yargılarını yine siz verirsiniz.") }),
+          p ? el("p", { class: "hint", text: est ? t(`Model: ${p.name} · ${p.model || "seçilmemiş"} · tahmini süre ~${nf.format(est)} dk`) : t(`Model: ${p.name} · ${p.model || "seçilmemiş"}`) })
+            : el("p", { class: "msg warn", text: t("Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de “Yanlılık riskinde sinyal sorularına öneri” için sağlayıcı ve model seçin.") }),
+          el("div", { class: "rs-prep-run" }, go, ap),
+          tk ? el("p", { class: "hint", role: "status", text: running ? t(`Öneriliyor: ${nf.format(tk.done || 0)} / ${nf.format(tk.total || 0)} eser`) : (tk.result?.summary || tk.error || "") }) : null,
+          have ? aiCheckNote("Yapay zekânın yanıtları hatalı ya da eksik olabilir: her öneriyi alıntısı ve çalışmanın kendisiyle karşılaştırıp uygulayın.") : null));
+      };
+      const loadAi = async () => {
+        clearTimeout(aiPoll);
+        try {
+          const was = aiView?.task?.state === "running";
+          aiView = await api(`/api/research/${pid}/rob/ai`);
+          if (!alive()) return;
+          drawAi();
+          if (aiView.task?.state === "running") aiPoll = setTimeout(loadAi, 5000);
+          else if (was) drawEditor();
+        } catch (err) { fill(aiBox, el("p", { class: "msg err", text: err.message })); }
+      };
+      const partsOf = (a) => view.definition.parts.filter((p) => a?.type && p.for.includes(a.type));
+      // 4.4.24 değerlendirme birimi: eser × model (çalışma birden çok model raporluyorsa her model ayrı)
+      const unitName = (w) => `${w.first_author || "—"} ${w.year || ""}`.trim() + (w.models > 1 ? ` · ${w.assessment?.model || t(`model ${w.m + 1}`)}` : "");
+      const recount = () => {
+        view.complete = view.works.filter((x) => x.summary.complete).length;
+        const by = new Map();
+        for (const x of view.works) by.set(x.work_id, (by.get(x.work_id) ?? true) && x.summary.complete);
+        view.studies = by.size; view.studies_complete = [...by.values()].filter(Boolean).length;
+      };
+      const drawSummary = () => {
+        if (!view.works.length) { sumBox.replaceChildren(el("p", { class: "msg info", text: t("s. Tam metin taramasında dahil edilen eser yok.") })); return; }
+        const doms = ["d1", "d2", "d3", "d4"];
+        const rows = [];
+        view.works.forEach((w, i) => {
+          const ps = partsOf(w.assessment);
+          const name = el("button", { type: "button", class: "link small", text: unitName(w), title: w.title || "" });
+          name.addEventListener("click", () => { workIdx = i; drawEditor(); editBox.scrollIntoView({ block: "start", behavior: "smooth" }); });
+          const st = w.summary.complete ? null : el("span", { class: "mini-tag warn", text: w.assessment ? t("eksik") : t("değerlendirilmedi") });
+          if (!ps.length) { rows.push(el("tr", { class: i === workIdx ? "sel" : null }, el("td", {}, name, " ", st), el("td", { colspan: 11, class: "hint", text: t("Çalışma türü seçilmedi") }))); return; }
+          ps.forEach((p, j) => {
+            const x = w.summary.parts[p.key] || { domains: {} };
+            rows.push(el("tr", { class: i === workIdx ? "sel" : null }, el("td", {}, j ? null : name, j ? null : " ", j ? null : st),
+              el("td", { class: "hint", text: t(ROB_PART[p.key]) }),
+              ...doms.map((dk) => el("td", {}, robChip(x.domains[dk]?.rob, true))), el("td", { class: "rob-overall" }, robChip(x.rob)),
+              ...doms.slice(0, 3).map((dk) => el("td", {}, robChip(x.domains[dk]?.app, true))), el("td", { class: "rob-overall" }, robChip(x.app))));
+          });
+        });
+        const head = el("tr", {}, el("th", { text: t("Çalışma") }), el("th", { text: t("Bölüm") }),
+          ...doms.map((dk, i) => el("th", { title: t(ROB_DOMAIN[dk]), text: String(i + 1) })), el("th", { text: t("Genel") }),
+          ...doms.slice(0, 3).map((dk, i) => el("th", { title: t(`Uygulanabilirlik: ${ROB_DOMAIN[dk]}`), text: t(`U${i + 1}`) })), el("th", { text: t("Genel uygulanabilirlik") }));
+        sumBox.replaceChildren(
+          el("p", { class: "hint", text: view.works.length > view.studies
+            ? t(`${nf.format(view.studies)} dahil edilen eser, ${nf.format(view.works.length)} model · bütün modelleri değerlendirilen ${nf.format(view.studies_complete)} eser`)
+            : t(`${nf.format(view.works.length)} dahil edilen eser · değerlendirmesi tamamlanan ${nf.format(view.complete)}`) }),
+          el("div", { class: "rs-gap-edit" }, el("span", { class: "hint", text: t("1 Katılımcılar ve veri kaynakları · 2 Yordayıcılar · 3 Sonuç · 4 Analiz · U1–U3 uygulanabilirlik") }),
+            el("a", { href: `/api/research/${pid}/rob.csv`, class: "button-link ghost-link small", text: t("CSV indir") })),
+          el("div", { class: "table-scroll" }, el("table", { class: "rs-rob-table" }, el("thead", {}, head), el("tbody", {}, ...rows))));
+      };
+
+      const save = () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const w = view.works[workIdx], data = JSON.parse(JSON.stringify(cur));
+          // gerekçesi yazılmamış genel yargı değişikliği gönderilmez (gerekçe yazılınca kaydedilir)
+          for (const [k, o] of Object.entries(data.override || {})) if (!o.level || !(o.reason || "").trim()) delete data.override[k];
+          try {
+            const r = await api(`/api/research/${pid}/rob/${w.work_id}?m=${w.m}`, { data }, "PUT");
+            if (!alive()) return;
+            const removed = !r.assessment && w.assessment;   // boşaltılan model silindi: sıralar kaydı
+            w.assessment = r.assessment; w.summary = r.summary;
+            for (const x of view.works) if (x.work_id === w.work_id) x.models = r.models;
+            if (removed && r.models) { load(); return; }
+            recount(); drawSummary(); drawStatus();
+          } catch (err) { toast("err", err.message); }
+        }, 350);
+      };
+      let statusBox = null, partBoxes = {};
+      const drawStatus = () => {
+        const w = view.works[workIdx], sm = w.summary;
+        if (statusBox) statusBox.replaceChildren(sm.complete ? el("span", { class: "mini-tag ok", text: t("değerlendirme tamamlandı") })
+          : el("span", { class: "mini-tag warn", text: sm.type ? t(`${nf.format(sm.missing)} yargı eksik`) : t("çalışma türünü seçin") }),
+          sm.questions ? el("span", { class: "hint", text: ` ${t(`${nf.format(sm.answered)} / ${nf.format(sm.questions)} sinyal sorusu yanıtlandı`)}` }) : null);
+        for (const [pk, box] of Object.entries(partBoxes)) {
+          const x = sm.parts[pk]; if (!x) continue;
+          for (const dk of Object.keys(x.domains)) {
+            const sg = box.querySelector(`[data-suggest="${dk}"]`);
+            if (sg) sg.replaceChildren(x.domains[dk].suggest ? el("span", {}, t("Yanıtlara göre öneri: "), robChip(x.domains[dk].suggest)) : el("span", { text: t("Öneri için sinyal sorularını yanıtlayın.") }));
+          }
+          const ov = box.querySelector("[data-overall]");
+          if (ov) ov.replaceChildren(el("span", { text: t("Hesaplanan genel yargı: ") }), robChip(x.computed_rob), el("span", { text: ` · ${t("genel uygulanabilirlik: ")}` }), robChip(x.computed_app));
+        }
+      };
+      const levelSelect = (value, label, onChange) => {
+        const x = el("select", { "aria-label": label, disabled: !s.accessible }, el("option", { value: "", text: t("— seçin —") }),
+          ...Object.entries(ROB_LEVEL).map(([k, [l]]) => el("option", { value: k, text: t(l), selected: value === k })));
+        x.addEventListener("change", () => onChange(x.value || null));
+        return x;
+      };
+      const drawEditor = () => {
+        if (!view.works.length) { editBox.replaceChildren(); return; }
+        workIdx = Math.min(workIdx, view.works.length - 1);
+        const w = view.works[workIdx];
+        cur = JSON.parse(JSON.stringify(w.assessment || {}));
+        for (const k of ["answers", "notes", "judge", "override"]) cur[k] ||= {};
+        cur.eval_kinds ||= [];
+        const sel = el("select", { "aria-label": t("Eser"), class: "rs-charms-work" }, ...view.works.map((x, i) => el("option", { value: i, selected: i === workIdx,
+          text: `${unitName(x)} · ${(x.title || "").slice(0, 70)}${x.summary.complete ? " ✓" : ""}` })));
+        sel.addEventListener("change", () => { workIdx = Number(sel.value); drawEditor(); drawSummary(); });
+        const prev = el("button", { type: "button", class: "secondary small", text: "←", "aria-label": t("Önceki eser"), disabled: workIdx === 0 });
+        const next = el("button", { type: "button", class: "secondary small", text: "→", "aria-label": t("Sonraki eser"), disabled: workIdx >= view.works.length - 1 });
+        prev.addEventListener("click", () => { workIdx -= 1; drawEditor(); drawSummary(); });
+        next.addEventListener("click", () => { workIdx += 1; drawEditor(); drawSummary(); });
+        statusBox = el("p", {});
+        const types = ROB_TYPE[view.tool] || {};
+        const type = el("select", { id: "rsRobType", disabled: !s.accessible }, el("option", { value: "", text: t("— seçin —") }),
+          ...view.definition.types.map((x) => el("option", { value: x.key, text: t(types[x.key] || x.label), selected: cur.type === x.key })));
+        type.addEventListener("change", () => { cur.type = type.value || null; save(); drawParts(); });
+        const model = el("input", { id: "rsRobModel", value: cur.model || "", maxlength: 200, disabled: !s.accessible,
+          placeholder: t("ör. lojistik regresyon modeli (çalışma birden çok model raporluyorsa)") });
+        model.addEventListener("change", () => { cur.model = model.value.trim(); save(); });
+        const partsBox = el("div", {});
+        // 4.4.24 aynı çalışmanın başka modeli: boş birim eklenir, ilk kayıtta sunucuda oluşur
+        const addModel = el("button", { type: "button", class: "secondary small", text: t("Bu çalışmaya model ekle"),
+          disabled: !s.accessible || !w.models || w.models >= view.models_max || view.works.some((x) => x.work_id === w.work_id && !x.assessment),
+          title: t("Çalışma birden çok model raporluyorsa her modeli ayrı değerlendirin (PROBAST model başınadır).") });
+        addModel.addEventListener("click", () => {
+          const last = view.works.map((x) => x.work_id).lastIndexOf(w.work_id);
+          view.works.splice(last + 1, 0, { ...w, m: w.models, assessment: null, updated_at: null,
+            summary: { type: null, parts: {}, missing: 0, answered: 0, questions: 0, complete: false } });
+          workIdx = last + 1; recount(); drawSummary(); drawEditor();
+        });
+        const delModel = w.models > 1 || (w.models && !w.assessment) ? el("button", { type: "button", class: "danger-outline small", text: t("Bu modeli sil"), disabled: !s.accessible }) : null;
+        delModel?.addEventListener("click", async () => {
+          if (w.assessment && !(await confirmDialog({ title: t("Modeli sil"), danger: true, confirmText: t("Evet, sil"),
+            message: t(`“${unitName(w)}” değerlendirmesi silinecek; çalışmanın diğer modelleri kalır.`) }))) return;
+          if (!w.assessment) { view.works.splice(workIdx, 1); workIdx = Math.max(0, workIdx - 1); recount(); drawSummary(); drawEditor(); return; }
+          try { await api(`/api/research/${pid}/rob/${w.work_id}?m=${w.m}`, { data: {} }, "PUT"); workIdx = Math.max(0, workIdx - 1); load(); }
+          catch (err) { toast("err", err.message); }
+        });
+        const sgw = suggOf(w);
+        const typeSugg = sgw?.data?.study_type ? el("span", { class: "hint" }, t(`YZ önerisi: ${t(types[sgw.data.study_type] || sgw.data.study_type)}`), " ",
+          (() => { const b = el("button", { type: "button", class: "link small", text: t("Uygula"), hidden: cur.type === sgw.data.study_type, disabled: !s.accessible });
+            b.addEventListener("click", () => { cur.type = sgw.data.study_type; if (!cur.eval_kinds.length) cur.eval_kinds = [...(sgw.data.eval_kinds || [])]; type.value = cur.type; b.hidden = true; save(); drawParts(); }); return b; })()) : null;
+        const oneAi = el("button", { type: "button", class: "secondary small", text: sgw ? t("Bu eser için yeniden öner") : t("Bu eser için öneri al"), disabled: !s.accessible || aiView?.task?.state === "running" || !aiView?.provider?.model });
+        oneAi.addEventListener("click", () => aiStart({ work_ids: [w.work_id], overwrite: true }));
+        const oneApply = sgw ? el("button", { type: "button", class: "secondary small", text: t("Bu eserin önerilerini boş yanıtlara uygula"), disabled: !s.accessible }) : null;
+        oneApply?.addEventListener("click", () => {   // boş yanıtlar ve boş tür (verilen yanıtlara dokunulmaz)
+          let n = 0;
+          if (!cur.type && sgw.data.study_type) { cur.type = sgw.data.study_type; if (!cur.eval_kinds.length) cur.eval_kinds = [...(sgw.data.eval_kinds || [])]; type.value = cur.type; n += 1; }
+          for (const [k, x] of Object.entries(sgw.data.answers || {})) if (!cur.answers[k]) { cur.answers[k] = x.answer; n += 1; }
+          if (!n) { toast("warn", t("Önerisi olan boş yanıt yok.")); return; }
+          save(); drawParts(); toast("ok", t(`${nf.format(n)} yanıt öneriyle dolduruldu; kontrol edin.`));
+        });
+        const drawParts = () => {
+          partBoxes = {};
+          const ps = partsOf(cur);
+          const evalBox = view.tool === "probast_ai" && ps.some((p) => p.key === "eval")
+            ? el("fieldset", { class: "rs-rob-kinds" }, el("legend", { text: t("Performans değerlendirmesinin türü") }), ...ROB_EVAL.map(([k, l]) => {
+              const c = el("input", { type: "checkbox", checked: cur.eval_kinds.includes(k), disabled: !s.accessible });
+              c.addEventListener("change", () => { cur.eval_kinds = c.checked ? [...cur.eval_kinds, k] : cur.eval_kinds.filter((x) => x !== k); save(); });
+              return el("label", { class: "check" }, c, " ", t(l));
+            })) : null;
+          const answers = view.tool === "probast_ai" ? ROB_ANSWER : ROB_ANSWER.filter(([k]) => k !== "NA");
+          const boxes = ps.map((p) => {
+            const doms = p.domains.map((dm) => {
+              const dk = `${p.key}.${dm.key}`;
+              const qs = dm.questions.filter((q) => !(q.dev_only && cur.type === "val"));
+              const rows = qs.map((q) => {
+                const k = `${p.key}.${q.id}`;
+                const a = el("select", { "aria-label": `${q.id} ${q.text}`, disabled: !s.accessible }, el("option", { value: "", text: "—" }),
+                  ...answers.map(([v, l]) => el("option", { value: v, text: t(l), selected: cur.answers[k] === v })));
+                a.addEventListener("change", () => { if (a.value) cur.answers[k] = a.value; else delete cur.answers[k]; save(); });
+                const sg = suggOf(w)?.data?.answers?.[k];
+                let aiCell = null;
+                if (sg) {
+                  const use = el("button", { type: "button", class: "link small", text: t("Uygula"), hidden: cur.answers[k] === sg.answer, disabled: !s.accessible });
+                  use.addEventListener("click", () => { cur.answers[k] = sg.answer; a.value = sg.answer; use.hidden = true; save(); });
+                  aiCell = el("div", { class: "rob-ai-sugg" },
+                    el("span", { class: "mini-tag", title: sg.reason || "", text: t(`YZ: ${ansLabel(sg.answer)}`) }), " ", use,
+                    sg.raw ? el("div", { class: "hint", text: t(`Alıntı doğrulanamadı (model “${ansLabel(sg.raw)}” demişti).`) }) : null,
+                    sg.quote && sg.quote_ok ? el("div", { class: "hint rob-ai-quote", text: `“${sg.quote}”` }) : null,
+                    sg.reason ? el("div", { class: "hint", text: sg.reason }) : null);
+                }
+                return el("tr", {}, el("td", { class: "rob-qid", text: q.id }), el("td", { class: "rob-q" }, q.text, aiCell), el("td", {}, a));
+              });
+              const nt = textArea(null, cur.notes[dk] || "", 2, { maxlength: 2000, "aria-label": t(`Gerekçe: ${ROB_DOMAIN[dm.key]}`), disabled: !s.accessible,
+                placeholder: t("Gerekçe ve destekleyen bilgi (çalışmadan alıntı, sayfa)") });
+              nt.addEventListener("change", () => { const v = nt.value.trim(); if (v) cur.notes[dk] = v; else delete cur.notes[dk]; save(); });
+              const set = (key) => (v) => { if (v) cur.judge[key] = v; else delete cur.judge[key]; save(); };
+              return el("div", { class: "rs-rob-domain" },
+                el("h5", { text: `${dm.key.slice(1)}. ${t(ROB_DOMAIN[dm.key])}` }),
+                el("div", { class: "table-scroll" }, el("table", { class: "rs-rob-q" }, el("tbody", {}, ...rows))),
+                el("div", { class: "rs-rob-judge" }, el("span", { class: "rob-jlabel", text: dm.judge }), levelSelect(cur.judge[dk], dm.judge, set(dk)),
+                  el("span", { class: "hint", "data-suggest": dm.key })),
+                dm.app ? el("div", { class: "rs-rob-judge" }, el("span", { class: "rob-jlabel", text: `${t("Uygulanabilirlik")}: ${dm.app}` }), levelSelect(cur.judge[`${dk}.app`], t("Uygulanabilirlik"), set(`${dk}.app`))) : null,
+                nt);
+            });
+            const ovs = ["rob", "app"].map((kind) => {
+              const key = `${p.key}.${kind}`, o = cur.override[key] || {};
+              const lv = el("select", { "aria-label": t(kind === "rob" ? "Genel yargıyı değiştir" : "Genel uygulanabilirliği değiştir"), disabled: !s.accessible },
+                el("option", { value: "", text: t("Hesaplananı kullan") }), ...Object.entries(ROB_LEVEL).map(([k, [l]]) => el("option", { value: k, text: t(l), selected: o.level === k })));
+              const rs = el("input", { value: o.reason || "", maxlength: 2000, disabled: !s.accessible, placeholder: t("Gerekçe (zorunlu)"), "aria-label": t("Gerekçe") });
+              const upd = () => { if (lv.value) cur.override[key] = { level: lv.value, reason: rs.value.trim() }; else delete cur.override[key]; rs.hidden = !lv.value; save(); };
+              lv.addEventListener("change", upd); rs.addEventListener("change", upd); rs.hidden = !lv.value;
+              return el("div", { class: "rs-rob-judge" }, el("span", { class: "rob-jlabel", text: t(kind === "rob" ? "Genel yargıyı elle değiştir" : "Genel uygulanabilirliği elle değiştir") }), lv, rs);
+            });
+            const box = el("div", { class: "rs-rob-part" }, el("h4", { class: "wiz-sub", text: t(ROB_PART[p.key]) }), ...doms,
+              el("p", { class: "rs-rob-overall", "data-overall": "1" }),
+              el("p", { class: "hint", text: t("Genel yargı: bütün alanlar düşükse düşük, bir alan yüksekse yüksek, kalanında belirsiz. PROBAST yeniden sınıflandırmaya izin verir (ör. dış doğrulaması olmayan ama büyük veriyle geliştirilip iç doğrulaması yapılmış model, diğer alanlar düşükse düşük sayılabilir); bunun için gerekçe yazın.") }),
+              ...ovs);
+            partBoxes[p.key] = box;
+            return box;
+          });
+          const fillBtn = ps.length ? el("button", { type: "button", class: "secondary small", text: t("Önerileri boş yargılara uygula"), disabled: !s.accessible }) : null;
+          fillBtn?.addEventListener("click", () => {
+            const sm = w.summary; let n = 0;
+            for (const p of ps) for (const [dk, x] of Object.entries(sm.parts[p.key]?.domains || {})) if (x.suggest && !cur.judge[`${p.key}.${dk}`]) { cur.judge[`${p.key}.${dk}`] = x.suggest; n += 1; }
+            if (!n) { toast("warn", t("Önerisi olan boş yargı yok.")); return; }
+            save(); drawParts(); toast("ok", t(`${nf.format(n)} alan yargısı öneriyle dolduruldu; kontrol edin.`));
+          });
+          partsBox.replaceChildren(...[evalBox, ps.length ? el("p", { class: "hint" }, t("Öneri kuraldır, karar değildir: “hayır” ya da “muhtemelen hayır” yanıtı varsa yüksek, “bilgi yok” ya da yanıtsız soru varsa belirsiz, hepsi “evet” ise düşük önerilir. PROBAST'a göre “hayır” yanıtı alanı kendiliğinden yüksek yapmaz; yargı sizindir."), " ", fillBtn) : null, ...boxes].filter(Boolean));
+          drawStatus();
+        };
+        editBox.replaceChildren(
+          el("h4", { class: "wiz-sub", text: w.models > 1 ? t(`Eserin değerlendirmesi · model ${w.m + 1} / ${w.models}`) : t("Eserin değerlendirmesi") }),
+          el("div", { class: "rs-gap-edit rs-charms-nav" }, prev, sel, next),
+          el("div", { class: "rs-gap-edit" }, addModel, delModel),
+          el("p", { class: "hint" }, w.doi ? el("a", { href: `https://doi.org/${w.doi}`, target: "_blank", rel: "noopener", text: w.doi }) : null,
+            w.has_fulltext ? null : el("span", { class: "mini-tag warn", text: t("tam metin yok") })),
+          statusBox,
+          el("div", { class: "rs-gap-edit" }, oneAi, oneApply, sgw ? el("span", { class: "hint", text: t(`Öneri: ${sgw.model || "?"}`) }) : null),
+          typeSugg,
+          field("Çalışma türü", type, view.tool === "probast_ai" ? "Geliştirme çalışmasında kalite, değerlendirme (doğrulama) çalışmasında yanlılık riski sorulur; ikisini de yapan çalışmada iki bölüm de doldurulur." : "Doğrulama çalışmasında yalnızca geliştirmeye ait sorular (4.5, 4.8, 4.9) sorulmaz."),
+          field("Değerlendirilen model", model, "Çalışma birden çok model raporluyorsa her modeli ayrı değerlendirin (“Bu çalışmaya model ekle”) ve modelin adını yazın."),
+          partsBox);
+        drawParts();
+      };
+      const load = async () => {
+        try {
+          view = await api(`/api/research/${pid}/rob`);
+          if (!alive()) return;
+          tool = view.tool;
+          drawTool(); drawSummary(); await loadAi(); drawEditor();
+        } catch (err) { sumBox.replaceChildren(el("p", { class: "msg err", text: err.message })); }
+      };
+      if (s.accessible || s.state !== "pending") load();
+      else sumBox.replaceChildren(el("p", { class: "hint", text: t("Önceki adımlar tamamlanınca açılır.") }));
+      return {
+        node,
+        value: () => ({ tool, note: note.value }),
+        confirm: async () => {
+          if (!view) return true;
+          return confirmDialog({ title: t("Yanlılık riski değerlendirmesini tamamla"), confirmText: t("Tamamla"),
+            message: t(`${nf.format(view.studies)} eserin hepsi ${view.definition.label} ile değerlendirildi. Değerlendirmeleri sonra da değiştirebilirsiniz; değişince makale yazımındaki yanlılık riski bölümlerini yeniden yazdırın.`) });
         },
       };
     },
@@ -3371,10 +4003,24 @@
             el("td", { class: "num" }, el("strong", { text: num(x.score) })), el("td", {}, pin));
         });
         const scored = view.items.filter((x) => x.score != null).length;
+        // 4.4.13 puanlanan eserlerin atıf sayıları OpenCitations Index'ten (önem puanı atıf sayısını kullanır)
+        const ocBtn = el("button", { type: "button", class: "secondary", text: t("Atıf sayılarını güncelle (OpenCitations)"), disabled: ro || running || !view.items.length });
+        const ocStatus = el("div", { class: "msg task-progress", hidden: true });
+        ocBtn.addEventListener("click", async () => {
+          ocBtn.disabled = true; ocStatus.hidden = false;
+          try {
+            const job = await api("/api/enrich-ids", { ids: view.items.map((x) => x.record_id), steps: ["occount"] });
+            const done = await followTaskBox(job, ocStatus);
+            if (done?.state === "done") toast("ok", t(done.result?.summary || "Tamamlandı.") + " " + t("Önem puanlarının yeni sayılarla hesaplanması için “Puanları hesapla”ya basın."));
+          } catch (err) { toast("err", err.message); }
+          ocBtn.disabled = false;
+        });
         fill(box, 
           el("p", { class: "field-help", text: t("Her kaynağa 0–100 arası puan verilir: konuya yakınlık (başlık ve özetin araştırma konusuna anlamsal benzerliği; n. adımının gömme modeliyle, model yoksa kelime örtüşmesiyle) %60, önem (yıllık atıf sayısı ve yenilik) %40. Base makaleler 100 puan alır, dahil edilen çalışmalara +10 eklenir. Makale yazımında kaynaklar bu puana göre seçilir; bir kaynağı “Her zaman kullan” ya da “Kullanma” ile sabitleyebilirsiniz.") }),
-          el("div", { class: "rs-prep-run" }, run,
+          el("div", { class: "rs-prep-run" }, run, ocBtn,
             el("span", { class: "hint", text: t(`${nf.format(scored)} / ${nf.format(view.items.length)} kaynak puanlı`) })),
+          el("p", { class: "hint", text: t("Önem puanı yıllık atıf sayısına dayanır. Atıf sayıları arama anında kaynaklardan gelir; “Atıf sayılarını güncelle” bu kaynakların güncel sayısını OpenCitations Index'ten alır (kaynak başına bir istek, dakikada en çok 180; 30 gün içinde sorulanlar atlanır). Eserin atıf sayısı kaynakların sayısı ile OpenCitations sayısının en büyüğüdür.") }),
+          ocStatus,
           tk ? el("p", { class: "hint", role: "status", text: running ? t(`${tk.stage || "Çalışıyor"}: ${nf.format(tk.done || 0)} / ${nf.format(tk.total || 0)}`) : (tk.result?.summary || tk.error || "") }) : null,
           view.items.length ? el("div", { class: "rs-score-wrap" }, el("table", { class: "rs-score-table" },
             el("thead", {}, el("tr", {}, ...["#", "Kaynak", "Rol", "Konuya yakınlık", "Önem", "Puan", "Yazımda"].map((h) => el("th", { text: t(h) })))),
@@ -3398,8 +4044,32 @@
       const head = el("div", { class: "rs-ref-pool" }, bookLoader(t("Makale yükleniyor…")));
       const study = el("div", { class: "rs-wr-study" });
       const secs = el("div", { class: "rs-wr-sections" });
-      const node = el("div", { class: "wiz-form" }, study, head, secs, field("Not (isteğe bağlı)", note, "Makale yazımıyla ilgili açıklama."));
-      [study, head, secs].forEach((b) => { b.addEventListener("input", (e) => e.stopPropagation()); b.addEventListener("change", (e) => e.stopPropagation()); });
+      const chk = el("div", { class: "rs-wr-chk" });
+      // 4.4.22 şekiller: açılınca listelenir (küçük görüntüler), ZIP olarak indirilir
+      const figBody = el("div", {});
+      const figBox = el("details", { class: "rs-wr-sec rs-wr-figs" }, el("summary", { text: t("Şekiller") }), figBody);
+      figBox.addEventListener("toggle", async () => {
+        if (!figBox.open) return;
+        fill(figBody, el("p", { class: "hint", text: t("Şekiller hazırlanıyor…") }));
+        try {
+          const r = await api(`/api/research/${pid}/writing/figures`);
+          const zip = el("button", { type: "button", class: "secondary", text: t("Şekilleri indir (ZIP)"), disabled: !r.figures.length });
+          zip.addEventListener("click", () => dl(`/api/research/${pid}/writing/figures.zip`));
+          const v = Date.now();
+          fill(figBody,
+            el("p", { class: "field-help", text: view?.kind === "original"
+              ? t("Şekiller, Çalışma dosyaları'nda bölüme atadığınız PNG / JPEG dosyalarıdır; belge sırasıyla numaralanır ve Word dosyasında bölümün sonuna girer. Markdown'da şekiller figures/ klasörüne bağlanır: ZIP'i Markdown dosyasının yanına açın.")
+              : t("Şekiller araştırmanın verisinden kendiliğinden çizilir (300 dpi PNG): PRISMA 2020 akış şeması, dahil edilen çalışmaların yayın yılı, veri çıkarımındaki AUC / C-istatistiği değerleri (en az iki çalışmada okunabildiyse) ve yanlılık riski özeti (tamamlanmış değerlendirmeler). Word dosyasında bölümün sonuna girer. Markdown'da şekiller figures/ klasörüne bağlanır: ZIP'i Markdown dosyasının yanına açın. AUC değerleri veri çıkarımındaki metinden okunur; şekli çalışmalarla karşılaştırın.") }),
+            el("div", { class: "rs-prep-run" }, zip),
+            r.figures.length ? el("div", { class: "rs-wr-figlist" }, ...r.figures.map((f) => el("figure", {},
+              el("a", { href: `/api/research/${pid}/writing/figures/${f.n}.png?v=${v}`, target: "_blank", rel: "noopener" },
+                el("img", { src: `/api/research/${pid}/writing/figures/${f.n}.png?v=${v}`, alt: f.title, loading: "lazy" })),
+              el("figcaption", { text: f.title }))))
+              : el("p", { class: "hint", text: t("Henüz şekil yok.") }));
+        } catch (err) { fill(figBody, el("p", { class: "msg err", text: err.message })); }
+      });
+      const node = el("div", { class: "wiz-form" }, study, head, secs, figBox, chk, field("Not (isteğe bağlı)", note, "Makale yazımıyla ilgili açıklama."));
+      [study, head, secs, chk].forEach((b) => { b.addEventListener("input", (e) => e.stopPropagation()); b.addEventListener("change", (e) => e.stopPropagation()); });
       const ro = !s.accessible;
       const dl = (url) => { const a = el("a", { href: url }); document.body.append(a); a.click(); a.remove(); };
       const start = async (sections, overwrite) => {
@@ -3407,6 +4077,67 @@
           await api(`/api/research/${pid}/writing/run`, { refs: refsN, style, sections, overwrite });
           toast("ok", t("Yazım başladı.")); load();
         } catch (err) { toast("err", err.message); }
+      };
+      // 4.4.19 atıf denetimi: atıflı cümle × kaynak çiftleri yapay zekâyla denetlenir; sonuç öneridir
+      const citeBusy = () => view.task?.state === "running" || view.cite_task?.state === "running";
+      const citeStart = async (sections) => {
+        try {
+          const r = await api(`/api/research/${pid}/writing/cite-check`, { sections });
+          toast("ok", t(`Atıf denetimi başladı (${nf.format(r.pairs)} atıf).`)); load();
+        } catch (err) { toast("err", err.message); }
+      };
+      const drawCiteHead = () => {
+        const cp = view.cite_provider, ct = view.cite_task, crun = ct?.state === "running";
+        const btn = el("button", { type: "button", class: "secondary", text: t("Atıfları denetle"), disabled: ro || citeBusy() || !cp?.model || !view.cite_pairs });
+        btn.addEventListener("click", async () => {
+          if (!(await confirmDialog({ title: t("Atıf denetimi"), confirmText: t("Başlat"),
+            message: t(`Yazılmış bölümlerdeki ${nf.format(view.cite_pairs)} atıf (cümle ve atıf yapılan kaynak) yapay zekâyla denetlenecek: kaynağın başlığı, özeti, varsa veri çıkarımı değerleri ve tam metni cümleyi destekliyor mu? Metne dokunulmaz; sorunlu atıflar bölümlerin altında listelenir, kaldırıp kaldırmamaya siz karar verirsiniz.`) }))) return;
+          citeStart(null);
+        });
+        const est = cp?.model && view.cite_pairs ? Math.ceil(view.cite_pairs * (cp.per_s || 10) / 60) : 0;
+        return el("div", { class: "rs-wr-cite-head" },
+          el("h4", { text: t("Atıf denetimi") }),
+          el("p", { class: "field-help", text: t("Her atıflı cümle, atıf yapılan her kaynakla ayrı denetlenir: destekliyor, kısmen, desteklemiyor ya da belirsiz (verilen metin yargı için yetmiyor). Destekliyor ve kısmen yargısı kaynaktan birebir alıntıyla verilir; alıntı kaynakta bulunmazsa belirsize düşer. Bölüm metni değişince denetim eskir; değişmeyen atıflar yeniden sorulmaz.") }),
+          cp ? el("p", { class: "hint", text: est ? t(`Model: ${cp.name} · ${cp.model || "seçilmemiş"} · ${nf.format(view.cite_pairs)} atıf · tahmini süre ~${nf.format(est)} dk`) : t(`Model: ${cp.name} · ${cp.model || "seçilmemiş"}`) })
+            : el("p", { class: "msg warn", text: t("Admin > Ayarlar > Yapay zekâ > Görev yönlendirme'de “Makale yazımında atıf denetimi” için sağlayıcı ve model seçin.") }),
+          el("div", { class: "rs-prep-run" }, btn),
+          ct ? el("p", { class: "hint", role: "status", text: crun ? t(`Denetleniyor: ${ct.stage || ""} (${nf.format(ct.done || 0)} / ${nf.format(ct.total || 0)})`) : (ct.result?.summary || ct.error || "") }) : null);
+      };
+      const CITE_V = { supported: ["destekliyor", "ok"], partial: ["kısmen", "warn"], not_supported: ["desteklemiyor", "err"], unclear: ["belirsiz", ""] };
+      const refLabel = (n) => { const r = view.refs.find((y) => y.n === n); return r ? `[${n}] ${(r.first_author || "").split(",")[0]} ${r.year || ""}`.trim() : `[${n}]`; };
+      const drawCite = (x) => {
+        const c = x.cite;
+        if (!c) return null;
+        const k = c.counts || {};
+        const act = async (i, action) => {
+          try { await api(`/api/research/${pid}/writing/${x.key}/cite`, { i, action }); load(); }
+          catch (err) { toast("err", err.message); }
+        };
+        const open = c.items.filter((y) => !y.dismissed);
+        const rows = c.items.map((y) => {
+          const [lab, cls] = CITE_V[y.verdict] || ["yanıt yok", ""];
+          const rm = el("button", { type: "button", class: "link small", text: t("Atıfı kaldır"), disabled: ro || citeBusy() || x.status === "approved" || c.stale, title: x.status === "approved" ? t("Onaylı bölüm değiştirilemez: önce onayı kaldırın.") : "" });
+          rm.addEventListener("click", async () => {
+            if (!(await confirmDialog({ title: t("Atıfı kaldır"), confirmText: t("Kaldır"), danger: true,
+              message: t(`${refLabel(y.n)} atıfı bu cümleden kaldırılacak; cümle metinde kalır. Gerekirse cümleyi sonra elle düzenleyin.`) }))) return;
+            act(y.i, "remove");
+          });
+          const ok = el("button", { type: "button", class: "link small", text: y.dismissed ? t("İşareti geri al") : t("Uygun say"), disabled: ro });
+          ok.addEventListener("click", () => act(y.i, y.dismissed ? "undismiss" : "dismiss"));
+          return el("li", { class: "rs-wr-cite" + (y.dismissed ? " muted" : "") },
+            el("div", {}, el("span", { class: `mini-tag ${cls}`, text: t(lab) }), " ", el("strong", { text: refLabel(y.n) }),
+              y.dismissed ? el("span", { class: "hint", text: " · " + t("uygun sayıldı") }) : null),
+            el("div", { class: "rs-wr-cite-sent", text: y.sentence }),
+            y.reason ? el("div", { class: "hint", text: y.reason }) : null,
+            y.quote && y.quote_ok ? el("div", { class: "hint", text: `“${y.quote}”` }) : null,
+            el("div", { class: "rs-gap-edit" }, rm, ok));
+        });
+        return el("details", { class: "rs-wr-cite-box", open: !!open.length && !c.stale },
+          el("summary", { text: t(`Atıf denetimi: ${nf.format(c.pairs)} atıf · ${nf.format(k.supported || 0)} destekliyor, ${nf.format(k.partial || 0)} kısmen, ${nf.format(k.not_supported || 0)} desteklemiyor, ${nf.format((k.unclear || 0) + (k.error || 0))} belirsiz`) + (k.dismissed ? t(` · ${nf.format(k.dismissed)} uygun sayıldı`) : "") }),
+          c.stale ? el("p", { class: "msg warn", text: t("Bölüm denetimden sonra değişti: sonuç eskidi, bölümün atıflarını yeniden denetleyin.") }) : null,
+          el("p", { class: "hint", text: t(`Model: ${c.model || "?"}`) }),
+          rows.length ? el("ul", { class: "rs-wr-cites" }, ...rows) : el("p", { class: "hint", text: t("Bütün atıflar kaynağıyla destekleniyor.") }),
+          aiCheckNote("Yapay zekânın atıf yargısı hatalı olabilir: atıfı kaldırmadan önce kaynağı açıp kontrol edin. Belirsiz, kaynağın özetinin yargı için yetmediğini gösterir; atıfın yanlış olduğunu değil."));
       };
       const drawHead = () => {
         const tk = view.task, running = tk?.state === "running";
@@ -3450,9 +4181,10 @@
           el("div", { class: "rs-prep-run" }, go, re, docx, md,
             el("span", { class: "hint", text: t(`${nf.format(written)} / ${nf.format(view.sections.length)} bölüm yazıldı, ${nf.format(approved)} onaylı`) })),
           tk ? el("p", { class: "hint", role: "status", text: running ? t(`Yazılıyor: ${tk.stage || ""} (${nf.format(tk.done || 0)} / ${nf.format(tk.total || 0)})`) : (tk.result?.summary || tk.error || "") }) : null,
-          written ? aiCheckNote("Yapay zekânın yazdığı metin hatalı ya da eksik olabilir: her bölümü kaynaklarıyla karşılaştırıp düzenleyin ve onaylayın. Atıfların ilgili kaynağı gerçekten desteklediğini kontrol edin.") : null);
+          written ? aiCheckNote("Yapay zekânın yazdığı metin hatalı ya da eksik olabilir: her bölümü kaynaklarıyla karşılaştırıp düzenleyin ve onaylayın. Atıfların ilgili kaynağı gerçekten desteklediğini kontrol edin.") : null,
+          written ? drawCiteHead() : null);
         clearTimeout(poll);
-        if (running && node.isConnected) poll = setTimeout(load, 5000);
+        if ((running || view.cite_task?.state === "running") && node.isConnected) poll = setTimeout(load, 5000);
       };
       const drawSecs = () => {
         const running = view.task?.state === "running";
@@ -3472,16 +4204,18 @@
           });
           const one = el("button", { type: "button", class: "link small", text: x.text ? t("Bu bölümü yeniden yaz") : t("Bu bölümü yaz"), disabled: ro || running || x.status === "approved" || !view.provider?.model });
           one.addEventListener("click", () => start([x.key], true));
+          const cc = el("button", { type: "button", class: "link small", text: x.cite ? t("Bu bölümün atıflarını yeniden denetle") : t("Bu bölümün atıflarını denetle"), disabled: ro || citeBusy() || !x.text || !view.cite_provider?.model });
+          cc.addEventListener("click", () => citeStart([x.key]));
           return el("details", { class: "rs-wr-sec", open: !!x.text && x.status !== "approved" },
             el("summary", {}, el("span", { text: `${x.num === "0" ? "" : x.num + ". "}${x.title}` }), " ",
               x.status === "approved" ? el("span", { class: "mini-tag ok", text: t("onaylı") }) : x.text ? el("span", { class: "mini-tag warn", text: t("taslak") }) : el("span", { class: "mini-tag", text: t("yazılmadı") })),
             (x.issues || []).length ? el("ul", { class: "hint" }, ...x.issues.map((i) => el("li", { text: t(i) }))) : null,
             x.model ? el("p", { class: "hint", text: t(`Taslak: ${x.model}`) }) : null,
-            ta, el("div", { class: "rs-gap-edit" }, save, ap, one));
+            ta, el("div", { class: "rs-gap-edit" }, save, ap, one, x.key === "abstract" ? null : cc), drawCite(x));
         }));
       };
       // 4.4.4 araştırma makalesi: kılavuz, çalışma verisi ve dosyalar (yalnızca imza değişince yeniden çizilir)
-      const pickFiles = el("input", { type: "file", accept: ".csv,.tsv,.txt,.md", multiple: true, hidden: true });
+      const pickFiles = el("input", { type: "file", accept: ".csv,.tsv,.txt,.md,.png,.jpg,.jpeg", multiple: true, hidden: true });
       pickFiles.addEventListener("change", async () => {
         const fd = new FormData();
         for (const f of [...pickFiles.files].slice(0, 20)) fd.append("files", f, f.name);
@@ -3534,7 +4268,7 @@
             try { await api(`/api/research/${pid}/writing/files/${x.id}`, null, "DELETE"); studySig = ""; load(); }
             catch (err) { toast("err", err.message); }
           });
-          return el("tr", {}, el("td", { text: x.name }), el("td", { text: x.kind === "table" ? t("Tablo") : t("Metin") }),
+          return el("tr", {}, el("td", { text: x.name }), el("td", { text: x.kind === "table" ? t("Tablo") : x.kind === "image" ? t("Şekil") : t("Metin") }),
             el("td", {}, title), el("td", {}, sec), el("td", {}, del));
         });
         const addF = el("button", { type: "button", class: "secondary", text: t("Dosya ekle…"), disabled: ro });
@@ -3549,22 +4283,79 @@
           el("details", { class: "rs-wr-sec" }, el("summary", { text: "Results" }), ...part((k) => k.startsWith("r_"))),
           el("div", { class: "rs-prep-run" }, save),
           el("h4", { text: t("Çalışma dosyaları") }),
-          el("p", { class: "field-help", text: t("İstatistik çıktıları, tablolar ya da yöntem / bulgu taslağı: CSV ve TSV dosyaları atandıkları bölümün sonuna tablo olarak girer, TXT ve MD dosyaları o bölüm yazılırken modele bilgi olarak verilir. Dosya başına en çok 1 MB.") }),
+          el("p", { class: "field-help", text: t("İstatistik çıktıları, tablolar, şekiller ya da yöntem / bulgu taslağı: CSV ve TSV dosyaları atandıkları bölümün sonuna tablo olarak, PNG ve JPEG dosyaları şekil olarak girer (başlık şekil yazısı olur); TXT ve MD dosyaları o bölüm yazılırken modele bilgi olarak verilir. Metin dosyası başına en çok 1 MB, şekil başına 5 MB.") }),
           files.length ? el("div", { class: "rs-scroll" }, el("table", { class: "about-table rs-wr-files" },
             el("thead", {}, el("tr", {}, ...["Dosya", "Tür", "Başlık", "Bölüm", ""].map((h) => el("th", { text: h ? t(h) : "" })))),
             el("tbody", {}, ...files))) : el("p", { class: "hint", text: t("Henüz dosya yok.") }),
           el("div", { class: "rs-prep-run" }, addF, pickFiles));
       };
+      // 4.4.20 PRISMA 2020 kontrol listesi (derleme): açılınca yüklenir, işaretler değişince kendiliğinden kaydedilir
+      const CHK_SUG = { reported: ["raporlanmış görünüyor", "ok"], placeholder: ["yer tutucu var", "warn"], check: ["işareti bulunamadı: kontrol edin", "warn"],
+        unwritten: ["bölüm yazılmadı", ""], missing: ["makalede yeri yok", "err"] };
+      const CHK_ST = [["", "— işaretsiz —"], ["yes", "Raporlandı"], ["no", "Raporlanmadı"], ["na", "Uygulanmaz"]];
+      let chkBody = null;
+      const drawChk = (cv) => {
+        const c = cv.counts;
+        const sumTxt = t(`${nf.format(c.yes)} raporlandı, ${nf.format(c.no)} raporlanmadı, ${nf.format(c.na)} uygulanmaz, ${nf.format(c.open)} işaretsiz (${nf.format(c.total)} madde)`);
+        const put = async (r, patch) => {
+          try { const nv = await api(`/api/research/${pid}/writing/checklist/${r.id}`, { status: r.status, location: r.location, note: r.note, ...patch }, "PUT"); summary.textContent = t(`${nf.format(nv.counts.yes)} raporlandı, ${nf.format(nv.counts.no)} raporlanmadı, ${nf.format(nv.counts.na)} uygulanmaz, ${nf.format(nv.counts.open)} işaretsiz (${nf.format(nv.counts.total)} madde)`); Object.assign(r, patch); }
+          catch (err) { toast("err", err.message); }
+        };
+        const summary = el("span", { class: "hint", text: sumTxt });
+        const apply = el("button", { type: "button", class: "secondary", text: t("Önerileri boş maddelere uygula"), disabled: ro });
+        apply.addEventListener("click", async () => {
+          try { const nv = await api(`/api/research/${pid}/writing/checklist/apply`, {}); toast("ok", t(`${nf.format(nv.filled)} madde öneriyle işaretlendi; kontrol edin.`)); drawChk(nv); }
+          catch (err) { toast("err", err.message); }
+        });
+        const docx = el("button", { type: "button", class: "secondary", text: t("Kontrol listesi (Word)") });
+        docx.addEventListener("click", () => dl(`/api/research/${pid}/writing/checklist/export?format=docx`));
+        const csv = el("button", { type: "button", class: "secondary", text: t("Kontrol listesi (CSV)") });
+        csv.addEventListener("click", () => dl(`/api/research/${pid}/writing/checklist/export?format=csv`));
+        let last = "";
+        const trs = cv.rows.map((r) => {
+          const [lab, cls] = CHK_SUG[r.suggestion.state] || ["", ""];
+          const st = el("select", { "aria-label": t(`Madde ${r.id}`), disabled: ro },
+            ...CHK_ST.map(([v, l]) => el("option", { value: v, text: t(l), selected: (r.status || "") === v })));
+          st.addEventListener("change", () => put(r, { status: st.value || null }));
+          const loc = el("input", { type: "text", maxlength: 200, value: r.location, placeholder: r.suggestion.location || t("ör. Section 2c"), "aria-label": t("Yer"), disabled: ro });
+          loc.value = r.location;
+          loc.addEventListener("change", () => put(r, { location: loc.value }));
+          const nt = el("input", { type: "text", maxlength: 500, value: r.note, placeholder: t("Not"), "aria-label": t("Not"), disabled: ro });
+          nt.value = r.note;
+          nt.addEventListener("change", () => put(r, { note: nt.value }));
+          const topic = r.topic !== last ? r.topic : ""; last = r.topic;
+          return el("tr", {}, el("td", { text: r.id }), el("td", { text: topic }), el("td", { class: "rs-chk-text", translate: "no", text: r.text }),
+            el("td", {}, lab ? el("span", { class: `mini-tag ${cls}`, text: t(lab) }) : null, r.suggestion.location ? el("div", { class: "hint", text: r.suggestion.location }) : null),
+            el("td", {}, st), el("td", {}, loc), el("td", {}, nt));
+        });
+        fill(chkBody,
+          el("p", { class: "field-help", text: t("PRISMA 2020 kontrol listesinin 27 maddesi (alt maddeleriyle 42 satır), kılavuzun özgün İngilizce metniyle. Her madde makalenin ilgili bölümüne eşlenir ve bölümün durumuna göre öneri gösterilir: raporlanmış görünüyor (bölüm yazılmış, yer tutucu yok, maddenin anahtar ifadesi geçiyor), yer tutucu var, işareti bulunamadı, bölüm yazılmadı ya da makalede yeri yok (ör. raporlama yanlılığı, kanıtın kesinliği, finansman). Öneri karar değildir: her maddeyi siz işaretleyin, gerekirse yerini düzeltin. İndirilen liste sizin işaretlerinizle yazılır; dergiye gönderimde ek dosya olarak verilir.") }),
+          el("div", { class: "rs-prep-run" }, apply, docx, csv, summary),
+          el("div", { class: "rs-scroll" }, el("table", { class: "about-table rs-chk-table" },
+            el("thead", {}, el("tr", {}, ...["#", "Konu", "Madde", "Öneri", "İşaret", "Yer", "Not"].map((h) => el("th", { text: t(h) })))),
+            el("tbody", {}, ...trs))));
+      };
+      const initChk = () => {
+        if (view.kind !== "review" || chkBody) return;
+        chkBody = el("div", {}, el("p", { class: "hint", text: t("Yükleniyor…") }));
+        const det = el("details", { class: "rs-wr-sec" }, el("summary", { text: t("PRISMA 2020 kontrol listesi") }), chkBody);
+        det.addEventListener("toggle", async () => {
+          if (!det.open) return;
+          try { drawChk(await api(`/api/research/${pid}/writing/checklist`)); }
+          catch (err) { fill(chkBody, el("p", { class: "msg err", text: err.message })); }
+        });
+        fill(chk, det);
+      };
       let sig = "";
       const load = async () => {
         try {
-          view = await api(`/api/research/${pid}/writing?refs=${refsN}`); drawHead();
+          view = await api(`/api/research/${pid}/writing?refs=${refsN}`); drawHead(); initChk();
           if (view.kind === "original") {
             const ss = JSON.stringify([view.settings.study, (view.files || []).map((x) => x.id), view.task?.state, view.accessible]);
             if (ss !== studySig) { studySig = ss; drawStudy(); }
           }
           // bölümler yalnızca değişince yeniden çizilir (düzenlenen metin yoklamada kaybolmasın)
-          const ns = view.sections.map((x) => `${x.key}:${x.status}:${x.updated_at}`).join("|") + (view.task?.state || "");
+          const ns = view.sections.map((x) => `${x.key}:${x.status}:${x.updated_at}:${JSON.stringify(x.cite || "")}`).join("|") + (view.task?.state || "") + (view.cite_task?.state || "");
           if (ns !== sig) { sig = ns; drawSecs(); }
         }
         catch (err) { fill(head, el("p", { class: "msg err", text: err.message })); }
@@ -3717,16 +4508,12 @@
 ${bandSvg.join("\n")}
 ${parts.join("\n")}</svg>`;
   }
-  // PRISMA aşamalarının kuralları ve hangi adımın hangi aşamaya yazıldığı (imleç üzerine gelince / odakta)
-  function prismaInfo() {
-    const pop = el("span", { class: "rs-info-pop", role: "tooltip", id: `rsPrismaInfo${Math.random().toString(36).slice(2, 7)}` },
-      el("b", { text: t("PRISMA adımları") }),
-      el("ol", {}, ...(catalog.prisma_stages || []).map((x) => el("li", {},
-        el("b", { text: t(x.title) }), ": ", t(x.desc),
-        el("span", { class: "rs-info-steps", text: `${t("Bu aşamaya yazılan adımlar")}: ${x.steps.map((y) => t(y)).join(" · ")}` })))));
-    const wrap = el("span", { class: "rs-info", tabindex: "0", "aria-describedby": pop.id, "aria-label": t("PRISMA adımlarının kuralları") },
+  // ⓘ açıklama simgesi: imleç üzerine gelince ya da odakta açılan kutu (sabit konum: kaydırılan / taşmayı gizleyen
+  // bölmelerde kesilmez, ekran içinde kalır). label: ekran okuyucu adı, content: kutunun içeriği (düğüm ya da metin)
+  function infoTip(label, ...content) {
+    const pop = el("span", { class: "rs-info-pop", role: "tooltip", id: `rsInfo${Math.random().toString(36).slice(2, 9)}` }, ...content);
+    const wrap = el("span", { class: "rs-info", tabindex: "0", "aria-describedby": pop.id, "aria-label": label },
       el("span", { class: "rs-info-icon", "aria-hidden": "true", text: "ⓘ" }), pop);
-    // sabit konum: kaydırılan / taşmayı gizleyen bölmelerde (sağ bölme, pencere) kesilmesin; ekran içinde kalır
     const place = () => {
       const r = wrap.getBoundingClientRect(), w = Math.min(440, innerWidth - 32);
       pop.style.width = `${w}px`;
@@ -3737,6 +4524,13 @@ ${parts.join("\n")}</svg>`;
     wrap.addEventListener("mouseenter", place);
     wrap.addEventListener("focus", place);
     return wrap;
+  }
+  // PRISMA aşamalarının kuralları ve hangi adımın hangi aşamaya yazıldığı
+  function prismaInfo() {
+    return infoTip(t("PRISMA adımlarının kuralları"), el("b", { text: t("PRISMA adımları") }),
+      el("ol", {}, ...(catalog.prisma_stages || []).map((x) => el("li", {},
+        el("b", { text: t(x.title) }), ": ", t(x.desc),
+        el("span", { class: "rs-info-steps", text: `${t("Bu aşamaya yazılan adımlar")}: ${x.steps.map((y) => t(y)).join(" · ")}` })))));
   }
   // PRISMA şemasında neden adları İngilizce (araştırma dili); bilinmeyen anahtar olduğu gibi
   function reasonLabelEn(stage, k) {
@@ -3855,7 +4649,7 @@ ${parts.join("\n")}</svg>`;
         else if (wasBusy) { wasBusy = false; timer = setTimeout(() => { refresh(); loadMetrics(); queueStats(); }, 1200); }
         else timer = setTimeout(refresh, 10000);   // boştayken de seyrek yokla (açılışta sürdürülen iş sonradan başlar)
         if (step === "dedup" || step === "relations") top.replaceChildren(resultPanel(step, st));
-        else if (step === "language") top.replaceChildren(el("p", { class: "hint", text: t("fastText yalnızca kaynakta dili olmayan eserlere uygulanır; yapay zekâ önerileri ve sınıflara göre onay aşağıda.") }));
+        else if (step === "language") top.replaceChildren(el("p", { class: "hint", text: t("fastText yalnızca kaynakta dili olmayan eserlere uygulanır; yapay zekâ önerileri ve geçerli dil kararı aşağıda.") }));
       };
       const refresh = () => {
         if (!node.isConnected && timer !== null) return;
@@ -3881,7 +4675,8 @@ ${parts.join("\n")}</svg>`;
     const row = (label, v, cls) => el("tr", cls ? { class: cls } : {}, el("th", { text: t(label) }), el("td", { class: "num", text: n(v) }));
     if (step === "dedup") {   // 4.3.1: tam zenginleştirme, mükerrer (olasılık bantları), ön baskı
       const en = st.runs?.enrich_full?.result, d = st.runs?.duplicates?.result, p = st.runs?.preprints?.result;
-      if (!en && !d && !p) return el("p", { class: "hint", text: t("Henüz çalıştırılmadı.") });
+      const ci = st.runs?.citations?.result;   // 4.4.13 OpenCitations atıf sayıları
+      if (!en && !d && !p && !ci) return el("p", { class: "hint", text: t("Henüz çalıştırılmadı.") });
       const BAND_TXT = { high: "yüksek olasılık (≥ %95)", mid: "orta olasılık (%30–95)", low: "düşük olasılık (< %30)" };
       return el("div", {},
         el("table", { class: "about-table rs-metrics" }, el("tbody", {},
@@ -3891,7 +4686,9 @@ ${parts.join("\n")}</svg>`;
                    ...Object.entries(d.bands || {}).map(([b, v]) => row(`   ${t(BAND_TXT[b] || b)}`, v, "sub"))] : []),
           ...(p ? [row("Kesin ön baskı ↔ yayımlanmış sürüm (otomatik onaylanan)", p.confirmed),
                    row("Havuzdan çıkarılan: yayımlanmış sürümü olan ön baskı", p.excluded?.preprint_published),
-                   row("İncelenecek ön baskı önerisi", p.suggested)] : []))),
+                   row("İncelenecek ön baskı önerisi", p.suggested)] : []),
+          ...(ci ? [row("Atıf sayısı sorulan eser (OpenCitations)", ci.asked), row("Atıf sayısı güncellenen kayıt", ci.updated),
+                    ...(ci.skipped ? [row("İş başına sınır yüzünden sonraki işe kalan eser", ci.skipped, "sub")] : [])] : []))),
         el("p", { class: "field-help", text: t("Kalan mükerrer önerileri karar beklemez: eserler ayrı kalır. Yüksek bandı topluca bağlayabilir, orta bandı yapay zekâya sorabilirsiniz. Ön eleme ölçütleriyle çıkarılanlar PRISMA'da ön elemenin satırlarında, ön baskılar mükerrer kayıt satırında sayılır.") }));
     }
     const r = st.runs?.relations?.result;
@@ -3900,9 +4697,26 @@ ${parts.join("\n")}</svg>`;
       el("table", { class: "about-table rs-metrics" }, el("tbody", {},
         row("Kesin ilişki (otomatik onaylanan)", r.confirmed),
         row("Havuzdan çıkarılan: geri çekilmiş", r.excluded?.retracted),
+        row("Havuzdan çıkarılan: geri çekilmeden önce yayımlanmış ilişkili yayın", r.excluded?.retracted_related),
+        row("Havuzda kalan: geri çekildikten sonra yayımlanmış ilişkili yayın", r.retracted_related?.kept_after, "sub"),
+        row("Havuzda kalan: tarihi karşılaştırılamayan ilişkili yayın", r.retracted_related?.unknown, "sub"),
         row("Çözülemeyen kalıntı (incelenecek öneri)", r.suggested))),
+      retractedKept(r.retracted_related),
       el("p", { class: "field-help", text: t("Havuzdan çıkarılanlar PRISMA'da ayrı sayılır. Onaylanmamış öneriler sonraki adımları etkilemez; yapay zekâ yalnızca bu kalıntıya sorulur. Ön baskı ↔ yayımlanmış sürüm eşleşmesi k. adımında.") }),
       el("p", {}, el("a", { href: `/relations?research_id=${pid}`, text: t("İlişkiler sayfasını aç (tüm ilişkiler, Retraction Watch) →") })));
+  }
+
+  // 4.4.11 geri çekilmiş yayınla ilişkili olup havuzda kalanlar (sonra yayımlanmış ya da tarihi karşılaştırılamayan)
+  function retractedKept(x) {
+    const items = x?.kept || [];
+    if (!items.length) return null;
+    const why = { after: "geri çekildikten sonra yayımlanmış", unknown: "tarih karşılaştırılamıyor" };
+    return el("details", { class: "rs-samples" },
+      el("summary", { text: t("Geri çekilmiş yayınla ilişkili, havuzda kalan yayınlar") + ` (${nf.format(items.length)})` }),
+      el("p", { class: "hint", text: t("Bunlar otomatik çıkarılmaz; gerekirse “Eser kararlarını aç” penceresinden dışlayabilirsiniz.") }),
+      el("ul", {}, ...items.map((w) => el("li", {}, el("span", { class: "mini-tag", text: t(why[w.verdict] || w.verdict) }), " ",
+        el("span", { class: "rs-title", text: w.title || `#${w.work_id}` }), w.year ? el("span", { class: "hint", text: ` (${w.year})` }) : null,
+        w.retracted_on ? el("span", { class: "hint", text: ` · ${t("geri çekilme")}: ${w.retracted_on}` }) : null))));
   }
 
   function screenTable(r, live) {
@@ -4145,6 +4959,8 @@ ${parts.join("\n")}</svg>`;
       completed: `${title(e.step)}: ${t("tamamlandı")}`, changed: `${title(e.step)}: ${t("karar değişti")}`,
       stale: `${title(e.step)}: ${t("karar değişti; güncellenmeli:")} ${(Array.isArray(e.data?.steps) ? e.data.steps : []).map(title).join(", ")}`,
       linked: t(`${KIND_LABEL[e.data?.kind] || ""} #${e.data?.id || ""} araştırmaya bağlandı`),
+      merge_restore: `${title(e.step)}: ` + t(`${e.data?.version || ""}. sürüme dönüldü (+${e.data?.added || 0} / −${e.data?.removed || 0} eser)`),
+      refresh: t(`Bağlı aramalar yeniden indirildi: ${(e.data?.items || []).filter((x) => ["started", "queued"].includes(x.status)).map((x) => x.label).join(", ") || "—"}`),
       reopened: `${title(e.step)}: ${t("yeniden taslağa döndü (sonuçlar değişecek)")}`,
       restarted: `${title(e.step)}: ${t("araştırma bu adımdan yeniden başlatıldı")} (${t(`${e.data?.decisions || 0} karar silindi`)})`,
       migrated: t("Yayın kaynağı seçimi adımı bağlı aramalardan dolduruldu (yeni sürüm)"),

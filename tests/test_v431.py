@@ -111,7 +111,7 @@ def test_preprint_group_in_k_and_notices_in_l(client, db, fake):
 
 
 def test_step_k_subs_and_titles():
-    assert research.STEP_SUBS["dedup"] == ["enrich_full", "duplicates", "preprints"]
+    assert research.STEP_SUBS["dedup"] == ["enrich_full", "duplicates", "preprints", "citations"]
     assert research.STEP_SUBS["relations"] == ["relations"]
     titles = {k: t for k, t, _ in research.PREP_SUBS}
     assert "enrich_full" in titles and "preprints" in titles

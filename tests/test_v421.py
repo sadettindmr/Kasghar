@@ -71,6 +71,7 @@ def test_result_tabs_in_library(client, db, fake):
 def test_static_ui_tabs(client):
     js = client.get("/language.js").text
     assert "/api/languages/tabs" in js and "Taranan eserler" in js and "Dahil edilenler" in js and "Dışlananlar" in js
-    assert "function rowPick" in js and "set: setOf()" in js and "ai_provider" not in js
+    assert "langDecide(" in js and "set: setOf()" in js and "ai_provider" not in js
+    assert "function rowActions" in client.get("/lang-decide.js").text
     aj = client.get("/ai-judge.js").text
-    assert "opts.scanOnly" in aj and "onModel" not in aj
+    assert "opts.resultsHint" in aj and "onModel" not in aj

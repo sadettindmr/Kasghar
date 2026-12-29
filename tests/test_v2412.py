@@ -33,9 +33,9 @@ def test_enrich_batches_run_in_parallel_and_progress_in_order(fake, monkeypatch)
                            save_state=lambda j: cursors.append(max(j.processed) if j.processed else 0),
                            on_batch=lambda ids, found: batches.append((ids, set(found))))
     monkeypatch.setattr(job, "_crossref", slow_crossref)
-    t = time.time()
+    t = time.monotonic()
     job.run()
-    assert job.state == "done" and peak[0] > 1 and time.time() - t < 0.15 * 4
+    assert job.state == "done" and peak[0] > 1 and time.monotonic() - t < 0.15 * 4
     assert [ids for ids, _ in batches] == [[1, 2], [3, 4], [5, 6], [7, 8]]       # sırayla bildirilir
     assert batches[0][1] == {1} and batches[1][1] == {4}
     assert cursors == sorted(cursors) and job.counts["none"] == 6 and job.counts["crossref"] == 2

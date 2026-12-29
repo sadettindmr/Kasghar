@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import tempfile
 import threading
@@ -15,14 +16,16 @@ from pathlib import Path
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 import catalog
+import quality
 from core import (
-    _attach_pdf, _attach_text, _db_call, _fulltext_capacity, auto_maintain, enrich_jobs, fetch_jobs, log_event,
+    DATA_DIR, _attach_pdf, _attach_text, _db_call, _fulltext_capacity, _start_task, auto_maintain, enrich_jobs, fetch_jobs,
+    log_event,
     MAX_ENRICH_WORKS, MAX_FETCH_WORKS, MAX_SELECT_IDS, prep_guard, save_target, settings_store, start_graph_task, task,
 )
 from db import DatabaseUnavailable, db, RecordFilter
@@ -58,6 +61,7 @@ class FetchRequest(BaseModel):
     has_abstract: bool = False
     min_cited: int | None = Field(None, ge=1)
     lang_check: str | None = Field(None, max_length=20)  # dil doğrulaması durumu (db.LANG_CHECKS)
+    missing: str | None = Field(None, max_length=20)   # 4.4.14 eksik bilgi (db.MISSING_FILTERS)
     fulltext: bool = False
 
 
@@ -209,7 +213,7 @@ def start_enrich(req: FetchRequest):
 
 
 class IdRequest(FetchRequest):
-    steps: list[Literal["idconv", "orcid", "ror"]] = ["idconv", "orcid", "ror"]
+    steps: list[Literal["idconv", "orcid", "ror", "occount"]] = ["idconv", "orcid", "ror"]   # occount: OpenCitations atıf sayısı
 
 
 @task("enrich_ids")
@@ -221,12 +225,73 @@ def _task_enrich_ids(params, progress, cancelled, state):
 
 @router.post("/api/enrich-ids")
 def start_enrich_ids(req: IdRequest):
-    """Kimlik ve kurum bilgilerini tamamlama (PMC ID Converter, ORCID, ROR); kapsam: ids ya da filtre alanları.
+    """Kimlik ve kurum bilgilerini tamamlama (PMC ID Converter, ORCID, ROR) ve 4.4.13'ten OpenCitations atıf sayısı;
+    kapsam: ids ya da filtre alanları.
     Kalıcı görev: kesilirse kaldığı yerden sürer; Hakkında > arka plan işlerinde görünür."""
     if not req.steps:
         raise HTTPException(422, "En az bir adım seçin.")
     _db_call(db.status)
     return start_graph_task("enrich_ids", req.model_dump(mode="json"), detail="Kimlik ve kurum bilgileri", log=True)
+
+
+# --- 4.4.14 veri kalitesi raporu (Kütüphane > Araçlar): işaretli / süzülmüş eserler ya da bütün kütüphane ------------
+QUALITY_KEY = "quality:library"
+QUALITY_CSV = DATA_DIR / "quality" / "kutuphane.csv"
+
+
+@task("quality_report")
+def _task_quality_report(params, progress, cancelled, state):
+    """Salt okunur (veri yazmaz): sayılar app_state'e (son rapor), sorunlu eserler CSV dosyasına. Bütün kütüphanede
+    (1,3 milyon eser) ~3 dk; kesilirse baştan çalışır."""
+    ids, f = params.get("ids"), RecordFilter.from_params(params)
+    if ids:
+        scope, args = "SELECT work_id FROM records WHERE id = ANY(%s)", (list(ids),)
+    else:
+        clause, args = db._where(f)
+        scope = f"SELECT r.work_id FROM records r {clause}" if clause else None
+    QUALITY_CSV.parent.mkdir(parents=True, exist_ok=True)
+    tmp = QUALITY_CSV.with_suffix(".part")
+    with db.connect() as conn, open(tmp, "w", encoding="utf-8-sig", newline="") as out:
+        db.apply_tuning(conn)
+        progress("Mükerrer önerileri okunuyor", 0, 0)
+        r = quality.compute(conn, scope, args, db.dup_suspect_works(conn), csv_file=out, progress=progress,
+                            cancelled=cancelled)
+    if r is None:
+        tmp.unlink(missing_ok=True)
+        return {"cancelled": True, "summary": "Veri kalitesi raporu durduruldu."}
+    tmp.replace(QUALITY_CSV)
+    report = {**r, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "scope": params.get("scope_label") or "",
+              "filter": {k: v for k, v in params.items() if k != "scope_label"}}
+    db.set_state(QUALITY_KEY, json.dumps(report))
+    return {**report, "summary": quality.summary_text(r)}
+
+
+class QualityRequest(FetchRequest):
+    scope_label: str | None = Field(None, max_length=300)   # arayüzün kapsam açıklaması (son raporda gösterilir)
+
+
+@router.post("/api/quality")
+def start_quality(req: QualityRequest):
+    """Veri kalitesi raporu (kalıcı görev; veri yazmaz). Kapsam: ids ya da filtre alanları; hiçbiri yoksa bütün kütüphane."""
+    _db_call(db.status)
+    return _start_task("quality_report", req.model_dump(mode="json"), detail="Veri kalitesi raporu", log=True)
+
+
+@router.get("/api/quality")
+def last_quality():
+    """Son Kütüphane raporu (yoksa report: null) ve satır tanımları."""
+    raw = _db_call(db.get_state, QUALITY_KEY)
+    report = json.loads(raw) if raw else None
+    if report:
+        report["csv"] = QUALITY_CSV.exists()
+    return {"report": report, "rows": quality.rows_meta()}
+
+
+@router.get("/api/quality/report.csv")
+def quality_csv():
+    if not QUALITY_CSV.exists():
+        raise HTTPException(404, "Rapor dosyası yok; raporu yeniden hazırlayın.")
+    return FileResponse(QUALITY_CSV, media_type="text/csv; charset=utf-8", filename="veri_kalitesi_kutuphane.csv")
 
 
 @task("lang_detect")

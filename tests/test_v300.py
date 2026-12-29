@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-PAGES = ["/", "/library", "/research", "/citations", "/analysis", "/admin", "/logs", "/help", "/language", "/duplicates", "/relations"]
+PAGES = ["/", "/library", "/research", "/citations", "/analysis", "/admin", "/logs", "/help", "/language", "/duplicates", "/relations", "/login"]
 
 
 @pytest.mark.parametrize("path", PAGES)

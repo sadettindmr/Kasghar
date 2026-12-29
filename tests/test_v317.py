@@ -94,4 +94,4 @@ def test_auto_relations_reports_progress(client, db, fake):
     assert stages == ["Kesin ilişkiler onaylanıyor",
                       "Geri çekilmiş yayınlar ve yayımlanmış sürümü olan ön baskılar havuzdan çıkarılıyor",
                       "İlişkiler sayılıyor"]
-    assert set(r) == {"confirmed", "excluded", "suggested"}
+    assert set(r) == {"confirmed", "excluded", "suggested", "retracted_related"}

@@ -20,14 +20,15 @@ from pydantic import BaseModel, Field
 import catalog
 import ftmatch
 import gold
+import quality
 import research
 import textsearch
-from core import (DERIVE_VERSION, GRAPH_TASKS, PREP_TASKS, _attach_pdf, _db_call, _start_task, enrich_jobs,
-                  fetch_jobs, jobs, log_event, run_exclusive, scan_jobs, start_graph_task, task)
+from core import (CHECKPOINT_TABLES, DERIVE_VERSION, GRAPH_TASKS, PREP_TASKS, _attach_pdf, _db_call, _start_task, enrich_jobs,
+                  auto_maintain, fetch_jobs, jobs, log_event, run_exclusive, scan_jobs, start_graph_task, task)
 from exportdir import export_dir
 from fulltext import FulltextError, extract_pdf, fulltext_store
 from db import RecordFilter
-from db import HAS_ABSTRACT, research_pool_sql as db_research_pool_sql
+from db import GAPS, research_pool_sql as db_research_pool_sql
 from db import db
 from sources import SOURCES
 
@@ -162,7 +163,8 @@ def _infos(conn, keys: list[tuple], light: bool = False) -> dict[str, dict]:
                 "kind": "multi", "id": r["id"], "group": "multi", "label": f"Literatür taraması #{r['id']}",
                 "sources": [e.get("id") for e in params.get("sources") or []], "query": r["keywords"],
                 "from_year": params.get("from_year"), "to_year": params.get("to_year"), "state": r["state"],
-                "running": r["id"] in run_m, "created_at": r["created_at"], "tag": r["tag"],
+                # 4.4.16 yeniden indirme sırada bekleyen tarama da sürüyor sayılır (birleştirme beklemeli)
+                "running": r["id"] in run_m or r["state"] == "queued", "created_at": r["created_at"], "tag": r["tag"],
                 "records": c["records"], "works": c["works"], "search_ids": sids, "link": f"/?run={r['id']}"}
     if by["collection"]:
         for r in conn.execute(
@@ -486,6 +488,9 @@ def save_step(pid: int, step: str, body: StepIn):
             elif step == "charms":   # 4.4.1 u. veri çıkarımı
                 import api_charms
                 ctx = api_charms.step_ctx(conn, pid, rows)
+            elif step == "rob":   # 4.4.5 ü. yanlılık riski
+                import api_probast
+                ctx = api_probast.step_ctx(conn, pid, {**rows, "rob": {"data": body.data}})
             elif step == "refpool":   # 4.4.2 v. referans havuzu
                 import api_refpool
                 ctx = api_refpool.step_ctx(conn, pid)
@@ -523,10 +528,13 @@ def save_step(pid: int, step: str, body: StepIn):
                 # (yeni eserler geride kaldıkları adımlardan "Yeni eserleri işle" ile geçer)
                 res["stale"] = [k for k in res["stale"] if k == "merge"]
             if step == "merge" and body.complete:
+                import api_merge_history
+                api_merge_history.seed(conn, pid, rows)   # 4.4.17 önceki birleştirme sürüm olarak kalsın
                 written = _write_works(conn, pid, rows, final)
                 if res["stale"] and not written["removed"] and _chain_started(rows):
                     res["stale"] = []
                     _event(conn, pid, step, "incremental", written)
+                api_merge_history.record(conn, pid, res["data"].get("roles") or {}, res["data"].get("counts"))
             if step == "filter" and body.complete:
                 # kontrol noktası: önceki onayla çıkarılanlar geri alınır, kararlar yazılır, dışlananlar çalışma
                 # tablosundan çıkarılır (geri getirme: kullanıcının "dahil" kararı)
@@ -580,6 +588,9 @@ def save_step(pid: int, step: str, body: StepIn):
             conn.execute("UPDATE research_projects SET updated_at = now() WHERE id = %s", (pid,))
             return res
     res = _db_call(run)
+    cp = (res.get("data") or {}).get("checkpoint") if body.complete else None
+    if cp:   # 4.4.28 işlem kaydedildikten sonra (VACUUM işlem içinde çalışmaz)
+        auto_maintain("Araştırma kontrol noktası", cp.get("removed") or 0, CHECKPOINT_TABLES, "eser")
     return {**_db_call(_detail, pid), "stale": res["stale"]}
 
 
@@ -608,6 +619,12 @@ def _write_works(conn, pid: int, rows: dict, counts: dict) -> dict:
                 if w in final and (w not in reps or rid < reps[w]):
                     reps[w] = rid
         conn.execute("INSERT INTO _rw (rid) SELECT unnest(%s::bigint[])", (sorted(reps.values()),))
+    return _apply_rw(conn, pid)
+
+
+def _apply_rw(conn, pid: int) -> dict:
+    """Araştırmanın eserlerini geçici _rw (temsilci kayıtlar) tablosuna farkla eşitler (_write_works, 4.4.17
+    birleştirme sürümüne dönme). Dönüş: {added, removed} (eser sayısı)."""
     conn.execute("ANALYZE _rw")
     old = conn.execute("SELECT count(*) AS n FROM research_pool WHERE project_id = %s", (pid,)).fetchone()["n"]
     conn.execute("""INSERT INTO research_records (project_id, record_id)
@@ -802,15 +819,6 @@ REL_POOL_CTE = """rel_ids AS MATERIALIZED (
         UNION SELECT rel.id FROM relations rel JOIN records l ON l.id = rel.later_id JOIN w ON w.work_id = l.work_id)"""
 SUB_KINDS = {"ids": "enrich_ids", "lang": "lang_detect", "retraction": "retraction_watch", "duplicates": "duplicates",
              "relations": "relations"}
-# Elle düzeltilmiş (boş olmayan) alan: eksik bilgi sayımları düzeltmeleri de hesaba katar
-EDITED = """{r}.id IN (SELECT record_id FROM record_edits WHERE field = '{f}' AND value IS NOT NULL
-                      AND value NOT IN ('null'::jsonb, '""'::jsonb))"""
-GAPS = {   # eksik bilgi: eserin hiçbir kaydında (düzeltmeler dahil) yok
-    "no_abstract": f"{HAS_ABSTRACT.format(r='y')} OR " + EDITED.format(r="y", f="abstract"),
-    "no_doi": "COALESCE(y.doi, '') <> '' OR " + EDITED.format(r="y", f="doi"),
-    "no_year": "y.year IS NOT NULL OR " + EDITED.format(r="y", f="year"),
-    "no_language": "COALESCE(y.language, '') <> '' OR " + EDITED.format(r="y", f="language"),
-}
 _metrics_cache: dict[int, tuple] = {}
 
 
@@ -825,9 +833,9 @@ def _metrics_sig(conn, pid: int) -> tuple:
                   (SELECT max(created_at) FROM record_annotations) AS an,
                   (SELECT count(*) FROM relations) AS rn, (SELECT max(updated_at) FROM relations) AS ru,
                   (SELECT count(*) FROM record_edits) AS e, (SELECT max(edited_at) FROM record_edits) AS et,
-                  (SELECT n_tup_ins + n_tup_upd + n_tup_del FROM pg_stat_user_tables WHERE relname = 'records') AS ch,
                   (SELECT max(id) FROM records) AS m, (SELECT count(*) FROM works) AS w""", (pid,) * 4).fetchone()
-    return tuple(exact.values())
+    # 4.4.29 kayıt içeriğinin değişmesi: kaydedilmiş yazma işlemlerinin izi (kesin; pg_stat sayacı yerine)
+    return tuple(exact.values()) + db.writes_sig(conn, ["records"])
 
 
 def _prep_metrics(conn, pid: int) -> dict:
@@ -958,6 +966,37 @@ def prep_metrics(pid: int):
             _load(conn, pid)
             return _prep_metrics(conn, pid)
     return _db_call(run)
+
+
+# --- 4.4.14 veri kalitesi raporu (havuz): eksik bilgiler, şüpheli mükerrerler, geri çekilme / düzeltme ---------------
+
+@router.get("/api/research/{pid}/quality")
+def research_quality(pid: int):
+    """Havuzdaki eserlerin veri kalitesi sayıları (Veri durumu); Veri durumu sayılarıyla aynı imzayla, kalıcı önbellekli
+    (mükerrer önerileri değişince de yenilenir)."""
+    def run():
+        with db.connect() as conn:
+            _load(conn, pid)
+            db.apply_tuning(conn)
+            dups = db.dup_suspect_works(conn, pid)
+            sig = [_metrics_sig(conn, pid), len(dups), sum(dups)]
+            r = _saved(f"quality:{pid}", sig, lambda: quality.compute(conn, db_research_pool_sql("%s"), (pid,), dups))
+        return {**r, "rows": quality.rows_meta()}
+    return _db_call(run)
+
+
+@router.get("/api/research/{pid}/quality.csv")
+def research_quality_csv(pid: int):
+    """Havuzun sorunlu eserleri (en az bir sorunu olan): eser, başlık, yıl, DOI, sorunlar."""
+    def run():
+        buf = io.StringIO()
+        with db.connect() as conn:
+            _load(conn, pid)
+            db.apply_tuning(conn)
+            quality.compute(conn, db_research_pool_sql("%s"), (pid,), db.dup_suspect_works(conn, pid), csv_file=buf)
+        return buf.getvalue()
+    return Response("\ufeff" + _db_call(run), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="veri_kalitesi_arastirma_{pid}.csv"'})
 
 
 def _reopen(conn, pid: int, rows: dict, step: str, why: str) -> list[str] | None:
@@ -1097,6 +1136,13 @@ def _run_sub(pid: int, sub: str, progress, cancelled, state: dict) -> dict:
         after = db.pool_count(pid)
         return {"status": "done", "fresh": not merged, "result": {"merged": merged, "before": before, "after": after},
                 "summary": f"{merged} eser birleşti; havuzdaki eser {before} → {after}"}
+    if sub == "citations":   # 4.4.13 k.: havuzun atıf sayıları (OpenCitations Index; 30 gün içinde sorulan atlanır)
+        r = enrich_ids.run(db, None, f, ["occount"], progress, cancelled, state)
+        if r.get("cancelled"):
+            return {"status": "cancelled", "fresh": False, "summary": None}
+        return {"status": "done", "fresh": not r.get("works"), "summary": r.get("summary"),
+                "result": {"asked": r.get("occount", 0), "updated": r.get("oc_updated", 0),
+                           "skipped": r.get("oc_skipped", 0), "errors": r.get("errors", 0)}}
     if sub == "ids":
         # yalnızca PMC ID Converter (200 kimlik / istek; mükerrer eşleştirmeye yarar). ORCID (DOI başına bir istek) ve
         # ROR (adres başına bir istek) yüz binlerce eserde günler sürer: dahil edilen eserler için ayrıca çalıştırılır
@@ -1175,8 +1221,11 @@ def _run_sub(pid: int, sub: str, progress, cancelled, state: dict) -> dict:
                          f"bilgisi, {r.get('notices_searched', 0)} bildirim): "
                          f"{r.get('confirmed_new', 0)} kaynak ilişkisi, {r.get('suggested_new', 0)} yeni öneri")
         result = _auto_relations(pid, progress, group="notice")
+        rr = result["retracted_related"]
         parts.append(f"{result['confirmed']} kesin ilişki onaylandı; havuzdan çıkarılan: "
-                     f"{result['excluded'].get('retracted', 0)} geri çekilmiş; "
+                     f"{result['excluded'].get('retracted', 0)} geri çekilmiş, "
+                     f"{result['excluded'].get('retracted_related', 0)} geri çekilmeden önce yayımlanmış ilişkili yayın "
+                     f"(havuzda kalan: {rr['kept_after']} sonra yayımlanmış, {rr['unknown']} tarihi karşılaştırılamayan); "
                      f"{result['suggested']} öneri (çözülemeyen kalıntı) incelemenizi bekliyor")
     with db.connect() as conn:
         sig = _scope_sig(conn, pid)
@@ -1271,6 +1320,11 @@ def _auto_relations(pid: int, progress=lambda *a: None, group: str | None = None
               AND e.is_preprint"""))
         progress("Geri çekilmiş yayınlar ve yayımlanmış sürümü olan ön baskılar havuzdan çıkarılıyor", 0, 0)
         conn.execute("DELETE FROM research_decisions WHERE project_id = %s AND stage = 'rel' AND NOT by_user", (pid,))
+        related = {"before": [], "after": [], "unknown": []}
+        if reasons and reasons[0][0] == "retracted":
+            related = _retracted_related(conn, pid)
+            if related["before"]:
+                reasons.insert(1, ("retracted_related", "SELECT unnest(%s::bigint[])"))
         excluded = {}
         for why, works in reasons:
             excluded[why] = conn.execute(f"""
@@ -1281,10 +1335,68 @@ def _auto_relations(pid: int, progress=lambda *a: None, group: str | None = None
                   AND x.work_id IN ({db_research_pool_sql('%s')})
                   AND x.work_id NOT IN (SELECT dx.work_id FROM research_decisions d JOIN records dx ON dx.id = d.record_id
                                         WHERE d.project_id = %s AND d.stage = 'rel')
-                GROUP BY x.work_id ON CONFLICT DO NOTHING""", (pid, why, pid, pid, pid)).rowcount
+                GROUP BY x.work_id ON CONFLICT DO NOTHING""",
+                (pid, why, pid, *([[w["work_id"] for w in related["before"]]] if why == "retracted_related" else []),
+                 pid, pid)).rowcount
         progress("İlişkiler sayılıyor", 0, 0)
         suggested = _relation_counts(conn, pid, group).get("suggested", 0)
-    return {"confirmed": confirmed, "excluded": excluded, "suggested": suggested}
+    return {"confirmed": confirmed, "excluded": excluded, "suggested": suggested,
+            "retracted_related": {"kept_after": len(related["after"]), "unknown": len(related["unknown"]),
+                                  # tarihi karşılaştırılamayan / sonra yayımlanmış (havuzda kalan) ilk 50 eser
+                                  "kept": (related["unknown"] + related["after"])[:50]}}
+
+
+def _retracted_related(conn, pid: int) -> dict:
+    """4.4.11 l.: havuzdaki, geri çekilmiş bir esere onaylı ilişkiyle bağlı eserler (geri çekme bildiriminin kendisi
+    hariç; bildirimler h.'de), research.retraction_related_verdict'e göre before / after / unknown. Geri çekme tarihi:
+    Retraction Watch'un bildirim tarihi, yoksa bildirim kaydının yayın tarihi (eserin en erkeni); ilişkili eserin tarihi
+    kayıtlarının en erken yayın tarihi. Birden çok geri çekilmiş esere bağlıysa en erken geri çekme sayılır."""
+    pairs = conn.execute(f"""WITH {WORKS_CTE}, {REL_POOL_CTE},
+        ret AS (SELECT y.work_id FROM records y WHERE y.retracted
+                UNION SELECT y.work_id FROM relations rel JOIN records y ON y.id = rel.earlier_id
+                WHERE rel.kind = 'retraction' AND rel.status = 'confirmed')
+        SELECT DISTINCT v.r AS rwork, v.o AS owork
+        FROM relations rel JOIN records e ON e.id = rel.earlier_id JOIN records l ON l.id = rel.later_id
+        -- iki yön: geri çekilmiş taraf r, ilişkili taraf o (o_earlier: o ilişkinin önceki tarafı)
+        CROSS JOIN LATERAL (VALUES (e.work_id, l.work_id, false), (l.work_id, e.work_id, true)) AS v(r, o, o_earlier)
+        WHERE rel.id IN (SELECT id FROM rel_ids) AND rel.status = 'confirmed' AND e.work_id <> l.work_id
+          AND NOT (rel.kind = 'retraction' AND NOT v.o_earlier)
+          AND v.r IN (SELECT work_id FROM ret) AND v.o NOT IN (SELECT work_id FROM ret)
+          AND v.o IN (SELECT work_id FROM w)""", (pid,)).fetchall()
+    out = {"before": [], "after": [], "unknown": []}
+    if not pairs:
+        return out
+    rworks = sorted({p["rwork"] for p in pairs})
+    owork_ids = sorted({p["owork"] for p in pairs})
+    retraction = {}
+    for x in conn.execute("""SELECT y.work_id, rel.evidence->>'date' AS d, n.meta->>'published' AS np, n.year AS ny
+                             FROM relations rel JOIN records y ON y.id = rel.earlier_id
+                             LEFT JOIN records n ON n.id = rel.later_id
+                             WHERE rel.kind = 'retraction' AND rel.status = 'confirmed' AND y.work_id = ANY(%s)""",
+                          (rworks,)):
+        rng = research.date_range(x["d"]) or research.date_range(x["np"], x["ny"])
+        if rng and (x["work_id"] not in retraction or rng[0] < retraction[x["work_id"]][0]):
+            retraction[x["work_id"]] = rng
+    pub, info = {}, {}
+    for x in conn.execute("""SELECT work_id, meta->>'published' AS p, year, title FROM records
+                             WHERE work_id = ANY(%s) ORDER BY id""", (owork_ids,)):
+        rng = research.date_range(x["p"], x["year"])
+        info.setdefault(x["work_id"], {"title": x["title"], "year": x["year"]})
+        if rng and (x["work_id"] not in pub or rng[0] < pub[x["work_id"]][0]):
+            pub[x["work_id"]] = rng
+    verdicts = {}
+    for p in pairs:
+        v = research.retraction_related_verdict(pub.get(p["owork"]), retraction.get(p["rwork"]))
+        prev = verdicts.get(p["owork"])
+        # önce yayımlanmışsa (herhangi bir geri çekilmiş esere göre) çıkar; yoksa belirsiz, en son sonra
+        if prev is None or ["before", "unknown", "after"].index(v) < ["before", "unknown", "after"].index(prev[0]):
+            verdicts[p["owork"]] = (v, p["rwork"])
+    for wid, (v, rwork) in sorted(verdicts.items()):
+        rng = retraction.get(rwork)
+        out[v].append({"work_id": wid, "title": info.get(wid, {}).get("title"), "year": info.get(wid, {}).get("year"),
+                       "retracted_work_id": rwork, "retracted_on": rng[0].isoformat() if rng and rng[0] == rng[1] else
+                       (str(rng[0].year) if rng else None), "verdict": v})
+    return out
 
 
 @task("research_prep")
@@ -2962,6 +3074,7 @@ def access_file_delete(pid: int, fid: int):
 # --- p–t: elle tarama (başlık-özet, tam metin), tam metinlerin bulunması, PRISMA ---------------------------------
 
 SCREEN_STAGES = {"ta": "ta_screen", "retrieval": "fulltext", "ft": "ft_screen"}
+POOL_FROM = "sim"   # _rep_cte adayları bu aşamadan itibaren çalışma tablosundan (son kontrol noktası: n. konu benzerliği)
 
 
 def _rep_cte(stage: str | None) -> str:
@@ -2970,15 +3083,39 @@ def _rep_cte(stage: str | None) -> str:
     CTE'ler: rep(work_id, rid), dec (eser × aşama başına son karar: work_id, stage, decision, reason, note),
     ex (önceki aşamalarda dışlanan eserler), ftw (tam metni olan eserler), cand(work_id, rid).
     2.4.9: kararlar ve dışlananlar birleştirmeyle (hash join) kullanılır; eskiden her aday için CTE'de ilişkili alt
-    sorgu (EXISTS / LATERAL) vardı ve 587 bin eserde sorgu 10 dakikada bitmiyordu."""
-    prior = research.STAGES if stage is None else research.STAGES[:research.STAGES.index(stage)]
-    return f"""rep AS (SELECT x.work_id, min(rr.record_id) AS rid FROM research_records rr JOIN records x ON x.id = rr.record_id
+    sorgu (EXISTS / LATERAL) vardı ve 587 bin eserde sorgu 10 dakikada bitmiyordu.
+    4.4.26: aşama verilince eserler araştırmanın bütün kayıtlarından değil, olabilecek adaylardan (u) hesaplanır:
+    çalışma tablosundaki eserler (research_pool) ve bu aşamada ya da sonrasında kararı olanlar. Kontrol noktasında
+    çıkarılan (research_pool'da olmayan) eserin bu aşamadan sonra kararı yoksa bütün dışlamaları önceki aşamalardadır,
+    yani aday değildir; küme eskisiyle aynıdır. Eskiden p. adımının her isteği 2 milyon kaydı ve kararı tarıyordu
+    (gerçek veride 15 sn – 2 dk; şimdi ~1 sn). Yalnızca son kontrol noktası aşamasından (n.) sonra: önceki aşamalarda
+    bu aşamanın ve sonrasının kararları milyonlarcadır (u bütün araştırma kadar olur, eski sorgu daha hızlı). stage None
+    (PRISMA sayımı bütün eserlerle) de eskisi gibi."""
+    if stage is None or research.STAGES.index(stage) < research.STAGES.index(POOL_FROM):
+        prior = research.STAGES if stage is None else research.STAGES[:research.STAGES.index(stage)]
+        return f"""rep AS (SELECT x.work_id, min(rr.record_id) AS rid FROM research_records rr JOIN records x ON x.id = rr.record_id
                        WHERE rr.project_id = %s AND x.work_id IS NOT NULL GROUP BY x.work_id),
         dec AS MATERIALIZED (SELECT DISTINCT ON (dx.work_id, d.stage) dx.work_id, d.stage, d.decision, d.reason, d.note,
                        d.decided_at FROM research_decisions d JOIN records dx ON dx.id = d.record_id WHERE d.project_id = %s
                        ORDER BY dx.work_id, d.stage, d.decided_at DESC),
         ex AS (SELECT DISTINCT work_id FROM dec WHERE decision = 'exclude' AND stage = ANY(ARRAY{prior!r}::text[])),
         ftw AS (SELECT DISTINCT fx.work_id FROM fulltexts ft JOIN records fx ON fx.id = ft.record_id),
+        cand AS (SELECT rep.* FROM rep LEFT JOIN ex ON ex.work_id = rep.work_id WHERE ex.work_id IS NULL)"""
+    i = research.STAGES.index(stage)
+    prior, later = research.STAGES[:i], research.STAGES[i:]
+    return f"""pp AS (SELECT %s::bigint AS pid),
+        u AS MATERIALIZED (SELECT rp.work_id FROM research_pool rp WHERE rp.project_id = (SELECT pid FROM pp)
+                 UNION SELECT dx.work_id FROM research_decisions d JOIN records dx ON dx.id = d.record_id
+                  WHERE d.project_id = %s AND d.stage = ANY(ARRAY{later!r}::text[]) AND dx.work_id IS NOT NULL),
+        rep AS (SELECT x.work_id, min(rr.record_id) AS rid FROM u JOIN records x ON x.work_id = u.work_id
+                  JOIN research_records rr ON rr.record_id = x.id AND rr.project_id = (SELECT pid FROM pp) GROUP BY x.work_id),
+        dec AS MATERIALIZED (SELECT DISTINCT ON (dx.work_id, d.stage) dx.work_id, d.stage, d.decision, d.reason, d.note,
+                       d.decided_at FROM u JOIN records dx ON dx.work_id = u.work_id
+                       JOIN research_decisions d ON d.record_id = dx.id AND d.project_id = (SELECT pid FROM pp)
+                       ORDER BY dx.work_id, d.stage, d.decided_at DESC),
+        ex AS (SELECT DISTINCT work_id FROM dec WHERE decision = 'exclude' AND stage = ANY(ARRAY{prior!r}::text[])),
+        ftw AS (SELECT DISTINCT fx.work_id FROM u JOIN records fx ON fx.work_id = u.work_id
+                  JOIN fulltexts ft ON ft.record_id = fx.id),
         cand AS (SELECT rep.* FROM rep LEFT JOIN ex ON ex.work_id = rep.work_id WHERE ex.work_id IS NULL)"""
 
 
